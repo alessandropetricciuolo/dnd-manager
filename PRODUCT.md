@@ -21,6 +21,7 @@ Bozza ricostruita dai documenti del repository. Le decisioni di modulo qui ripor
 - Sessione live tra GM Screen e scheda PG (prima versione prevista per campagne lunghe, Quest, One Shot e Torneo): durante la condivisione solo il GM che conduce la sessione o la partita modifica dal GM Screen le risorse condivise. Il giocatore consulta in tempo reale PF correnti e temporanei, tiri salvezza contro morte, slot spesi e condizioni rese visibili del proprio PG. Fuori dal live si applicano i permessi e le assegnazioni del formato. [Piano della Sessione live](docs/SESSIONE_LIVE_GM_SCREEN.md).
 
 - La distribuzione mobile serve all’uso interno della community Barber & Dragons. Gli accessi per la review degli store usano dati fittizi. La Regia del GM di review è limitata alla sola campagna demo privata e il suo account mantiene il ruolo globale Giocatore.
+- Privacy e gestione dati (`barberandragons.com/privacy`): l’informativa completa nativa copre sito web e app mobile iOS/Android con Titolare del trattamento Alessandro Petricciuolo (`barberanddragons@gmail.com`), registro tecnico dei dati trattati, basi giuridiche, permessi dispositivo mobile, procedura di cancellazione entro 30 giorni e rimando a iubenda per le preferenze cookie; la notifica operativa Telegram di nuova registrazione è minimizzata senza nome, email o cellulare in chiaro. [Decisioni privacy del titolare](docs/privacy-account-owner-inputs.md).
 
 ## Stato da verificare per ciascun incarico
 

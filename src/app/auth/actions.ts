@@ -159,13 +159,8 @@ export async function signup(
     }
 
     {
-      const nome = firstName.trim();
-      const cognome = lastName.trim();
-      const cellulare = phone?.trim() || "";
-      const autorizzazione_whatsapp = !!whatsappOptIn;
-      const waText = autorizzazione_whatsapp ? "✅ Sì" : "❌ No";
-      const phoneText = cellulare ? `\n📱 Cellulare: ${cellulare}` : "";
-      const msg = `🆕 Nuovo Utente Registrato!\n\n👤 Nome: ${nome} ${cognome}\n📧 Email: ${email}${phoneText}\n💬 WhatsApp: ${waText}`;
+      const waText = whatsappOptIn ? "✅ Sì" : "❌ No";
+      const msg = `🆕 Nuovo utente registrato su Barber & Dragons\n💬 Consenso community WhatsApp: ${waText}\n🔒 Dettagli anagrafici consultabili nel pannello Admin.`;
       sendAdminNotification(msg).catch(console.error);
     }
 
@@ -226,14 +221,8 @@ export async function updateProfileAfterSignup(
       return { error: "Impossibile aggiornare il profilo. Riprova più tardi." };
     }
     {
-      const nome = firstName.trim();
-      const cognome = lastName.trim();
-      const cellulare = phone?.trim() || "";
-      const autorizzazione_whatsapp = !!whatsappOptIn;
-      const waText = autorizzazione_whatsapp ? "✅ Sì" : "❌ No";
-      const phoneText = cellulare ? `\n📱 Cellulare: ${cellulare}` : "";
-      const email = user.email?.trim() || "Email non disponibile";
-      const msg = `🆕 Nuovo Utente Registrato!\n\n👤 Nome: ${nome} ${cognome}\n📧 Email: ${email}${phoneText}\n💬 WhatsApp: ${waText}`;
+      const waText = whatsappOptIn ? "✅ Sì" : "❌ No";
+      const msg = `🆕 Nuovo utente registrato su Barber & Dragons\n💬 Consenso community WhatsApp: ${waText}\n🔒 Dettagli anagrafici consultabili nel pannello Admin.`;
       sendAdminNotification(msg).catch(console.error);
     }
     revalidatePath("/login");

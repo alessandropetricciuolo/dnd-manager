@@ -653,3 +653,114 @@ html.vista-proiezione-fullscreen iframe[src*="iubenda"] {
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.8));
 }
 
+/* =========================================================
+   PRIVACY DATA MAP — RESPONSIVE CONTAINER-QUERY TABLE
+   ========================================================= */
+.privacy-table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: min(680px, 82vh);
+  container-type: inline-size;
+}
+
+.privacy-table-wrapper:focus-visible {
+  outline: 2px solid #f1d899;
+  outline-offset: 3px;
+}
+
+.privacy-data-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  --col-2: "Finalità e ambito";
+  --col-3: "Base giuridica (GDPR)";
+  --col-4: "Conservazione e cancellazione";
+}
+
+.privacy-data-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+}
+
+.privacy-data-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background-color: #181411;
+}
+
+@container (width < 680px) {
+  .privacy-data-table,
+  .privacy-data-table thead,
+  .privacy-data-table tbody,
+  .privacy-data-table tr,
+  .privacy-data-table th,
+  .privacy-data-table td {
+    display: block;
+  }
+
+  .privacy-data-table thead {
+    display: none;
+  }
+
+  .privacy-data-table tr {
+    margin-block-end: 1rem;
+    border: 1px solid #3b322b;
+    border-radius: 0.75rem;
+    overflow: hidden;
+    background-color: #141210;
+  }
+
+  .privacy-data-table tbody th {
+    position: sticky;
+    inset-block-start: 0;
+    inset-inline-start: auto;
+    z-index: 2;
+    background-color: #1c1815;
+    border-bottom: 1px solid #3b322b;
+  }
+
+  .privacy-data-table td {
+    border-bottom: 1px solid rgba(59, 50, 43, 0.55);
+  }
+
+  .privacy-data-table td:last-child {
+    border-bottom: 0;
+  }
+
+  .privacy-data-table td:nth-child(2)::before {
+    content: var(--col-2) ": ";
+    display: block;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #f1d899;
+    margin-block-end: 0.25rem;
+  }
+
+  .privacy-data-table td:nth-child(3)::before {
+    content: var(--col-3) ": ";
+    display: block;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #f1d899;
+    margin-block-end: 0.25rem;
+  }
+
+  .privacy-data-table td:nth-child(4)::before {
+    content: var(--col-4) ": ";
+    display: block;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #f1d899;
+    margin-block-end: 0.25rem;
+  }
+}
+
+

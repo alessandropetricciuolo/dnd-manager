@@ -19,17 +19,14 @@ Alessandro also reviews Whisper reports in **Account e Whisper**. He can archive
 
 The admin panel, public copy, database migration and compatible mobile build should be released together. The database starts enforcing the rules when the migration is applied, so older mobile builds cannot accept them.
 
-Owner decisions still required before expanding the privacy notice:
+## Confirmed privacy notice decisions (2026-11-30)
 
-- Legal identity and contact details of the data controller.
-- Which account, gameplay, communication, device, and diagnostic data are collected, and for what purposes and legal bases.
-- Retention periods or criteria for each data category, including whispers, account deletion requests, and reports.
-- How access, correction, export, objection, and deletion requests are verified, handled, and completed.
-- How long to retain abuse reports and blocks.
-- Whether deleting an account affects campaign records, messages, backups, or other users' records, and how any exceptions are explained.
-- The support contact and any response-time commitment the owner is prepared to meet.
+- **Data controller (Art. 13 GDPR):** Alessandro Petricciuolo (Provincia di Napoli, Italy; contact: `barberanddragons@gmail.com` and `/contatti` / `/support`).
+- **Public privacy page (`https://barberandragons.com/privacy`):** Full native GDPR & mobile-ready notice published directly in `src/app/privacy/page.tsx`, covering both Web and `com.barberanddragons.mobile` (iOS/Android), the verified technical data map, bases under Art. 6 GDPR, retention rules, sub-processors, 18+ age gate, 30-day transactional deletion pipeline (`complete_barber_account_deletion`), and a link to the existing iubenda document (`43878034`) for cookie preferences.
+- **Signup Telegram minimization:** `src/app/auth/actions.ts` no longer sends `first_name`, `last_name`, `email`, or `phone` in plaintext to Telegram on user registration; it emits only a non-PII operational alert so personal identifiers remain confined to Supabase under the account deletion boundary.
+- **Retention & response commitments:** Account deletion and GDPR requests are answered/completed within 30 days; `mobile_push_jobs` auto-expire after 7 days; `confirmation_email` and `apple_revocation_token` are cleared from `account_deletion_requests` upon completion; support emails via `/contatti` are kept up to 12 months unless required for dispute handling.
 
-Verified implementation references at the time this note was added:
+Verified implementation references:
 
 - The website loads the Iubenda consent widget configured with cookie policy ID `43878034`.
 - The linked Iubenda URL `https://www.iubenda.com/privacy-policy/43878034` returned HTTP 200 and a page titled “Privacy Policy di 4466894 | www.barberanddragons.com” when checked on 2026-10-13.
