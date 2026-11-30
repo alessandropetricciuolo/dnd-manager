@@ -7,6 +7,7 @@ import {
   BookOpen,
   Compass,
   MessageSquare,
+  Shield,
   Swords,
 } from 'lucide-react-native';
 import { colors } from '../theme/colors';
@@ -14,6 +15,7 @@ import { GmCampaignProvider } from '../contexts/GmCampaignContext';
 import { GmLiveProvider } from '../contexts/GmLiveContext';
 import { HeaderProfileButton } from '../components/common/HeaderProfileButton';
 import { GmHomeScreen } from '../screens/gm/GmHomeScreen';
+import { GmCampaignManageScreen } from '../screens/gm/GmCampaignManageScreen';
 import { GmRegiaScreen } from '../screens/gm/GmRegiaScreen';
 import { GmWikiScreen } from '../screens/gm/GmWikiScreen';
 import { GmAudioRemoteScreen } from '../screens/gm/GmAudioRemoteScreen';
@@ -24,6 +26,7 @@ import { SessionsCalendarScreen } from '../screens/player/SessionsCalendarScreen
 
 export type GmTabParamList = {
   GmHome: undefined;
+  GmCampaign: undefined;
   GmRegia: undefined;
   GmWiki: { initialQuery?: string } | undefined;
   GmWhispers: { targetPlayerId?: string } | undefined;
@@ -82,7 +85,21 @@ const GmTabs: React.FC = () => {
         }}
       />
 
-      {/* 2. REGIA UNIFICATA - Iniziativa Live + Tavolo & Vitali Party + Dock Voce/Audio */}
+      {/* 2. CAMPAGNA - Gestione Iscritti, Gruppi, Personaggi, Sblocchi & Setup */}
+      <Tab.Screen
+        name="GmCampaign"
+        component={GmCampaignManageScreen}
+        options={{
+          title: 'Campagna',
+          tabBarLabel: 'Campagna',
+          headerTitle: 'Gestione Campagna',
+          tabBarIcon: ({ color, size }) => (
+            <Shield size={size ?? 22} color={color} />
+          ),
+        }}
+      />
+
+      {/* 3. REGIA UNIFICATA - Iniziativa Live + Tavolo & Vitali Party + Dock Voce/Audio */}
       <Tab.Screen
         name="GmRegia"
         component={GmRegiaScreen}

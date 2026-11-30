@@ -40,6 +40,7 @@ interface ExpandableCampaignCardProps {
   onSelect: (campaign: Campaign) => void;
   isGmView?: boolean;
   onNavigateRegia?: (campaign: Campaign) => void;
+  onNavigateManage?: (campaign: Campaign) => void;
   upcomingSession?: Session | null;
   gmName?: string | null;
   isMember?: boolean;
@@ -53,6 +54,7 @@ const ExpandableCampaignCardComponent: React.FC<ExpandableCampaignCardProps> = (
   onSelect,
   isGmView = false,
   onNavigateRegia,
+  onNavigateManage,
   upcomingSession,
   gmName,
   isMember = false,
@@ -298,6 +300,17 @@ const ExpandableCampaignCardComponent: React.FC<ExpandableCampaignCardProps> = (
             </TouchableOpacity>
           )}
 
+          {isGmView && onNavigateManage && (
+            <TouchableOpacity
+              style={styles.regiaDirectBtn}
+              onPress={() => onNavigateManage(campaign)}
+              activeOpacity={0.8}
+            >
+              <Shield size={15} color={colors.brassLight} />
+              <Text style={styles.regiaDirectText}>Gestisci</Text>
+            </TouchableOpacity>
+          )}
+
           {isGmView && onNavigateRegia && (
             <TouchableOpacity
               style={styles.regiaDirectBtn}
@@ -305,7 +318,7 @@ const ExpandableCampaignCardComponent: React.FC<ExpandableCampaignCardProps> = (
               activeOpacity={0.8}
             >
               <Crown size={15} color={colors.brassLight} />
-              <Text style={styles.regiaDirectText}>Apri Regia</Text>
+              <Text style={styles.regiaDirectText}>Regia</Text>
             </TouchableOpacity>
           )}
         </View>

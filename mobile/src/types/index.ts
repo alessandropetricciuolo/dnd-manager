@@ -338,6 +338,8 @@ export interface CreateSessionInput {
   notes?: string | null;
   gm_private_notes?: string | null;
   dm_id?: string | null;
+  party_id?: string | null;
+  chapter_title?: string | null;
 }
 
 export interface UpdateSessionInput {
@@ -348,6 +350,80 @@ export interface UpdateSessionInput {
   location?: string | null;
   notes?: string | null;
   gm_private_notes?: string | null;
+  dm_id?: string | null;
+  party_id?: string | null;
+  chapter_title?: string | null;
+}
+
+export interface MobileManageParty {
+  id: string;
+  campaign_id: string;
+  name: string;
+  color: string | null;
+  description: string | null;
+}
+
+export interface MobileManageMember {
+  player_id: string;
+  player_name: string;
+  avatar_url: string | null;
+  party_id: string | null;
+  party_name: string | null;
+  xp_earned: number;
+}
+
+export interface MobileAssignablePlayer {
+  id: string;
+  label: string;
+  avatar_url: string | null;
+}
+
+export interface MobileEligibleAssignee {
+  id: string;
+  label: string;
+  isMaster?: boolean;
+  party_id: string | null;
+  party_name: string | null;
+}
+
+export interface MobileGmAdminOption {
+  id: string;
+  label: string;
+}
+
+export interface MobileCampaignManageSnapshot {
+  campaign: {
+    id: string;
+    name: string;
+    description: string | null;
+    type: CampaignType;
+    gm_id: string | null;
+    is_public: boolean;
+    is_long_campaign: boolean;
+    long_registrations_open: boolean;
+    player_primer: string | null;
+    image_url: string | null;
+    is_eldaria: boolean;
+  };
+  viewer: {
+    isReviewGm: boolean;
+    canEditCampaignSettings: boolean;
+    isAdmin: boolean;
+  };
+  parties: MobileManageParty[];
+  members: MobileManageMember[];
+  assignablePlayersForCampaign: MobileAssignablePlayer[];
+  eligibleCharacterAssignees: MobileEligibleAssignee[];
+  gmAdminOptions: MobileGmAdminOption[];
+}
+
+export interface MobileContentAccessEntry {
+  id: string;
+  type: 'wiki' | 'map';
+  name: string;
+  groupLabel: string;
+  visibility: 'public' | 'selective' | 'secret';
+  hasAccess: boolean;
 }
 
 export interface SessionFeedbackEntry {

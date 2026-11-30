@@ -333,12 +333,14 @@ export interface GmPartyDossierModalProps {
   character: Character | null;
   onClose: () => void;
   onWhisperPlayer?: (playerId: string) => void;
+  onOpenFullSheet?: (character: Character) => void;
 }
 
 export const GmPartyDossierModal: React.FC<GmPartyDossierModalProps> = ({
   character,
   onClose,
   onWhisperPlayer,
+  onOpenFullSheet,
 }) => {
   if (!character) return null;
 
@@ -400,6 +402,20 @@ export const GmPartyDossierModal: React.FC<GmPartyDossierModalProps> = ({
                 Ispirazione: {inspiration ? '★ Attiva' : 'No'}
               </Text>
             </View>
+
+            {onOpenFullSheet ? (
+              <TouchableOpacity
+                style={styles.fullSheetBtn}
+                onPress={() => {
+                  const target = character;
+                  onClose();
+                  onOpenFullSheet(target);
+                }}
+              >
+                <BookOpen size={16} color={colors.brassLight} />
+                <Text style={styles.fullSheetBtnText}>Leggi Scheda Completa</Text>
+              </TouchableOpacity>
+            ) : null}
 
             {character.assigned_to && onWhisperPlayer ? (
               <TouchableOpacity
@@ -670,5 +686,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
+  },
+  fullSheetBtn: {
+    minHeight: 48,
+    borderRadius: 10,
+    backgroundColor: colors.stone,
+    borderWidth: 1,
+    borderColor: colors.brassBase,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  fullSheetBtnText: {
+    color: colors.brassLight,
+    fontSize: 14,
+    fontWeight: '800',
   },
 });

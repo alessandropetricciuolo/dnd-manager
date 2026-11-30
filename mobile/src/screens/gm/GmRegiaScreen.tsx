@@ -53,6 +53,7 @@ import {
   GmPartyDossierModal,
   LIVE_CONDITION_LABELS,
 } from '../../components/gm/GmRegiaModals';
+import { GmCharacterSheetReaderModal } from '../../components/gm/GmCharacterSheetReaderModal';
 import { parseGmRemoteQr } from '../../utils/qrParser';
 import {
   resolveCharacterMaxHp,
@@ -137,6 +138,7 @@ export const GmRegiaScreen: React.FC = () => {
   const [conditionsTargetId, setConditionsTargetId] = useState<string | null>(null);
   const [signupsModalOpen, setSignupsModalOpen] = useState(false);
   const [selectedPartyChar, setSelectedPartyChar] = useState<Character | null>(null);
+  const [fullSheetPartyChar, setFullSheetPartyChar] = useState<Character | null>(null);
 
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState('');
@@ -1047,6 +1049,17 @@ export const GmRegiaScreen: React.FC = () => {
       <GmPartyDossierModal
         character={selectedPartyChar}
         onClose={() => setSelectedPartyChar(null)}
+        onOpenFullSheet={(char) => setFullSheetPartyChar(char)}
+        onWhisperPlayer={(playerId) =>
+          navigation.navigate('GmWhispers', { targetPlayerId: playerId })
+        }
+      />
+
+      <GmCharacterSheetReaderModal
+        visible={fullSheetPartyChar !== null}
+        character={fullSheetPartyChar}
+        isLongCampaign={activeCampaign?.type === 'long'}
+        onClose={() => setFullSheetPartyChar(null)}
         onWhisperPlayer={(playerId) =>
           navigation.navigate('GmWhispers', { targetPlayerId: playerId })
         }

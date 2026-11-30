@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   StyleSheet,
   Text,
@@ -20,23 +20,27 @@ import {
   Users,
   Lock,
   Sparkles,
-  Check,
   Plus,
   Minus,
   Swords,
   Crown,
   BookOpen,
+  Flag,
 } from 'lucide-react-native';
 import { colors } from '../../theme/colors';
+import { useAuth } from '../../contexts/AuthContext';
 import { useCampaign } from '../../contexts/CampaignContext';
 import { useGmCampaigns } from '../../hooks/useGmCampaigns';
 import { CampaignSelectorModal } from '../common/CampaignSelectorModal';
+import type { Session } from '../../types';
 
 interface GmCreateSessionModalProps {
   visible: boolean;
   onClose: () => void;
   campaignId?: string;
+  editingSession?: Session | null;
   onSessionCreated?: (sessionId: string) => void;
+  onSessionSaved?: (sessionId: string) => void;
 }
 
 const LOCATION_PRESETS = [
@@ -63,23 +67,44 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
   visible,
   onClose,
   campaignId: propCampaignId,
+  editingSession = null,
   onSessionCreated,
+  onSessionSaved,
 }) => {
-  const { activeCampaign, activeCampaignId } = useCampaign();
-  const { createSession } = useGmCampaigns();
+  const { user } = useAuth();
+  const { campaigns, activeCampaign, activeCampaignId } = useCampaign();
+  const { createSession, updateSession, managementSnapshot } = useGmCampaigns();
 
-  // Form states
+  const isEditing = Boolean(editingSession?.id);
+  const targetCampaignId = editingSession?.campaign_id || propCampaignId || activeCampaignId || '';
+  const targetCampaign = useMemo(
+    () => campaigns.find((c) => c.id === targetCampaignId) || activeCampaign,
+    [campaigns, targetCampaignId, activeCampaign],
+  );
+  const isLongCampaign = targetCampaign?.type === 'long';
+
+  const parties =
+    managementSnapshot && targetCampaign && managementSnapshot.campaign.id === targetCampaign.id
+      ? managementSnapshot.parties
+      : [];
+  const gmAdminOptions =
+    managementSnapshot && targetCampaign && managementSnapshot.campaign.id === targetCampaign.id
+      ? managementSnapshot.gmAdminOptions
+      : [];
+
   const [title, setTitle] = useState('');
+  const [chapterTitle, setChapterTitle] = useState('');
   const [date, setDate] = useState('');
   const [time, setTime] = useState('21:00');
   const [location, setLocation] = useState(LOCATION_PRESETS[0]);
   const [maxPlayers, setMaxPlayers] = useState(5);
+  const [partyId, setPartyId] = useState<string | null>(null);
+  const [dmId, setDmId] = useState<string | null>(user?.id ?? null);
   const [notes, setNotes] = useState('');
   const [gmPrivateNotes, setGmPrivateNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [campaignModalVisible, setCampaignModalVisible] = useState(false);
 
-  // Helper date format YYYY-MM-DD
   const getFormattedDate = (daysFromNow: number = 0) => {
     const d = new Date();
     d.setDate(d.getDate() + daysFromNow);
@@ -89,7 +114,6 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
     return `${yyyy}-${mm}-${dd}`;
   };
 
-  // Helper to find next target day of week (0 = Sunday, 5 = Friday, 6 = Saturday)
   const getNextDayOfWeek = (dayOfWeek: number) => {
     const d = new Date();
     const currentDay = d.getDay();
@@ -102,26 +126,45 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
     return `${yyyy}-${mm}-${dd}`;
   };
 
-  // Initialize with tomorrow date when modal opens
   useEffect(() => {
-    if (visible) {
-      if (!date) {
+    if (!visible) return;
+    if (editingSession) {
+      setTitle(editingSession.title || '');
+      setChapterTitle(editingSession.chapter_title || '');
+      const parsed = editingSession.scheduled_at ? new Date(editingSession.scheduled_at) : null;
+      if (parsed && !isNaN(parsed.getTime())) {
+        const yyyy = parsed.getFullYear();
+        const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+        const dd = String(parsed.getDate()).padStart(2, '0');
+        const hh = String(parsed.getHours()).padStart(2, '0');
+        const mi = String(parsed.getMinutes()).padStart(2, '0');
+        setDate(`${yyyy}-${mm}-${dd}`);
+        setTime(`${hh}:${mi}`);
+      } else {
         setDate(getFormattedDate(1));
+        setTime('21:00');
       }
+      setLocation(editingSession.location || '');
+      setMaxPlayers(editingSession.max_players || 6);
+      setPartyId(editingSession.party_id ?? null);
+      setDmId(editingSession.dm_id ?? user?.id ?? null);
+      setNotes(editingSession.notes || '');
+      setGmPrivateNotes(editingSession.gm_private_notes || '');
+    } else {
+      setTitle('');
+      setChapterTitle('');
+      setDate(getFormattedDate(1));
+      setTime('21:00');
+      setLocation(LOCATION_PRESETS[0]);
+      setMaxPlayers(5);
+      setPartyId(null);
+      setDmId(user?.id ?? null);
+      setNotes('');
+      setGmPrivateNotes('');
     }
-  }, [visible]);
+  }, [visible, editingSession, user?.id]);
 
-  const resetForm = () => {
-    setTitle('');
-    setDate(getFormattedDate(1));
-    setTime('21:00');
-    setLocation(LOCATION_PRESETS[0]);
-    setMaxPlayers(5);
-    setNotes('');
-    setGmPrivateNotes('');
-  };
-
-  const handleCreate = async () => {
+  const handleSubmit = async () => {
     if (!title.trim()) {
       Alert.alert('Titolo Obbligatorio', 'Inserisci un titolo o nome capitolo per la sessione.');
       return;
@@ -137,13 +180,40 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
       return;
     }
 
-    const campaignId = propCampaignId || activeCampaignId || 'demo-campaign-quest';
+    const campaignId = targetCampaignId || 'demo-campaign-quest';
 
     try {
       setIsSubmitting(true);
+      const scheduledIso = new Date(
+        `${date.trim()}T${time.trim().padStart(5, '0')}:00`,
+      ).toISOString();
 
-      // Construct scheduled_at ISO timestamp
-      const scheduledIso = new Date(`${date.trim()}T${time.trim().padStart(5, '0')}:00`).toISOString();
+      if (isEditing && editingSession) {
+        const result = await updateSession(editingSession.id, {
+          title: title.trim(),
+          scheduled_at: scheduledIso,
+          max_players: maxPlayers,
+          location: location.trim() || null,
+          notes: notes.trim() || null,
+          gm_private_notes: gmPrivateNotes.trim() || null,
+          dm_id: dmId || null,
+          ...(isLongCampaign
+            ? {
+                party_id: partyId || null,
+                chapter_title: chapterTitle.trim() || null,
+              }
+            : {}),
+        });
+
+        if (result.success) {
+          Alert.alert('Sessione Aggiornata', result.message || 'I dettagli del tavolo sono stati salvati.');
+          onClose();
+          onSessionSaved?.(editingSession.id);
+        } else {
+          Alert.alert('Errore', result.error || 'Impossibile salvare le modifiche.');
+        }
+        return;
+      }
 
       const result = await createSession({
         campaign_id: campaignId,
@@ -153,18 +223,20 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
         location: location.trim() || null,
         notes: notes.trim() || null,
         gm_private_notes: gmPrivateNotes.trim() || null,
+        dm_id: dmId || user?.id || null,
+        party_id: isLongCampaign ? partyId : null,
+        chapter_title: isLongCampaign ? chapterTitle.trim() || null : null,
       });
 
       if (result.success && result.session) {
         Alert.alert(
           'Tavolo Convocato!',
-          `La sessione "${title.trim()}" è stata creata con successo e inserita nel calendario del party.`
+          result.message ||
+            `La sessione "${title.trim()}" è stata inserita nel calendario della campagna.`,
         );
-        resetForm();
         onClose();
-        if (onSessionCreated) {
-          onSessionCreated(result.session.id);
-        }
+        onSessionCreated?.(result.session.id);
+        onSessionSaved?.(result.session.id);
       } else {
         Alert.alert('Errore di Creazione', result.error || 'Impossibile creare la sessione.');
       }
@@ -176,12 +248,7 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
   };
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-    >
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView
         style={styles.backdrop}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -195,7 +262,9 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.headerEyebrow}>REGIA & TAVOLI DI GIOCO</Text>
-                <Text style={styles.headerTitle}>Nuova Sessione</Text>
+                <Text style={styles.headerTitle}>
+                  {isEditing ? 'Modifica Sessione' : 'Nuova Sessione'}
+                </Text>
               </View>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn} activeOpacity={0.7}>
@@ -209,25 +278,125 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
             contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}
           >
-            {/* Active Campaign Indicator with switcher */}
+            {/* Active Campaign Indicator */}
             <View style={styles.campaignPillRow}>
               <Text style={styles.inputLabel}>CAMPAGNA DI GIOCO</Text>
               <TouchableOpacity
                 style={styles.campaignPillBtn}
-                onPress={() => setCampaignModalVisible(true)}
+                onPress={() => !isEditing && setCampaignModalVisible(true)}
+                disabled={isEditing}
                 activeOpacity={0.8}
               >
                 <Crown size={13} color={colors.brassBase} />
                 <Text style={styles.campaignPillText} numberOfLines={1}>
-                  {activeCampaign?.name || 'Seleziona Campagna'}
+                  {targetCampaign?.name || 'Seleziona Campagna'}
                 </Text>
-                <Text style={styles.campaignPillChange}>Cambia ▾</Text>
+                {!isEditing && <Text style={styles.campaignPillChange}>Cambia ▾</Text>}
               </TouchableOpacity>
             </View>
 
-            {/* Session Title / Chapter */}
+            {/* Party Selector (Long campaigns) */}
+            {isLongCampaign && parties.length > 0 && (
+              <View style={styles.fieldGroup}>
+                <View style={styles.labelWithIconRow}>
+                  <Flag size={14} color={colors.brassLight} />
+                  <Text style={styles.inputLabel}>GRUPPO / PARTY ASSEGNATO</Text>
+                </View>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.suggestionsScroll}
+                >
+                  <TouchableOpacity
+                    style={[styles.suggChip, partyId === null && styles.suggChipActive]}
+                    onPress={() => setPartyId(null)}
+                    activeOpacity={0.75}
+                  >
+                    <Text
+                      style={[
+                        styles.suggChipText,
+                        partyId === null && styles.suggChipTextActive,
+                      ]}
+                    >
+                      Tutti / Senza gruppo
+                    </Text>
+                  </TouchableOpacity>
+                  {parties.map((p) => {
+                    const selected = partyId === p.id;
+                    return (
+                      <TouchableOpacity
+                        key={p.id}
+                        style={[styles.suggChip, selected && styles.suggChipActive]}
+                        onPress={() => setPartyId(p.id)}
+                        activeOpacity={0.75}
+                      >
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <View
+                            style={[
+                              styles.partyColorDot,
+                              { backgroundColor: p.color || colors.brassBase },
+                            ]}
+                          />
+                          <Text
+                            style={[
+                              styles.suggChipText,
+                              selected && styles.suggChipTextActive,
+                            ]}
+                          >
+                            {p.name}
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+                {!isEditing && partyId && (
+                  <Text style={styles.autoEnrollHint}>
+                    ✦ I membri di questo gruppo saranno iscritti e approvati automaticamente.
+                  </Text>
+                )}
+              </View>
+            )}
+
+            {/* DM Selector (Guild Masters) */}
+            {gmAdminOptions.length > 1 && (
+              <View style={styles.fieldGroup}>
+                <View style={styles.labelWithIconRow}>
+                  <Crown size={14} color={colors.brassLight} />
+                  <Text style={styles.inputLabel}>MASTER CONDUCENTE AL TAVOLO</Text>
+                </View>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.suggestionsScroll}
+                >
+                  {gmAdminOptions.map((gm) => {
+                    const selected = dmId === gm.id;
+                    return (
+                      <TouchableOpacity
+                        key={gm.id}
+                        style={[styles.suggChip, selected && styles.suggChipActive]}
+                        onPress={() => setDmId(gm.id)}
+                        activeOpacity={0.75}
+                      >
+                        <Text
+                          style={[
+                            styles.suggChipText,
+                            selected && styles.suggChipTextActive,
+                          ]}
+                        >
+                          {gm.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            )}
+
+            {/* Session Title */}
             <View style={styles.fieldGroup}>
-              <Text style={styles.inputLabel}>TITOLO / CAPITOLO DELLA SESSIONE *</Text>
+              <Text style={styles.inputLabel}>TITOLO DELLA SESSIONE *</Text>
               <TextInput
                 style={styles.textInput}
                 placeholder="es. Capitolo 5: L’Antro del Tiranno Occhiuto"
@@ -236,24 +405,39 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
                 onChangeText={setTitle}
               />
 
-              {/* Suggestions chips */}
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.suggestionsScroll}
-              >
-                {TITLE_SUGGESTIONS.map((sugg, i) => (
-                  <TouchableOpacity
-                    key={i}
-                    style={styles.suggChip}
-                    onPress={() => setTitle(sugg)}
-                    activeOpacity={0.7}
-                  >
-                    <Text style={styles.suggChipText}>{sugg}</Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
+              {!isEditing && (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.suggestionsScroll}
+                >
+                  {TITLE_SUGGESTIONS.map((sugg, i) => (
+                    <TouchableOpacity
+                      key={i}
+                      style={styles.suggChip}
+                      onPress={() => setTitle(sugg)}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={styles.suggChipText}>{sugg}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              )}
             </View>
+
+            {/* Optional Chapter Label for Long Campaigns */}
+            {isLongCampaign && (
+              <View style={styles.fieldGroup}>
+                <Text style={styles.inputLabel}>ARCO NARRATIVO / CAPITOLO (OPZIONALE)</Text>
+                <TextInput
+                  style={styles.textInput}
+                  placeholder="es. Atto II · Le Ceneri del Nord"
+                  placeholderTextColor={colors.parchmentMuted}
+                  value={chapterTitle}
+                  onChangeText={setChapterTitle}
+                />
+              </View>
+            )}
 
             {/* Date Selection */}
             <View style={styles.fieldGroup}>
@@ -270,7 +454,6 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
                 keyboardType="numbers-and-punctuation"
               />
 
-              {/* Quick Date Presets */}
               <View style={styles.presetsRow}>
                 <TouchableOpacity
                   style={[styles.presetBtn, date === getFormattedDate(0) && styles.presetBtnActive]}
@@ -316,7 +499,6 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
 
             {/* Time & Max Players Row */}
             <View style={styles.dualFieldRow}>
-              {/* Time */}
               <View style={{ flex: 1.2 }}>
                 <View style={styles.labelWithIconRow}>
                   <Clock size={14} color={colors.brassLight} />
@@ -332,7 +514,6 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
                 />
               </View>
 
-              {/* Max Players Stepper */}
               <View style={{ flex: 1 }}>
                 <View style={styles.labelWithIconRow}>
                   <Users size={14} color={colors.brassLight} />
@@ -455,7 +636,7 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
 
             <TouchableOpacity
               style={[styles.createButton, isSubmitting && styles.createButtonDisabled]}
-              onPress={handleCreate}
+              onPress={handleSubmit}
               disabled={isSubmitting}
               activeOpacity={0.85}
             >
@@ -464,14 +645,15 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
               ) : (
                 <>
                   <Sparkles size={16} color={colors.void} />
-                  <Text style={styles.createButtonText}>Conferma & Crea Sessione</Text>
+                  <Text style={styles.createButtonText}>
+                    {isEditing ? 'Salva Modifiche' : 'Conferma & Crea Sessione'}
+                  </Text>
                 </>
               )}
             </TouchableOpacity>
           </View>
         </View>
 
-        {/* Campaign Switcher Modal */}
         <CampaignSelectorModal
           visible={campaignModalVisible}
           onClose={() => setCampaignModalVisible(false)}
@@ -537,7 +719,10 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   closeBtn: {
-    padding: 6,
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   scrollArea: {
     flexGrow: 0,
@@ -558,7 +743,7 @@ const styles = StyleSheet.create({
     borderColor: colors.brassDark,
     borderRadius: 8,
     paddingHorizontal: 12,
-    paddingVertical: 9,
+    paddingVertical: 10,
   },
   campaignPillText: {
     flex: 1,
@@ -605,28 +790,41 @@ const styles = StyleSheet.create({
   },
   suggestionsScroll: {
     gap: 6,
-    paddingTop: 6,
+    paddingTop: 4,
   },
   suggChip: {
     backgroundColor: colors.stone,
     borderWidth: 1,
     borderColor: colors.stoneBorder,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
+    minHeight: 36,
+    justifyContent: 'center',
   },
   suggChipActive: {
     borderColor: colors.brassBase,
-    backgroundColor: colors.brassDark + '33',
+    backgroundColor: 'rgba(200, 157, 73, 0.2)',
   },
   suggChipText: {
-    fontSize: 11,
+    fontSize: 11.5,
     color: colors.parchmentMuted,
     fontWeight: '600',
   },
   suggChipTextActive: {
     color: colors.brassLight,
-    fontWeight: '700',
+    fontWeight: '800',
+  },
+  partyColorDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  autoEnrollHint: {
+    fontSize: 11,
+    color: colors.emerald,
+    marginTop: 4,
+    lineHeight: 15,
   },
   presetsRow: {
     flexDirection: 'row',
@@ -638,7 +836,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.stone,
     borderWidth: 1,
     borderColor: colors.stoneBorder,
-    paddingVertical: 6,
+    paddingVertical: 8,
     borderRadius: 6,
     alignItems: 'center',
   },
@@ -668,11 +866,11 @@ const styles = StyleSheet.create({
     borderColor: colors.stoneBorder,
     borderRadius: 8,
     paddingHorizontal: 8,
-    paddingVertical: 8,
+    paddingVertical: 6,
   },
   stepperBtn: {
-    width: 30,
-    height: 30,
+    width: 34,
+    height: 34,
     borderRadius: 6,
     backgroundColor: colors.stoneSurface,
     alignItems: 'center',
@@ -692,8 +890,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.stone,
     borderWidth: 1,
     borderColor: colors.stoneBorder,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
     borderRadius: 6,
   },
   timeChipActive: {
@@ -737,6 +935,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.brassBase,
     borderRadius: 8,
     paddingVertical: 12,
+    minHeight: 46,
   },
   createButtonDisabled: {
     opacity: 0.6,

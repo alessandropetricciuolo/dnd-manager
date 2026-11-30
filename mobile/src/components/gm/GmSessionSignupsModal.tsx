@@ -28,9 +28,13 @@ import {
   Check,
   ChevronRight,
   Plus,
+  Edit3,
+  Award,
 } from 'lucide-react-native';
+import { useNavigation } from '@react-navigation/native';
 import { colors } from '../../theme/colors';
 import { useGmCampaigns } from '../../hooks/useGmCampaigns';
+import { GmCreateSessionModal } from './GmCreateSessionModal';
 import {
   Session,
   SessionSignupDetail,
@@ -55,6 +59,7 @@ export const GmSessionSignupsModal: React.FC<GmSessionSignupsModalProps> = ({
   onSessionUpdated,
   onSignupsUpdated,
 }) => {
+  const navigation = useNavigation<any>();
   const {
     fetchSessionSignups,
     updateSignupStatus,
@@ -70,6 +75,7 @@ export const GmSessionSignupsModal: React.FC<GmSessionSignupsModalProps> = ({
   const [loading, setLoading] = useState<boolean>(true);
   const [filterTab, setFilterTab] = useState<FilterTab>('all');
   const [addPlayerModalVisible, setAddPlayerModalVisible] = useState<boolean>(false);
+  const [editSessionModalVisible, setEditSessionModalVisible] = useState<boolean>(false);
   const [processingId, setProcessingId] = useState<string | null>(null);
 
   // Load signups for the session
@@ -77,17 +83,17 @@ export const GmSessionSignupsModal: React.FC<GmSessionSignupsModalProps> = ({
     if (!session?.id) return;
     try {
       setLoading(true);
-      const data = await fetchSessionSignups(session.id);
+      const data = await fetchSessionSignups(session.id, session.campaign_id);
       setSignups(data);
 
-      const cand = await fetchCampaignCandidates(session.id);
+      const cand = await fetchCampaignCandidates(session.id, session.campaign_id);
       setCandidates(cand);
     } catch (e) {
       console.warn('[GmSessionSignupsModal] loadData catch:', e);
     } finally {
       setLoading(false);
     }
-  }, [session?.id, fetchSessionSignups, fetchCampaignCandidates]);
+  }, [session?.id, session?.campaign_id, fetchSessionSignups, fetchCampaignCandidates]);
 
   useEffect(() => {
     if (visible && session?.id) {
@@ -151,7 +157,7 @@ export const GmSessionSignupsModal: React.FC<GmSessionSignupsModalProps> = ({
   const handleStatusChange = async (signupId: string, newStatus: SessionSignupStatus) => {
     try {
       setProcessingId(signupId);
-      const res = await updateSignupStatus(signupId, newStatus);
+      const res = await updateSignupStatus(signupId, newStatus, session.id, session.campaign_id);
       if (res.success) {
         setSignups((prev) =>
           prev.map((s) => (s.id === signupId ? { ...s, status: newStatus } : s))
@@ -181,7 +187,7 @@ export const GmSessionSignupsModal: React.FC<GmSessionSignupsModalProps> = ({
           onPress: async () => {
             try {
               setProcessingId(signup.id);
-              const res = await removeSignup(signup.id);
+              const res = await removeSignup(signup.id, session.id, session.campaign_id);
               if (res.success) {
                 setSignups((prev) => prev.filter((s) => s.id !== signup.id));
                 void loadData();
@@ -202,7 +208,7 @@ export const GmSessionSignupsModal: React.FC<GmSessionSignupsModalProps> = ({
   const handleAddCandidate = async (candidate: GmCampaignCandidate) => {
     try {
       setProcessingId(candidate.playerId);
-      const res = await addPlayerToSession(session.id, candidate.playerId);
+      const res = await addPlayerToSession(session.id, candidate.playerId, session.campaign_id);
       if (res.success) {
         setAddPlayerModalVisible(false);
         await loadData();
@@ -215,10 +221,9 @@ export const GmSessionSignupsModal: React.FC<GmSessionSignupsModalProps> = ({
     }
   };
 
-  // Action: Complete or Cancel Session
-  const handleToggleSessionStatus = (newStatus: 'scheduled' | 'completed' | 'cancelled') => {
+  // Action: Cancel or Reopen Session (definitive completion goes through PC close wizard)
+  const handleToggleSessionStatus = (newStatus: 'scheduled' | 'cancelled') => {
     const labels = {
-      completed: 'Completare la sessione?',
       cancelled: 'Annullare la sessione?',
       scheduled: 'Riaprire la sessione come programmata?',
     };
@@ -631,16 +636,33 @@ export const GmSessionSignupsModal: React.FC<GmSessionSignupsModalProps> = ({
             <View style={styles.sessionManagementSection}>
               <Text style={styles.sectionHeaderTitle}>OPZIONI REGIA SESSIONE</Text>
               <View style={styles.sessionOptionsRow}>
+                <TouchableOpacity
+                  style={[styles.sessionStatusBtn, { borderColor: colors.brassBase }]}
+                  onPress={() => setEditSessionModalVisible(true)}
+                  activeOpacity={0.75}
+                >
+                  <Edit3 size={13} color={colors.brassLight} />
+                  <Text style={[styles.sessionStatusBtnText, { color: colors.brassLight }]}>
+                    Modifica Tavolo
+                  </Text>
+                </TouchableOpacity>
+
                 {session.status === 'scheduled' ? (
                   <>
                     <TouchableOpacity
                       style={[styles.sessionStatusBtn, { borderColor: colors.emerald }]}
-                      onPress={() => handleToggleSessionStatus('completed')}
+                      onPress={() => {
+                        const targetId = session.id;
+                        onClose();
+                        navigation.navigate('GmXpAttendance', {
+                          notificationSessionId: targetId,
+                        });
+                      }}
                       activeOpacity={0.75}
                     >
-                      <CheckCircle2 size={13} color={colors.emerald} />
+                      <Award size={13} color={colors.emerald} />
                       <Text style={[styles.sessionStatusBtnText, { color: colors.emerald }]}>
-                        Segna Completata
+                        Presenze & Bozza XP
                       </Text>
                     </TouchableOpacity>
 
@@ -655,7 +677,7 @@ export const GmSessionSignupsModal: React.FC<GmSessionSignupsModalProps> = ({
                       </Text>
                     </TouchableOpacity>
                   </>
-                ) : (
+                ) : session.status === 'cancelled' ? (
                   <TouchableOpacity
                     style={[styles.sessionStatusBtn, { borderColor: colors.brassBase }]}
                     onPress={() => handleToggleSessionStatus('scheduled')}
@@ -666,7 +688,7 @@ export const GmSessionSignupsModal: React.FC<GmSessionSignupsModalProps> = ({
                       Riapri Sessione
                     </Text>
                   </TouchableOpacity>
-                )}
+                ) : null}
 
                 <TouchableOpacity
                   style={[styles.sessionStatusBtn, { borderColor: colors.crimsonBase }]}
@@ -689,6 +711,16 @@ export const GmSessionSignupsModal: React.FC<GmSessionSignupsModalProps> = ({
             </TouchableOpacity>
           </View>
         </View>
+
+        <GmCreateSessionModal
+          visible={editSessionModalVisible}
+          editingSession={session}
+          campaignId={session.campaign_id ?? undefined}
+          onClose={() => setEditSessionModalVisible(false)}
+          onSessionSaved={() => {
+            notifyChanges();
+          }}
+        />
 
         {/* Modal: Add Candidate to Session */}
         <Modal
@@ -729,10 +761,12 @@ export const GmSessionSignupsModal: React.FC<GmSessionSignupsModalProps> = ({
                         </View>
                       )}
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.candName}>{cand.characterName || cand.name}</Text>
+                        <Text style={styles.candName}>
+                          {cand.characterName ? `${cand.characterName} (${cand.name})` : cand.name}
+                        </Text>
                         <Text style={styles.candMeta}>
                           {cand.characterClass ? `${cand.characterClass} (Liv. ${cand.characterLevel ?? 1}) • ` : ''}
-                          Membro Campagna
+                          Giocatore convocabile
                         </Text>
                       </View>
                       <View style={styles.candAddBadge}>

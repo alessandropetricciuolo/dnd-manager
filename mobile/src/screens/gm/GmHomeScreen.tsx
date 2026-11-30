@@ -116,10 +116,17 @@ export const GmHomeScreen: React.FC = () => {
 
   const handleNavigateRegia = useCallback((camp: Campaign) => {
     if (camp.id !== activeCampaign?.id) {
-      void handleSelectCampaign(camp);
+      void selectCampaign(camp.id);
     }
     navigation.navigate('GmRegia');
-  }, [activeCampaign?.id, handleSelectCampaign, navigation]);
+  }, [activeCampaign?.id, selectCampaign, navigation]);
+
+  const handleNavigateManage = useCallback((camp: Campaign) => {
+    if (camp.id !== activeCampaign?.id) {
+      void selectCampaign(camp.id);
+    }
+    navigation.navigate('GmCampaign');
+  }, [activeCampaign?.id, selectCampaign, navigation]);
 
   const handleOpenSignups = (sess: Session) => {
     setSelectedSessionForSignups(sess);
@@ -298,6 +305,7 @@ export const GmHomeScreen: React.FC = () => {
               onSelect={handleSelectCampaign}
               isGmView={true}
               onNavigateRegia={handleNavigateRegia}
+              onNavigateManage={handleNavigateManage}
               upcomingSession={upcomingSessionByCampaignId.get(camp.id) ?? null}
             />
           ))}
