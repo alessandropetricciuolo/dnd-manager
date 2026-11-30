@@ -11,10 +11,12 @@ import {
   updateSession,
 } from "@/lib/supabase/middleware";
 
-test("path pubblici: home e privacy", () => {
+test("path pubblici: home, privacy e support", () => {
   assert.equal(isPublicPath("/"), true);
   assert.equal(isPublicPath("/privacy"), true);
   assert.equal(isPublicPath("/privacy/"), true);
+  assert.equal(isPublicPath("/support"), true);
+  assert.equal(isPublicPath("/support/"), true);
   assert.equal(isPublicPath("/login"), false);
 });
 

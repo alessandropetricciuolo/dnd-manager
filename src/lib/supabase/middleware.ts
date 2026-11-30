@@ -15,7 +15,7 @@ const AUTH_ROUTES = ["/login", "/signup", "/forgot-password"];
 const PROTECTED_PREFIXES = ["/dashboard", "/campaigns", "/profile", "/admin", "/command-center"];
 
 /** Percorsi sempre accessibili (tutti) */
-const PUBLIC_PATHS = ["/", "/privacy"];
+const PUBLIC_PATHS = ["/", "/privacy", "/support"];
 
 /** Esportate per test di policy auth sui path (middleware). */
 export function isAuthRoute(pathname: string): boolean {
