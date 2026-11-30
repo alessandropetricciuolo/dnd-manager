@@ -247,7 +247,7 @@ export function createSupabaseMobileCampaignManageDependencies(): MobileCampaign
     listSessionSignups: async (sessionId: string) => {
       const { data, error } = await admin
         .from("session_signups")
-        .select("id, session_id, player_id, status, signed_up_at, created_at")
+        .select("id, session_id, player_id, status, signed_up_at")
         .eq("session_id", sessionId)
         .order("signed_up_at", { ascending: true });
       if (error) throw new Error(error.message);
@@ -284,7 +284,7 @@ export function createSupabaseMobileCampaignManageDependencies(): MobileCampaign
     getSignupById: async (signupId: string) => {
       const { data, error } = await admin
         .from("session_signups")
-        .select("id, session_id, player_id, status, signed_up_at, created_at")
+        .select("id, session_id, player_id, status, signed_up_at")
         .eq("id", signupId)
         .maybeSingle();
       if (error) throw new Error(error.message);
