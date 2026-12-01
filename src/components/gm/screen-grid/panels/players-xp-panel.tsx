@@ -16,6 +16,7 @@ export function PlayersXpPanel() {
         attendance={long.attendance}
         onAttendanceChange={long.setAttendance}
         initiativeEntries={long.initiativeState.entries}
+        redistributeCombatXpByLevel
         value={long.xpState}
         onChange={long.setXpState}
         onCloseFight={long.concludeFight}
@@ -23,5 +24,5 @@ export function PlayersXpPanel() {
     );
   }
 
-  return <PlayerSessionTracker campaignId={board.campaignId} />;
+  return <PlayerSessionTracker campaignId={board.campaignId} redistributeCombatXpByLevel />;
 }

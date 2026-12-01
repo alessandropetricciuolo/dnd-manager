@@ -6,6 +6,7 @@ import {
   type StoredXpState,
 } from "../session-xp";
 import { resolveXpPayload, sessionXpDraftSchema } from "../session-xp-draft";
+import { computeSessionCloseXpFromDraft } from "../session-close-draft";
 import type { CampaignCharacterRow } from "@/app/campaigns/character-actions";
 import type { InitiativeEntry } from "@/components/gm/initiative-tracker";
 const characters = [
@@ -59,6 +60,75 @@ test("banking dead monsters preserves the total after clearing the roster", () =
   assert.equal(initial.totalBaseXp, banked.totalBaseXp);
   assert.equal(monsterXp([]), 0);
 });
+const mixedLevels = [3, 3, 4, 5].map((level, index) => ({
+  id: String(index), assigned_to: `p${index}`, level,
+})) as CampaignCharacterRow[];
+
+test("the close-session draft transfers 20% of monster XP from the highest level to the lowest", () => {
+  const result = computeSessionCloseXpFromDraft({
+    redistributeCombatXpByLevel: true,
+    xpState: { ...xp, bankedMonsterXp: 800, extraXpManual: 400, perCharacter: {} },
+    initiativeEntries: [{ type: "monster", hp: 0, exp: 200 }] as InitiativeEntry[],
+  }, mixedLevels);
+  assert.deepEqual(result.perPlayerXpAwards?.map(({ xp }) => xp), [400, 400, 350, 250]);
+});
+
+test("absent characters are excluded before the level comparison and manual corrections still apply", () => {
+  const result = computeSessionXpAwards({
+    characters: mixedLevels,
+    attendance: { p3: "absent" },
+    xpState: {
+      ...xp,
+      bankedMonsterXp: 900,
+      perCharacter: { "0": { plus: 1, minus: 0, customXp: 0 } },
+    },
+    redistributeCombatXpByLevel: true,
+  });
+  assert.deepEqual(result.computedXpByCharacterId, { "0": 410, "1": 360, "2": 180, "3": 0 });
+  assert.deepEqual(result.awards.map(({ xp }) => xp), [0, 360, 180]);
+});
+
+test("multiple donors split the deduction and all indivisible monster XP is awarded", () => {
+  const roster = [...mixedLevels, { ...mixedLevels[3], id: "4", assigned_to: "p4" }];
+  const result = computeSessionXpAwards({
+    characters: roster.reverse(),
+    xpState: { ...xp, bankedMonsterXp: 758, perCharacter: {} },
+    redistributeCombatXpByLevel: true,
+  });
+  assert.deepEqual(result.finalXpByCharacterId, { "0": 182, "1": 182, "2": 152, "3": 121, "4": 121 });
+});
+
+test("the bonus is capped by the highest-level characters' monster XP", () => {
+  const roster = Array.from({ length: 8 }, (_, index) => ({
+    id: String(index), assigned_to: `p${index}`, level: index === 7 ? 5 : 3,
+  })) as CampaignCharacterRow[];
+  const result = computeSessionXpAwards({
+    characters: roster,
+    xpState: { ...xp, bankedMonsterXp: 560, extraXpManual: 80, perCharacter: {} },
+    redistributeCombatXpByLevel: true,
+  });
+  assert.deepEqual(result.awards.map(({ xp }) => xp), [90, 90, 90, 90, 90, 90, 90, 10]);
+});
+
+test("equal levels, manual group XP alone, and the classic screen keep the equal split", () => {
+  const unmodifiedXp = { ...xp, perCharacter: {} };
+  for (const result of [
+    computeSessionXpAwards({ characters: mixedLevels, xpState: unmodifiedXp }),
+    computeSessionXpAwards({
+      characters: mixedLevels.map((character) => ({ ...character, level: 3 })),
+      xpState: unmodifiedXp,
+      redistributeCombatXpByLevel: true,
+    }),
+    computeSessionXpAwards({
+      characters: mixedLevels,
+      xpState: { ...unmodifiedXp, bankedMonsterXp: 0, extraXpManual: 1000 },
+      redistributeCombatXpByLevel: true,
+    }),
+  ]) {
+    assert.deepEqual(result.awards.map(({ xp }) => xp), [250, 250, 250, 250]);
+  }
+});
+
 test("zero and an empty array never revive a persisted award", () => {
   assert.deepEqual(
     resolveXpPayload(

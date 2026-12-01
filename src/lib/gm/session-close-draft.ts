@@ -5,7 +5,7 @@ import type { InitiativeEntry } from "@/components/gm/initiative-tracker";
 import {
   computeSessionXpAwards,
   type StoredXpState,
-} from "@/components/gm/player-session-tracker";
+} from "./session-xp";
 
 const LONG_SESSION_PREFIX = "gm-screen-long-session-";
 const LEGACY_XP_PREFIX = "gm-screen-session-xp-";
@@ -16,6 +16,7 @@ export type SessionCloseDraft = {
   xpState?: StoredXpState;
   elapsedHours?: number;
   initiativeEntries?: InitiativeEntry[];
+  redistributeCombatXpByLevel?: boolean;
 };
 
 export function readSessionCloseDraft(
@@ -32,6 +33,7 @@ export function readSessionCloseDraft(
         xp?: StoredXpState;
         elapsedHours?: number;
         initiative?: { entries?: InitiativeEntry[] };
+        redistributeCombatXpByLevel?: boolean;
       };
       return {
         attendance: parsed.attendance,
@@ -41,6 +43,7 @@ export function readSessionCloseDraft(
             ? Math.max(0, Math.trunc(parsed.elapsedHours))
             : undefined,
         initiativeEntries: parsed.initiative?.entries,
+        redistributeCombatXpByLevel: parsed.redistributeCombatXpByLevel === true,
       };
     }
   } catch {
@@ -91,6 +94,7 @@ export function computeSessionCloseXpFromDraft(
     attendance: draft.attendance,
     xpState: draft.xpState,
     initiativeEntries: draft.initiativeEntries,
+    redistributeCombatXpByLevel: draft.redistributeCombatXpByLevel,
   });
 
   return {

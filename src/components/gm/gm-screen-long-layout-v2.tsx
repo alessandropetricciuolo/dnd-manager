@@ -149,6 +149,7 @@ function LongWorkspace({
         attendance,
         xpState,
         initiativeEntries: initiativeState.entries,
+        redistributeCombatXpByLevel: true,
       }),
     [attendance, initiativeState.entries, sessionCharacters, xpState]
   );
@@ -633,7 +634,7 @@ export function GmScreenLongLayoutV2({
   autoOpenDebrief,
 }: GmScreenLongLayoutProps) {
   return (
-    <GmScreenLongStateProvider campaignId={campaignId} initialSessionId={initialSessionId}>
+    <GmScreenLongStateProvider campaignId={campaignId} initialSessionId={initialSessionId} redistributeCombatXpByLevel>
       <LongWorkspace campaignId={campaignId} currentUserId={currentUserId} autoOpenDebrief={autoOpenDebrief} />
     </GmScreenLongStateProvider>
   );

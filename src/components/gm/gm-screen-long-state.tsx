@@ -111,6 +111,7 @@ function advanceRemoteTurn(state: InitiativeState, direction: 1 | -1): Initiativ
 type StoredLongSessionState = {
   importedLegacy?: boolean;
   revision?: number;
+  redistributeCombatXpByLevel?: boolean;
   version: 2;
   attendance: Record<string, LongSessionAttendanceStatus>;
   initiative: InitiativeState;
@@ -348,10 +349,12 @@ function buildDefaultAttendance(signups: LongSessionSignup[]) {
 export function GmScreenLongStateProvider({
   campaignId,
   initialSessionId,
+  redistributeCombatXpByLevel = false,
   children,
 }: {
   campaignId: string;
   initialSessionId?: string | null;
+  redistributeCombatXpByLevel?: boolean;
   children: ReactNode;
 }) {
   const [loadingSessions, setLoadingSessions] = useState(true);
@@ -747,6 +750,7 @@ export function GmScreenLongStateProvider({
       const payload: StoredLongSessionState = {
         revision: revisionRef.current[selectedSessionId],
         version: 2,
+        redistributeCombatXpByLevel,
         attendance,
         initiative: initiativeState,
         xp: xpState,
@@ -758,7 +762,7 @@ export function GmScreenLongStateProvider({
     } catch {
       // ignore
     }
-  }, [hydratedSessionId, attendance, campaignId, economyDraft, elapsedHours, initiativeState, missionSelection, selectedSessionId, xpState]);
+  }, [hydratedSessionId, attendance, campaignId, economyDraft, elapsedHours, initiativeState, missionSelection, redistributeCombatXpByLevel, selectedSessionId, xpState]);
 
   const initiativeDraftState = useMemo(() => buildInitiativeDraftState({
     entries: initiativeState.entries,
@@ -773,7 +777,13 @@ export function GmScreenLongStateProvider({
   }), [initiativeState.entries, initiativeState.currentTurnIndex, initiativeState.roundNumber, initiativeState.isTurnTimerRunning, initiativeState.pendingConcentrationChecks, initiativeState.pendingSaveReminders, initiativeState.lastAdvanceUndoSnapshot, initiativeState.appliedProposalIds, initiativeState.lastCommandUndoSnapshot]);
   useEffect(() => {
     if (draftPaused || !selectedSessionId || hydratedSessionId !== selectedSessionId || !readableSessionsRef.current.has(selectedSessionId)) return;
-    const computed = computeSessionXpAwards({characters:sessionCharacters, attendance, xpState, initiativeEntries:initiativeDraftState.entries});
+    const computed = computeSessionXpAwards({
+      characters: sessionCharacters,
+      attendance,
+      xpState,
+      initiativeEntries: initiativeDraftState.entries,
+      redistributeCombatXpByLevel,
+    });
     const draft = {attendance, xpGained:computed.basePerPlayer, perPlayerXpAwards:computed.awards,
       snapshot:{version:2,attendance,initiative:initiativeDraftState,xp:xpState,elapsedHours,economyDraft,missionSelection}};
     const signature = JSON.stringify(draft);
@@ -794,7 +804,7 @@ export function GmScreenLongStateProvider({
       });
     }, 1200);
     return () => clearTimeout(timer);
-  }, [draftPaused,campaignId,selectedSessionId,hydratedSessionId,sessionCharacters,attendance,xpState,initiativeDraftState,elapsedHours,economyDraft,missionSelection]);
+  }, [draftPaused,campaignId,selectedSessionId,hydratedSessionId,sessionCharacters,attendance,xpState,initiativeDraftState,elapsedHours,economyDraft,missionSelection,redistributeCombatXpByLevel]);
 
   const setSelectedSessionId = useCallback((sessionId: string | null) => {
     commandController.onSessionContextChange(sessionId);

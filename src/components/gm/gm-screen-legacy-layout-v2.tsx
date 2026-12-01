@@ -44,7 +44,7 @@ function formatSessionLabel(session: CampaignSessionOption): string {
 }
 
 export function GmScreenLegacyLayoutV2(props: GmScreenLegacyLayoutV2Props) {
-  return <GmScreenLongStateProvider campaignId={props.campaignId} initialSessionId={props.initialSessionId}><LegacyWorkspace {...props}/></GmScreenLongStateProvider>;
+  return <GmScreenLongStateProvider campaignId={props.campaignId} initialSessionId={props.initialSessionId} redistributeCombatXpByLevel><LegacyWorkspace {...props}/></GmScreenLongStateProvider>;
 }
 
 function LegacyWorkspace({
@@ -56,7 +56,13 @@ function LegacyWorkspace({
 }: GmScreenLegacyLayoutV2Props) {
   const shared = useGmScreenLongState();
   const {sessions,selectedSessionId,setSelectedSessionId,refreshSessions:loadSessions,setDraftPaused} = shared;
-  const xp = computeSessionXpAwards({characters:shared.sessionCharacters,attendance:shared.attendance,xpState:shared.xpState,initiativeEntries:shared.initiativeState.entries});
+  const xp = computeSessionXpAwards({
+    characters: shared.sessionCharacters,
+    attendance: shared.attendance,
+    xpState: shared.xpState,
+    initiativeEntries: shared.initiativeState.entries,
+    redistributeCombatXpByLevel: true,
+  });
   const [debriefOpen, setDebriefOpen] = useState(Boolean(initialSessionId && autoOpenDebrief));
   const [resumeSavedDraft, setResumeSavedDraft] = useState(Boolean(autoOpenDebrief));
   const [whispersOpen, setWhispersOpen] = useState(false);

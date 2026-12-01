@@ -30,6 +30,7 @@ type PlayerSessionTrackerProps = {
   attendance?: AttendanceMap;
   onAttendanceChange?: (playerId: string, value: "attended" | "absent") => void;
   initiativeEntries?: InitiativeEntry[];
+  redistributeCombatXpByLevel?: boolean;
   value?: StoredXpState;
   onChange?: (state: StoredXpState) => void;
   onCloseFight?: () => void;
@@ -105,6 +106,7 @@ export function PlayerSessionTracker({
   attendance,
   onAttendanceChange,
   initiativeEntries,
+  redistributeCombatXpByLevel,
   value,
   onChange,
   onCloseFight,
@@ -315,36 +317,20 @@ export function PlayerSessionTracker({
       computeSessionXpAwards({
         characters,
         attendance,
-        xpState: {
-          version: 2,
-          extraXpManual: xpState.extraXpManual,
-          bankedMonsterXp: xpState.bankedMonsterXp,
-          perCharacter: xpState.perCharacter,
-        },
-        initiativeEntries: initiativeEntries?.length
-          ? initiativeEntries
-          : Array.from({ length: 0 }),
+        xpState,
+        initiativeEntries,
+        resolvedMonsterXp: initiativeEntries ? undefined : deadMonsterXp,
+        redistributeCombatXpByLevel,
       }),
-    [attendance, characters, initiativeEntries, xpState.bankedMonsterXp, xpState.extraXpManual, xpState.perCharacter]
+    [attendance, characters, deadMonsterXp, initiativeEntries, redistributeCombatXpByLevel, xpState]
   );
 
-  const effectiveMonsterXp = initiativeEntries ? xpSummary.deadMonsterXp : deadMonsterXp;
-  const presentCharactersCount = characters.filter((character) => {
-    const state = xpState.perCharacter[character.id] ?? defaultPerCharacterState();
-    if (attendance && character.assigned_to) {
-      return attendance[character.assigned_to] !== "absent";
-    }
-    return (state.present ?? true) === true;
-  }).length;
-  const effectiveBasePerPlayer =
-    presentCharactersCount > 0
-      ? Math.floor(
-          (effectiveMonsterXp +
-            Math.max(0, Math.trunc(xpState.extraXpManual || 0)) +
-            Math.max(0, Math.trunc(xpState.bankedMonsterXp || 0))) /
-            presentCharactersCount
-        )
-      : 0;
+  const {
+    deadMonsterXp: effectiveMonsterXp,
+    basePerPlayer: effectiveBasePerPlayer,
+    computedXpByCharacterId,
+    finalXpByCharacterId,
+  } = xpSummary;
 
   const closeCurrentFight = useCallback(() => {
     if (effectiveMonsterXp <= 0) {
@@ -363,43 +349,6 @@ export function PlayerSessionTracker({
     setDeadMonsterXp(0);
     toast.success(`Fight chiuso: ${effectiveMonsterXp} PE mostro salvati.`);
   }, [effectiveMonsterXp, onCloseFight, initiativeStorageKey]);
-
-  const computedXpByCharacterId = useMemo(() => {
-    const map: Record<string, number> = {};
-    for (const character of characters) {
-      const state = xpState.perCharacter[character.id] ?? defaultPerCharacterState();
-      const isPresent = attendance && character.assigned_to
-        ? attendance[character.assigned_to] !== "absent"
-        : (state.present ?? true);
-      if (!isPresent) {
-        map[character.id] = 0;
-        continue;
-      }
-      const delta = (state.plus - state.minus) * XP_STEP;
-      map[character.id] = Math.max(0, effectiveBasePerPlayer + delta);
-    }
-    return map;
-  }, [attendance, characters, effectiveBasePerPlayer, xpState.perCharacter]);
-
-  const finalXpByCharacterId = useMemo(() => {
-    const map: Record<string, number> = {};
-    for (const character of characters) {
-      const state = xpState.perCharacter[character.id] ?? defaultPerCharacterState();
-      const isPresent = attendance && character.assigned_to
-        ? attendance[character.assigned_to] !== "absent"
-        : (state.present ?? true);
-      if (!isPresent) {
-        map[character.id] = 0;
-        continue;
-      }
-      const computed = computedXpByCharacterId[character.id] ?? 0;
-      map[character.id] =
-        state.customXp != null && Number.isFinite(state.customXp)
-          ? Math.max(0, Math.trunc(state.customXp))
-          : computed;
-    }
-    return map;
-  }, [attendance, characters, computedXpByCharacterId, xpState.perCharacter]);
 
   const totalDistributedXp = useMemo(
     () => Object.values(finalXpByCharacterId).reduce((sum, value) => sum + value, 0),
