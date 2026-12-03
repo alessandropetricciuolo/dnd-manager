@@ -128,7 +128,8 @@ export function GmGallerySheet({
         (category === "all" || item.category === category) &&
         (!q ||
           item.title.toLowerCase().includes(q) ||
-          Boolean(item.mission_title?.toLowerCase().includes(q))),
+          Boolean(item.mission_title?.toLowerCase().includes(q)) ||
+          item.linked_search_terms?.some((term) => term.toLowerCase().includes(q))),
     );
   }, [items, search, category]);
   const recent = useMemo(
