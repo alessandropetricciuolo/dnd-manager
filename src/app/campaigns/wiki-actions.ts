@@ -1198,6 +1198,7 @@ export type GmGalleryItem = {
   telegram_fallback_id?: string | null;
   linked_mission_id?: string | null;
   mission_title?: string | null;
+  linked_search_terms?: string[];
 };
 
 export type GmGalleryWikiMissionFilter = "all" | "none" | string;
@@ -1319,7 +1320,48 @@ export async function getGmGalleryItems(
       linked_mission_id?: string | null;
     };
 
-    let filteredWiki = (wikiRows ?? []) as unknown as WikiRow[];
+    const visibleWiki = (wikiRows ?? []) as unknown as WikiRow[];
+    const wikiNames = new Map(visibleWiki.map((row) => [row.id, row.name]));
+    let mapsQuery = supabase.from("maps").select("id, name").eq("campaign_id", campaignId);
+    if (!isAdmin) mapsQuery = mapsQuery.eq("admin_only", false);
+
+    const [relationships, maps] = await Promise.all([
+      supabase
+        .from("wiki_relationships")
+        .select("source_id, target_id, target_map_id, label")
+        .eq("campaign_id", campaignId),
+      mapsQuery,
+    ]);
+    if (relationships.error) console.error("[getGmGalleryItems] relationships", relationships.error);
+    if (maps.error) console.error("[getGmGalleryItems] maps", maps.error);
+
+    const mapNames = new Map((maps.data ?? []).map((map) => [map.id, map.name]));
+    const linkedSearchTerms = new Map<string, string[]>();
+
+    function addLinkTerms(entityId: string, linkedName: string, label: string | null) {
+      const terms = linkedSearchTerms.get(entityId) ?? [];
+      terms.push(linkedName);
+      if (label?.trim() && label.trim() !== "—") terms.push(label);
+      linkedSearchTerms.set(entityId, terms);
+    }
+
+    for (const link of relationships.data ?? []) {
+      const sourceName = wikiNames.get(link.source_id);
+      if (!sourceName) continue;
+
+      if (link.target_map_id) {
+        const mapName = mapNames.get(link.target_map_id);
+        if (mapName) addLinkTerms(link.source_id, mapName, link.label);
+      } else if (link.target_id) {
+        const targetName = wikiNames.get(link.target_id);
+        if (!targetName) continue;
+
+        addLinkTerms(link.source_id, targetName, link.label);
+        addLinkTerms(link.target_id, sourceName, link.label);
+      }
+    }
+
+    let filteredWiki = visibleWiki;
     if (wikiMissionFilter === "none") {
       filteredWiki = filteredWiki.filter((r) => !r.linked_mission_id);
     } else if (wikiMissionFilter !== "all") {
@@ -1333,6 +1375,7 @@ export async function getGmGalleryItems(
       const mid = r.linked_mission_id ?? null;
       const base = {
         entity_id: r.id,
+        linked_search_terms: linkedSearchTerms.get(r.id),
         category: safeType,
         linked_mission_id: mid,
         mission_title: mid ? missionTitleById.get(mid) ?? null : null,
