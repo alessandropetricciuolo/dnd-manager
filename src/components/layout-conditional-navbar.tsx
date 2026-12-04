@@ -14,8 +14,9 @@ export function LayoutConditionalNavbar({ navbar, children }: Props) {
   const isProjection = pathname?.includes("/proiezione") || pathname?.includes("/fight-projection");
   const isAdmin = pathname?.startsWith("/admin");
   const isOAuthConsent = pathname?.startsWith("/oauth/");
+  const isMobileLaunch = pathname === "/app-mobile";
 
-  if (isGmScreen || isProjection || isAdmin || isOAuthConsent) {
+  if (isGmScreen || isProjection || isAdmin || isOAuthConsent || isMobileLaunch) {
     return <>{children}</>;
   }
   return (
