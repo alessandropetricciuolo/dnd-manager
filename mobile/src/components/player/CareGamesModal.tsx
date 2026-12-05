@@ -48,6 +48,7 @@ import {
   serveCauldronMeal,
   startCauldronCooking,
 } from '../../lib/care-mini-games';
+import type { TavernGameEvidence } from '../../lib/tavern-game-evidence';
 import {
   CauldronScene,
   GearWorkbenchScene,
@@ -60,7 +61,7 @@ export interface CareGamesModalProps {
   stat: 'hunger' | 'energy' | 'hygiene';
   characterName: string;
   onRequestClose: () => void;
-  onComplete: (excellent: boolean) => Promise<CareGameCompletionResult>;
+  onComplete: (excellent: boolean, evidence: TavernGameEvidence) => Promise<CareGameCompletionResult>;
 }
 
 type SaveStatus = 'idle' | 'pending' | 'done' | 'error';
@@ -81,6 +82,7 @@ export const CareGamesModal: React.FC<CareGamesModalProps> = ({
   const runIdRef = useRef(0);
   const completedRunIdRef = useRef<number | null>(null);
   const inFlightRunIdRef = useRef<number | null>(null);
+  const completedGameRef = useRef<{ excellent: boolean; evidence: TavernGameEvidence } | null>(null);
   const blowIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const blowLevelRef = useRef(0);
 
@@ -112,7 +114,6 @@ export const CareGamesModal: React.FC<CareGamesModalProps> = ({
     null
   );
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [lastExcellent, setLastExcellent] = useState(false);
 
   const stopBlowInterval = useCallback(() => {
     if (blowIntervalRef.current !== null) {
@@ -148,6 +149,7 @@ export const CareGamesModal: React.FC<CareGamesModalProps> = ({
     runIdRef.current += 1;
     completedRunIdRef.current = null;
     inFlightRunIdRef.current = null;
+    completedGameRef.current = null;
     blowLevelRef.current = 0;
 
     setIsBlowing(false);
@@ -155,7 +157,6 @@ export const CareGamesModal: React.FC<CareGamesModalProps> = ({
     setSaveStatus('idle');
     setSaveResult(null);
     setSaveError(null);
-    setLastExcellent(false);
 
     setCauldron(createCauldronGame());
     setHearth(createHearthGame());
@@ -172,15 +173,15 @@ export const CareGamesModal: React.FC<CareGamesModalProps> = ({
   }, [visible, stat, resetGame, stopBlowInterval]);
 
   const submitCompletion = useCallback(
-    async (excellent: boolean, runId: number) => {
-      if (runIdRef.current !== runId || inFlightRunIdRef.current === runId) return;
+    async (runId: number) => {
+      const completedGame = completedGameRef.current;
+      if (!completedGame || runIdRef.current !== runId || inFlightRunIdRef.current === runId) return;
       inFlightRunIdRef.current = runId;
       setSaveStatus('pending');
       setSaveError(null);
-      setLastExcellent(excellent);
 
       try {
-        const result = await onComplete(excellent);
+        const result = await onComplete(completedGame.excellent, completedGame.evidence);
         if (!mountedRef.current || runIdRef.current !== runId) return;
         if (!result.applied && !result.queued && result.before === undefined && result.after === undefined) {
           setSaveError(result.message || 'Impossibile registrare il risultato. Riprova.');
@@ -202,18 +203,6 @@ export const CareGamesModal: React.FC<CareGamesModalProps> = ({
       }
     },
     [onComplete]
-  );
-
-  const triggerCompletionOnce = useCallback(
-    (excellent: boolean) => {
-      const currentRunId = runIdRef.current;
-      if (completedRunIdRef.current === currentRunId) {
-        return;
-      }
-      completedRunIdRef.current = currentRunId;
-      void submitCompletion(excellent, currentRunId);
-    },
-    [submitCompletion]
   );
 
   // ============================================================================
@@ -351,8 +340,31 @@ export const CareGamesModal: React.FC<CareGamesModalProps> = ({
     (stat === 'hygiene' && hygiene.excellent);
 
   useEffect(() => {
-    if (visible && isCompleted) triggerCompletionOnce(isExcellent);
-  }, [visible, isCompleted, isExcellent, triggerCompletionOnce]);
+    const runId = runIdRef.current;
+    if (!visible || !isCompleted || completedRunIdRef.current === runId) return;
+
+    let evidence: TavernGameEvidence;
+    switch (stat) {
+      case 'hunger':
+        if (cauldron.serveTimingLevel === null) return;
+        evidence = { kind: 'cauldron', recipe: cauldron.recipe, picks: cauldron.picks, timing: cauldron.serveTimingLevel };
+        break;
+      case 'energy':
+        evidence = { kind: 'hearth', levels: hearth.puffs.map(({ level }) => level) };
+        break;
+      case 'hygiene':
+        evidence = {
+          kind: 'hygiene',
+          hits: hygiene.stains
+            .filter(({ maxHits, hitsRemaining }) => maxHits > hitsRemaining)
+            .map(({ id, maxHits, hitsRemaining }) => ({ stainId: id, count: maxHits - hitsRemaining })),
+        };
+        break;
+    }
+    completedRunIdRef.current = runId;
+    completedGameRef.current = { excellent: isExcellent, evidence };
+    void submitCompletion(runId);
+  }, [visible, stat, isCompleted, isExcellent, cauldron, hearth, hygiene, submitCompletion]);
 
   const headerIcon =
     stat === 'hunger' ? (
@@ -447,6 +459,7 @@ export const CareGamesModal: React.FC<CareGamesModalProps> = ({
               )}
               <Text style={styles.messageText}>
                 {saveResult.message}
+                {!saveResult.queued && (saveResult.pointsAwarded ?? 0) > 0 && ` · +${saveResult.pointsAwarded} punti Taverna`}
               </Text>
             </View>
           </View>
@@ -458,7 +471,7 @@ export const CareGamesModal: React.FC<CareGamesModalProps> = ({
             <TouchableOpacity
               style={styles.retryBtn}
               onPress={() => {
-                void submitCompletion(lastExcellent, runIdRef.current);
+                void submitCompletion(runIdRef.current);
               }}
               accessibilityRole="button"
               accessibilityLabel="Riprova salvataggio risultato"

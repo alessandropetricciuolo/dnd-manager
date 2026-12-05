@@ -14,12 +14,14 @@ import {
   normalizeTamagotchiAppearance,
   normalizeTamagotchiState,
   resolveEffectiveMutationTimestamp,
+  TAVERN_REWARD_THRESHOLD,
 } from './character-tamagotchi';
 import { isValidAppearancePayload } from './tamagotchi-appearance';
+import type { TavernGameEvidence } from './tavern-game-evidence';
 
 export type TamagotchiMutationPayload =
   | { kind: 'action'; action: TamagotchiAction }
-  | { kind: 'care_game_reward'; stat: TamagotchiCareStat; excellent: boolean }
+  | { kind: 'care_game_reward'; stat: TamagotchiCareStat; excellent: boolean; evidence?: TavernGameEvidence }
   | { kind: 'dice_reward'; won: boolean }
   | { kind: 'innkeeper_trophy' }
   | { kind: 'set_appearance'; appearance: TamagotchiAppearance | null };
@@ -62,6 +64,9 @@ export interface TamagotchiPostResponse {
   before?: number;
   after?: number;
   trophyUnlocked?: boolean;
+  pointsAwarded?: number;
+  tavernScore?: number;
+  reward?: { threshold: number; unlocked: boolean; decorationId: string };
 }
 
 export interface TamagotchiPostError {
@@ -78,6 +83,8 @@ export interface TamagotchiGetResponse {
   state: TamagotchiState;
   canonicalState?: TamagotchiState;
   lowpolyAvatarUrl: string | null;
+  tavernScore?: number;
+  reward?: { threshold: number; unlocked: boolean; decorationId: string };
 }
 
 export interface TamagotchiGetError {
@@ -256,6 +263,9 @@ export function applyMutationPayload(
   before?: number;
   after?: number;
   trophyUnlocked?: boolean;
+  pointsAwarded?: number;
+  tavernScore?: number;
+  reward?: { threshold: number; unlocked: boolean; decorationId: string };
 } {
   if (payload.kind === 'care_game_reward') {
     return applyTamagotchiCareGameReward(currentState, payload.stat, payload.excellent, characterName, nowIso);
@@ -342,6 +352,9 @@ export interface FlushQueueResult {
   lastBefore?: number;
   lastAfter?: number;
   lastTrophyUnlocked?: boolean;
+  lastPointsAwarded?: number;
+  tavernScore?: number;
+  reward?: { threshold: number; unlocked: boolean; decorationId: string };
   rejectedError: { status: number; errorCode?: string; message: string } | null;
   authExpiredError: { status: number; errorCode?: string; message: string } | null;
   hadRetryableError: boolean;
@@ -365,6 +378,8 @@ async function flushPendingMutationsUnlocked(params: {
   let lastBefore: number | undefined;
   let lastAfter: number | undefined;
   let lastTrophyUnlocked: boolean | undefined;
+  let lastPointsAwarded: number | undefined;
+  let reward: FlushQueueResult['reward'];
   let rejectedError: { status: number; errorCode?: string; message: string } | null = null;
   let authExpiredError: { status: number; errorCode?: string; message: string } | null = null;
   let hadRetryableError = false;
@@ -382,6 +397,8 @@ async function flushPendingMutationsUnlocked(params: {
       lastBefore = res.before;
       lastAfter = res.after;
       lastTrophyUnlocked = res.trophyUnlocked;
+      lastPointsAwarded = res.pointsAwarded;
+      reward = res.reward;
       syncedCount += 1;
 
       // Write confirmed server snapshot FIRST, then remove head from queue (crash-safe via dedup)
@@ -449,6 +466,9 @@ async function flushPendingMutationsUnlocked(params: {
     lastBefore,
     lastAfter,
     lastTrophyUnlocked,
+    lastPointsAwarded,
+    tavernScore: serverState?.tavernScore,
+    reward,
     rejectedError,
     authExpiredError,
     hadRetryableError,
@@ -475,6 +495,9 @@ export function enqueueAndFlushMutation(params: {
   after?: number;
   queued?: boolean;
   trophyUnlocked?: boolean;
+  pointsAwarded?: number;
+  tavernScore?: number;
+  reward?: { threshold: number; unlocked: boolean; decorationId: string };
 }> {
   return withCharacterSyncLock(params.userId, params.characterId, async () => {
     const nowIso = params.nowIso ?? new Date().toISOString();
@@ -510,6 +533,13 @@ export function enqueueAndFlushMutation(params: {
         after: localOutcome.after,
         queued: false,
         trophyUnlocked: localOutcome.trophyUnlocked,
+        pointsAwarded: 0,
+        tavernScore: localOutcome.state.tavernScore ?? 0,
+        reward: {
+          threshold: TAVERN_REWARD_THRESHOLD,
+          unlocked: Boolean(localOutcome.state.tavernRewardUnlocked),
+          decorationId: 'tavern_copper_cup',
+        },
       };
     }
 
@@ -580,6 +610,9 @@ export function enqueueAndFlushMutation(params: {
         after: localOutcome.after,
         queued: flushRes.remainingQueue.length > 0,
         trophyUnlocked: localOutcome.trophyUnlocked,
+        pointsAwarded: 0,
+        tavernScore: flushRes.serverState?.tavernScore ?? projectedState.tavernScore ?? 0,
+        reward: flushRes.reward,
       };
     }
 
@@ -609,6 +642,9 @@ export function enqueueAndFlushMutation(params: {
         after: localOutcome.after,
         queued: true,
         trophyUnlocked: localOutcome.trophyUnlocked,
+        pointsAwarded: 0,
+        tavernScore: flushRes.serverState?.tavernScore ?? projectedState.tavernScore ?? 0,
+        reward: flushRes.reward,
       };
     }
 
@@ -624,6 +660,13 @@ export function enqueueAndFlushMutation(params: {
       after: flushRes.lastAfter ?? localOutcome.after,
       queued: false,
       trophyUnlocked: flushRes.lastTrophyUnlocked ?? localOutcome.trophyUnlocked,
+      pointsAwarded: flushRes.lastPointsAwarded ?? 0,
+      tavernScore: flushRes.serverState?.tavernScore ?? projectedState.tavernScore ?? 0,
+      reward: flushRes.reward ?? {
+        threshold: TAVERN_REWARD_THRESHOLD,
+        unlocked: Boolean(projectedState.tavernRewardUnlocked),
+        decorationId: 'tavern_copper_cup',
+      },
     };
   });
 }
@@ -642,6 +685,7 @@ export function syncTamagotchiState(params: {
   pendingCount: number;
   syncSource: 'server' | 'local';
   feedback: string | null;
+  reward?: { threshold: number; unlocked: boolean; decorationId: string };
 }> {
   return withCharacterSyncLock(params.userId, params.characterId, async () => {
     const nowIso = params.nowIso ?? new Date().toISOString();
@@ -710,6 +754,11 @@ export function syncTamagotchiState(params: {
       pendingCount: remainingQueue.length,
       syncSource: isFullySynced ? 'server' : 'local',
       feedback,
+      reward: {
+        threshold: TAVERN_REWARD_THRESHOLD,
+        unlocked: Boolean(projectedState.tavernRewardUnlocked),
+        decorationId: 'tavern_copper_cup',
+      },
     };
   });
 }

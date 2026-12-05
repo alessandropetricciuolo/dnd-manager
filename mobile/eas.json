@@ -23,5 +23,12 @@
         "credentialsSource": "local"
       }
     }
+  },
+  "submit": {
+    "production": {
+      "ios": {
+        "ascAppId": "6839249536"
+      }
+    }
   }
 }

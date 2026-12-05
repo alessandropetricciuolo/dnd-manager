@@ -45,6 +45,7 @@ export const AccountScreen: React.FC = () => {
     enabled,
     whispers,
     sessions,
+    needs,
     preferences,
     enableNotifications,
     updatePreferences,
@@ -158,7 +159,7 @@ export const AccountScreen: React.FC = () => {
     }
   };
 
-  const togglePreference = async (key: 'whispers' | 'sessions', value: boolean) => {
+  const togglePreference = async (key: 'whispers' | 'sessions' | 'needs', value: boolean) => {
     try {
       await updatePreferences({ [key]: value });
     } catch {
@@ -309,6 +310,20 @@ export const AccountScreen: React.FC = () => {
                 value={preferences.sessions ?? sessions}
                 disabled={pushLoading}
                 onValueChange={(value: boolean) => { void togglePreference('sessions', value); }}
+                trackColor={{ true: colors.brassDark, false: colors.stoneBorder }}
+              />
+            </View>
+            <View style={styles.preferenceRow}>
+              <View style={styles.preferenceCopy}>
+                <Text style={styles.preferenceTitle}>Bisogni del PG</Text>
+                <Text style={styles.preferenceDescription}>
+                  Ricevi un avviso quando una condizione del personaggio scende a un livello critico.
+                </Text>
+              </View>
+              <Switch
+                value={preferences.needs ?? needs}
+                disabled={pushLoading}
+                onValueChange={(value: boolean) => { void togglePreference('needs', value); }}
                 trackColor={{ true: colors.brassDark, false: colors.stoneBorder }}
               />
             </View>

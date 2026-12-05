@@ -36,12 +36,12 @@ function createDependencies(): PushDispatchDependencies {
     },
     getPreferences: async (job) => {
       const [{ data: device, error: deviceError }, { data: profile, error: profileError }] = await Promise.all([
-        db.from("mobile_push_devices").select("enabled,whispers,sessions").eq("token", job.token).eq("user_id", job.user_id).maybeSingle(),
+        db.from("mobile_push_devices").select("enabled,whispers,sessions,needs").eq("token", job.token).eq("user_id", job.user_id).maybeSingle(),
         db.from("profiles").select("notifications_disabled").eq("id", job.user_id).maybeSingle(),
       ]);
       if (deviceError || profileError) throw new Error("PushPreferencesReadFailed");
       return {
-        enabled: Boolean(device?.enabled), whispers: Boolean(device?.whispers), sessions: Boolean(device?.sessions),
+        enabled: Boolean(device?.enabled), whispers: Boolean(device?.whispers), sessions: Boolean(device?.sessions), needs: Boolean(device?.needs),
         notificationsDisabled: !profile || Boolean(profile.notifications_disabled),
       };
     },

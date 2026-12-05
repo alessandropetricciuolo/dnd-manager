@@ -3,7 +3,7 @@
     "name": "Barber & Dragons Mobile",
     "slug": "barber-and-dragons-mobile",
     "scheme": "com.barberanddragons.mobile",
-    "version": "1.0.0",
+    "version": "1.0.2",
     "platforms": [
       "ios",
       "android"
@@ -16,7 +16,7 @@
       "usesAppleSignIn": true,
       "userInterfaceStyle": "dark",
       "bundleIdentifier": "com.barberanddragons.mobile",
-      "buildNumber": "8",
+      "buildNumber": "11",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSPhotoLibraryUsageDescription": "Barber & Dragons non consulta la libreria foto. Per leggere i codici QR del Telecomando GM usa la fotocamera."

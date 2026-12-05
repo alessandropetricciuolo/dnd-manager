@@ -6,20 +6,32 @@ export const pushDeviceSchema = z.object({
   enabled: z.boolean(),
   whispers: z.boolean(),
   sessions: z.boolean(),
+  needs: z.boolean().default(false),
 }).strict();
 
 export type PushJob = {
-  id: number; user_id: string; token: string; kind: 'whisper' | 'session_changed' | 'session_reminder';
-  campaign_id: string | null; session_id: string | null; source_id: string; attempts: number;
+  id: number; user_id: string; token: string; kind: 'whisper' | 'session_changed' | 'session_reminder' | 'tamagotchi_need';
+  campaign_id: string | null; session_id: string | null; character_id?: string | null; stat?: string | null; source_id: string; attempts: number;
 };
 
 export function pushPayload(job: PushJob) {
+  const needMessages: Record<string, string> = {
+    hunger: 'Il tuo personaggio ha fame. La Taverna lo aspetta.',
+    energy: 'Il tuo personaggio è stanco. Il fuoco della Taverna è acceso.',
+    happiness: 'Il tuo personaggio si annoia. Il Locandiere lo sfida a dadi.',
+    hygiene: 'L’equipaggiamento del tuo personaggio ha bisogno di cure.',
+  };
   return {
     to: job.token, sound: 'default', channelId: 'campaigns', title: 'Barber & Dragons',
     body: job.kind === 'whisper' ? 'Hai ricevuto un nuovo sussurro.' :
-      job.kind === 'session_reminder' ? 'La tua sessione inizia tra circa un’ora.' : 'Una sessione a cui sei iscritto è stata aggiornata.',
+      job.kind === 'session_reminder' ? 'La tua sessione inizia tra circa un’ora.' :
+      job.kind === 'tamagotchi_need' ? needMessages[job.stat ?? ''] ?? 'Il tuo personaggio ha bisogno di cure in Taverna.' :
+      'Una sessione a cui sei iscritto è stata aggiornata.',
     // Never put private message contents, player names or GM notes on the lock screen.
-    data: { kind: job.kind, campaignId: job.campaign_id, sessionId: job.session_id, recipientId: job.user_id },
+    data: {
+      kind: job.kind, campaignId: job.campaign_id, sessionId: job.session_id, recipientId: job.user_id,
+      ...(job.kind === 'tamagotchi_need' ? { characterId: job.character_id, stat: job.stat } : {}),
+    },
   };
 }
 

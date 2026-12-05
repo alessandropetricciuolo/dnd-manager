@@ -3,6 +3,7 @@ import { createSupabaseAdminClient } from "@/utils/supabase/admin";
 import {
   applyTamagotchiDecay,
   normalizeTamagotchiState,
+  TAVERN_REWARD_THRESHOLD,
 } from "../../../../../../../mobile/src/lib/character-tamagotchi";
 import {
   parseTamagotchiPostBody,
@@ -33,13 +34,13 @@ async function authorizeTamagotchiAccess(request: NextRequest, characterId: stri
   const userId = userData.user.id;
   const { data: character, error: charErr } = await admin
     .from("campaign_characters")
-    .select("id, name, campaign_id, assigned_to, tamagotchi_state, lowpoly_avatar_url")
+    .select("id, name, campaign_id, assigned_to, tamagotchi_state, tavern_score, lowpoly_avatar_url")
     .eq("id", characterId)
     .maybeSingle();
 
   if (charErr) {
     const msg = (charErr.message || "").toLowerCase();
-    if (msg.includes("tamagotchi_state") || msg.includes("lowpoly_avatar_url")) {
+    if (msg.includes("tamagotchi_state") || msg.includes("lowpoly_avatar_url") || msg.includes("tavern_score")) {
       return { error: NextResponse.json({ error: "tamagotchi_not_migrated" }, { status: 503 }) };
     }
     return { error: NextResponse.json({ error: "database_error" }, { status: 500 }) };
@@ -81,9 +82,18 @@ export async function GET(
   const normalized = normalizeTamagotchiState(auth.character.tamagotchi_state, nowIso);
   const state = applyTamagotchiDecay(normalized, nowIso);
 
+  const tavernScore = auth.character.tavern_score ?? 0;
+  const rewardUnlocked = normalized.tavernRewardUnlocked || tavernScore >= TAVERN_REWARD_THRESHOLD;
+  const canonicalState = {
+    ...normalized,
+    tavernScore,
+    tavernRewardUnlocked: rewardUnlocked,
+  };
   return NextResponse.json({
-    state,
-    canonicalState: normalized,
+    state: { ...state, tavernScore, tavernRewardUnlocked: rewardUnlocked },
+    canonicalState,
+    tavernScore: auth.character.tavern_score ?? 0,
+    reward: { threshold: TAVERN_REWARD_THRESHOLD, unlocked: rewardUnlocked, decorationId: "tavern_copper_cup" },
     lowpolyAvatarUrl: auth.character.lowpoly_avatar_url ?? null,
   });
 }
@@ -106,14 +116,32 @@ export async function POST(
     async readRawState() {
       const { data, error } = await auth.admin
         .from("campaign_characters")
-        .select("tamagotchi_state")
+        .select("tamagotchi_state, tavern_score")
         .eq("id", id)
         .eq("assigned_to", auth.userId)
         .maybeSingle();
       if (error || !data) return { rawState: null, error: error?.message || "character_unavailable" };
-      return { rawState: data.tamagotchi_state ?? null };
+      return { rawState: { ...(data.tamagotchi_state ?? {}), tavernScore: data.tavern_score ?? 0 } };
     },
-    async compareAndSwap(expectedStateVersion, nextState) {
+    async compareAndSwap(expectedStateVersion, nextState, score) {
+      if (score) {
+        const { data, error } = await auth.admin.rpc("apply_tavern_score_mutation", {
+          p_character_id: id,
+          p_player_id: score.playerId,
+          p_expected_state_version: expectedStateVersion,
+          p_next_state: nextState,
+          p_mutation_id: score.mutationId,
+          p_points: score.points,
+          p_source: score.source,
+        }).maybeSingle();
+        if (error) return { swapped: false, error: error.message || "database_error" };
+        return {
+          swapped: Boolean(data?.applied),
+          duplicate: Boolean(data?.duplicate),
+          tavernScore: typeof data?.tavern_score === "number" ? data.tavern_score : undefined,
+          pointsAwarded: typeof data?.points_awarded === "number" ? data.points_awarded : undefined,
+        };
+      }
       let query = auth.admin
         .from("campaign_characters")
         .update({ tamagotchi_state: nextState })
@@ -140,6 +168,7 @@ export async function POST(
     lowpolyAvatarUrl: auth.character.lowpoly_avatar_url ?? null,
     parsed,
     store,
+    playerId: auth.userId,
   });
 
   return NextResponse.json(result.body, { status: result.status });

@@ -20,13 +20,17 @@ import {
   RefreshCw,
   Play,
   X,
+  Medal,
 } from 'lucide-react-native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { colors } from '../../theme/colors';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCampaign } from '../../contexts/CampaignContext';
 import { usePlayerCharacter } from '../../hooks/usePlayerCharacter';
 import { useCharacterTamagotchi } from '../../hooks/useCharacterTamagotchi';
-import { TamagotchiAction, TamagotchiAppearance } from '../../lib/character-tamagotchi';
+import { TAVERN_REWARD_THRESHOLD, TamagotchiAction, TamagotchiAppearance, TamagotchiCareStat } from '../../lib/character-tamagotchi';
+import { getNextTavernReward } from '../../lib/tavern-rewards';
+import type { TavernGameEvidence } from '../../lib/tavern-game-evidence';
 import { TamagotchiStage } from '../../components/player/TamagotchiStage';
 import {
   TamagotchiWardrobeModal,
@@ -39,6 +43,7 @@ import {
 } from '../../components/player/LocandiereDiceModal';
 import { CareGamesModal } from '../../components/player/CareGamesModal';
 import { CampaignSelectorModal } from '../../components/common/CampaignSelectorModal';
+import { TavernLeaderboardModal } from '../../components/player/TavernLeaderboardModal';
 
 type CareStat = 'hunger' | 'energy' | 'happiness' | 'hygiene';
 type NonDiceCareStat = 'hunger' | 'energy' | 'hygiene';
@@ -82,6 +87,8 @@ function getStatColor(value: number): string {
 }
 
 export const CharacterTamagotchiScreen: React.FC = () => {
+  const route = useRoute<any>();
+  const navigation = useNavigation<any>();
   const { role } = useAuth();
   const {
     activeCampaign,
@@ -104,7 +111,13 @@ export const CharacterTamagotchiScreen: React.FC = () => {
     role === 'admin' ||
     (targetLongCampaign ? joinedLongCampaigns.some((c) => c.id === targetLongCampaign.id) : false);
 
-  const { activeCharacter, hasAssignedCharacter } = usePlayerCharacter(targetLongCampaign?.id ?? null);
+  const {
+    activeCharacter,
+    hasAssignedCharacter,
+    selectCharacter,
+    characters,
+    loading: characterLoading,
+  } = usePlayerCharacter(targetLongCampaign?.id ?? null);
 
   const [campaignModalOpen, setCampaignModalOpen] = useState(false);
   const [logModalOpen, setLogModalOpen] = useState(false);
@@ -113,6 +126,7 @@ export const CharacterTamagotchiScreen: React.FC = () => {
   const [joiningLong, setJoiningLong] = useState(false);
   const [activeBurst, setActiveBurst] = useState<TamagotchiAction | null>(null);
   const [gameFeedback, setGameFeedback] = useState<string | null>(null);
+  const [leaderboardOpen, setLeaderboardOpen] = useState(false);
 
   const enabled = targetIsLong && targetIsMember && hasAssignedCharacter;
 
@@ -133,6 +147,8 @@ export const CharacterTamagotchiScreen: React.FC = () => {
     completeCareGame,
     getCooldownMinutes,
     getCareGameCooldownMinutes,
+    tavernReward,
+    pendingCount,
   } = useCharacterTamagotchi(
     activeCharacterId,
     activeCharacter?.name ?? 'Eroe',
@@ -140,6 +156,26 @@ export const CharacterTamagotchiScreen: React.FC = () => {
   );
 
   const hasInnkeeperTrophy = Boolean(state.innkeeperTrophyUnlockedAt);
+  const tavernScore = state.tavernScore ?? 0;
+  const rewardThreshold = tavernReward?.threshold ?? TAVERN_REWARD_THRESHOLD;
+  const tavernRewardUnlocked = state.tavernRewardUnlocked || tavernReward?.unlocked || tavernScore >= rewardThreshold;
+  const nextReward = getNextTavernReward(tavernScore, Boolean(tavernRewardUnlocked));
+  const progressionHint = pendingCount > 0
+    ? 'Azioni da sincronizzare'
+    : nextReward
+      ? `${(nextReward.threshold - tavernScore).toLocaleString('it-IT')} pt · ${nextReward.label}`
+      : 'Tutte le ricompense sbloccate';
+
+  useEffect(() => {
+    const characterId = route.params?.notificationCharacterId;
+    if (!characterId || characterLoading) return;
+    if (!characters.some((character) => character.id === characterId)) {
+      navigation.setParams({ notificationCharacterId: undefined, notificationStat: undefined });
+      setGameFeedback('Questo promemoria non è più attivo per il personaggio selezionato.');
+      return;
+    }
+    if (activeCharacter?.id !== characterId) selectCharacter(characterId);
+  }, [route.params?.notificationCharacterId, activeCharacter?.id, characterLoading, characters, selectCharacter, navigation]);
 
   useEffect(() => {
     setActiveGameModal(null);
@@ -194,6 +230,15 @@ export const CharacterTamagotchiScreen: React.FC = () => {
     setWardrobeSource(source);
   }, []);
 
+  useEffect(() => {
+    const stat = route.params?.notificationStat as TamagotchiCareStat | undefined;
+    const characterId = route.params?.notificationCharacterId as string | undefined;
+    if (!stat || !characterId || activeCharacter?.id !== characterId) return;
+    if (stat === 'happiness') openDiceModal();
+    else setActiveGameModal({ kind: 'care', stat });
+    navigation.setParams({ notificationStat: undefined, notificationCharacterId: undefined });
+  }, [route.params?.notificationStat, route.params?.notificationCharacterId, activeCharacter?.id, openDiceModal, navigation]);
+
   const triggerBurst = useCallback((action: TamagotchiAction) => {
     setActiveBurst(action);
     setTimeout(() => setActiveBurst((curr) => (curr === action ? null : curr)), 1350);
@@ -226,12 +271,13 @@ export const CharacterTamagotchiScreen: React.FC = () => {
     async (
       characterId: string,
       stat: CareStat,
-      excellent: boolean
+      excellent: boolean,
+      evidence: TavernGameEvidence
     ): Promise<LocandiereCompletionResult> => {
       if (activeCharacterIdRef.current !== characterId) {
         return { applied: false, message: '' };
       }
-      const res = await completeCareGame(stat, excellent);
+      const res = await completeCareGame(stat, excellent, evidence);
       if (activeCharacterIdRef.current !== characterId) {
         return { applied: false, message: '' };
       }
@@ -432,6 +478,23 @@ export const CharacterTamagotchiScreen: React.FC = () => {
           })}
         </View>
 
+        <TouchableOpacity
+          style={styles.progressionStrip}
+          onPress={() => setLeaderboardOpen(true)}
+          activeOpacity={0.78}
+          accessibilityRole="button"
+          accessibilityLabel={`Apri la classifica della Taverna. ${tavernScore.toLocaleString('it-IT')} punti cumulativi. ${progressionHint}`}
+        >
+          <View style={styles.progressionIcon}><Medal size={17} color={colors.brassLight} /></View>
+          <View style={styles.progressionCopy}>
+            <Text style={styles.progressionTitle}>Fama della Taverna</Text>
+            <Text style={styles.progressionSub} numberOfLines={1}>
+              {progressionHint}
+            </Text>
+          </View>
+          <Text style={styles.progressionScore}>{loading ? '…' : tavernScore.toLocaleString('it-IT')}</Text>
+        </TouchableOpacity>
+
         {/* Full-Screen Retro Stage */}
         <ScrollView
           style={styles.stageWrap}
@@ -455,6 +518,7 @@ export const CharacterTamagotchiScreen: React.FC = () => {
             }}
             activeBurst={activeBurst}
             hasInnkeeperTrophy={hasInnkeeperTrophy}
+            hasTavernReward={Boolean(tavernRewardUnlocked)}
             unlockedCareTrophies={state.unlockedCareTrophies}
             onTapHero={() => { void triggerAction('pet'); }}
             onOpenMirror={() => openWardrobe('mirror')}
@@ -556,8 +620,8 @@ export const CharacterTamagotchiScreen: React.FC = () => {
           characterName={activeCharacter.name}
           hasTrophy={hasInnkeeperTrophy}
           onRequestClose={() => setActiveGameModal(null)}
-          onComplete={(excellent) =>
-            handleCompleteCareGame(activeCharacter.id, 'happiness', excellent)
+          onComplete={(excellent, evidence) =>
+            handleCompleteCareGame(activeCharacter.id, 'happiness', excellent, evidence)
           }
           onMatchConcluded={(summary) => handleDiceMatchConcluded(activeCharacter.id, summary)}
         />
@@ -570,8 +634,8 @@ export const CharacterTamagotchiScreen: React.FC = () => {
           stat={activeGameModal.stat}
           characterName={activeCharacter.name}
           onRequestClose={() => setActiveGameModal(null)}
-          onComplete={(excellent: boolean) =>
-            handleCompleteCareGame(activeCharacter.id, activeGameModal.stat, excellent)
+          onComplete={(excellent: boolean, evidence: TavernGameEvidence) =>
+            handleCompleteCareGame(activeCharacter.id, activeGameModal.stat, excellent, evidence)
           }
         />
       )}
@@ -584,10 +648,20 @@ export const CharacterTamagotchiScreen: React.FC = () => {
         raceSlug={activeCharacter.race_slug}
         imageUrl={lowpolyAvatarUrl ?? activeCharacter.lowpoly_avatar_url ?? activeCharacter.image_url}
         currentAppearance={state.appearance}
+        tavernScore={tavernScore}
         saving={actionLoading}
         onRequestClose={() => setWardrobeSource(null)}
         onSave={handleSaveAppearance}
       />
+
+      {targetLongCampaign?.id && activeCharacter?.id && (
+        <TavernLeaderboardModal
+          visible={leaderboardOpen}
+          campaignId={targetLongCampaign.id}
+          myCharacterId={activeCharacter.id}
+          onRequestClose={() => setLeaderboardOpen(false)}
+        />
+      )}
 
       <CampaignSelectorModal
         visible={campaignModalOpen}
@@ -766,6 +840,31 @@ const styles = StyleSheet.create({
     height: '100%',
     borderRadius: 3,
   },
+  progressionStrip: {
+    minHeight: 54,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    backgroundColor: '#1C150F',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(197, 155, 39, 0.2)',
+  },
+  progressionIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(197,155,39,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(197,155,39,0.28)',
+  },
+  progressionCopy: { flex: 1, gap: 2 },
+  progressionTitle: { color: colors.parchmentLight, fontSize: 12, fontWeight: '800' },
+  progressionSub: { color: colors.parchmentMuted, fontSize: 10 },
+  progressionScore: { color: colors.brassLight, fontSize: 16, fontWeight: '900', fontVariant: ['tabular-nums'] },
   stageWrap: {
     flex: 1,
   },

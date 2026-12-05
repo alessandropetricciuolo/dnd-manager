@@ -1,6 +1,7 @@
 export type CareGameStat = 'hunger' | 'energy' | 'hygiene';
 
 export interface CareGameCompletionResult {
+  pointsAwarded?: number;
   applied: boolean;
   message: string;
   before?: number;
@@ -80,9 +81,11 @@ export const CAULDRON_SERVE_MAX = 0.68;
 export interface CauldronGameState {
   recipe: IngredientId[];
   added: IngredientId[];
+  picks: IngredientId[];
   mistakes: number;
   phase: 'memorizing' | 'cooking' | 'ready_to_serve' | 'completed';
   serveTimingHit: boolean | null;
+  serveTimingLevel: number | null;
   lastFeedback: {
     kind: 'idle' | 'correct' | 'wrong' | 'served';
     ingredientId?: IngredientId;
@@ -115,9 +118,11 @@ export function createCauldronGame(
   return {
     recipe,
     added: [],
+    picks: [],
     mistakes: 0,
     phase: 'memorizing',
     serveTimingHit: null,
+    serveTimingLevel: null,
     lastFeedback: {
       kind: 'idle',
       message: 'Memorizza l’ordine dei 3 ingredienti della ricetta!',
@@ -154,6 +159,7 @@ export function pickCauldronIngredient(
   }
 
   const picked = getIngredientById(ingredientId);
+  const picks = [...state.picks, ingredientId];
 
   if (ingredientId === expectedId) {
     const nextAdded = [...state.added, ingredientId];
@@ -162,6 +168,7 @@ export function pickCauldronIngredient(
     return {
       ...state,
       added: nextAdded,
+      picks,
       phase: isReady ? 'ready_to_serve' : 'cooking',
       lastFeedback: {
         kind: 'correct',
@@ -175,6 +182,7 @@ export function pickCauldronIngredient(
 
   return {
     ...state,
+    picks,
     mistakes: state.mistakes + 1,
     lastFeedback: {
       kind: 'wrong',
@@ -199,6 +207,7 @@ export function serveCauldronMeal(
     ...state,
     phase: 'completed',
     serveTimingHit: timingHit,
+    serveTimingLevel: clamped,
     excellent,
     lastFeedback: {
       kind: 'served',

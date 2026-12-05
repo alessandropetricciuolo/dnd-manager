@@ -23,6 +23,7 @@ import {
   rollCurrentTurn,
   shouldInnkeeperRollAgain,
 } from '../../lib/locandiere-dice';
+import type { TavernGameEvidence } from '../../lib/tavern-game-evidence';
 import {
   BrassDieTrophy,
   InnkeeperMood,
@@ -31,6 +32,7 @@ import {
 } from './InnkeeperSprite';
 
 export interface LocandiereCompletionResult {
+  pointsAwarded?: number;
   applied: boolean;
   message: string;
   before?: number;
@@ -54,7 +56,7 @@ interface LocandiereDiceModalProps {
   characterName: string;
   hasTrophy: boolean;
   onRequestClose: () => void;
-  onComplete: (excellent: boolean) => Promise<LocandiereCompletionResult>;
+  onComplete: (excellent: boolean, evidence: TavernGameEvidence) => Promise<LocandiereCompletionResult>;
   onMatchConcluded?: (summary: LocandiereMatchSummary) => void;
 }
 
@@ -167,7 +169,9 @@ export const LocandiereDiceModal: React.FC<LocandiereDiceModalProps> = ({
   }, [visible, startFreshMatch, clearAllTimers]);
 
   const submitMatchCompletion = useCallback(
-    async (matchId: number, outcome: 'player_win' | 'innkeeper_win' | 'draw') => {
+    async (playedMatch: LocandiereMatchState) => {
+      const { id: matchId, outcome, moves } = playedMatch;
+      if (!outcome) return;
       if (activeMatchIdRef.current !== matchId) return;
       if (inFlightMatchIdRef.current === matchId) return;
 
@@ -178,7 +182,7 @@ export const LocandiereDiceModal: React.FC<LocandiereDiceModalProps> = ({
       const excellent = outcome === 'player_win';
 
       try {
-        const res = await onComplete(excellent);
+        const res = await onComplete(excellent, { kind: 'dice', moves });
         if (!mountedRef.current || activeMatchIdRef.current !== matchId) return;
 
         inFlightMatchIdRef.current = null;
@@ -233,8 +237,8 @@ export const LocandiereDiceModal: React.FC<LocandiereDiceModalProps> = ({
     if (submittedMatchIdRef.current === matchId) return;
 
     submittedMatchIdRef.current = matchId;
-    void submitMatchCompletion(matchId, match.outcome);
-  }, [visible, match.phase, match.outcome, match.id, submitMatchCompletion]);
+    void submitMatchCompletion(match);
+  }, [visible, match, submitMatchCompletion]);
 
   const animateDieRoll = useCallback(
     (
@@ -645,7 +649,7 @@ export const LocandiereDiceModal: React.FC<LocandiereDiceModalProps> = ({
                       style={styles.retryBtn}
                       onPress={() => {
                         if (match.outcome) {
-                          void submitMatchCompletion(match.id, match.outcome);
+                          void submitMatchCompletion(match);
                         }
                       }}
                       accessibilityRole="button"
@@ -683,6 +687,10 @@ export const LocandiereDiceModal: React.FC<LocandiereDiceModalProps> = ({
                             : 'Dado d’Ottone sbloccato e esposto sul bancone!'}
                         </Text>
                       </View>
+                    )}
+
+                    {completionResult && !completionResult.queued && (completionResult.pointsAwarded ?? 0) > 0 && (
+                      <Text style={styles.rewardMessageText}>+{completionResult.pointsAwarded} punti Taverna</Text>
                     )}
 
                     {Boolean(completionResult?.message) && (

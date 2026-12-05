@@ -24,6 +24,7 @@ import {
   enqueueAndFlushMutation,
   syncTamagotchiState,
 } from '../lib/tamagotchi-sync';
+import type { TavernGameEvidence } from '../lib/tavern-game-evidence';
 
 const secureStoreAdapter: TamagotchiStorageAdapter = {
   async getItem(key: string) {
@@ -108,6 +109,7 @@ function createHttpTransport(expectedUserId: string): TamagotchiTransport {
               kind: 'care_game_reward',
               stat: mutation.payload.stat,
               excellent: mutation.payload.excellent,
+              ...(mutation.payload.evidence ? { evidence: mutation.payload.evidence } : {}),
               mutationId: mutation.mutationId,
               occurredAt: mutation.occurredAt,
             }
@@ -176,6 +178,8 @@ function createHttpTransport(expectedUserId: string): TamagotchiTransport {
           ...(typeof payload.before === 'number' ? { before: payload.before } : {}),
           ...(typeof payload.after === 'number' ? { after: payload.after } : {}),
           ...(typeof payload.trophyUnlocked === 'boolean' ? { trophyUnlocked: payload.trophyUnlocked } : {}),
+          ...(Number.isSafeInteger(payload.pointsAwarded) ? { pointsAwarded: payload.pointsAwarded } : {}),
+          ...(Number.isSafeInteger(payload.tavernScore) ? { tavernScore: payload.tavernScore } : {}),
         };
       } catch {
         return { ok: false, errorKind: 'retryable', status: 0, errorCode: 'network_error' };
@@ -193,6 +197,7 @@ export function useCharacterTamagotchi(characterId: string | null, characterName
   const [lastFeedback, setLastFeedback] = useState<string | null>(null);
   const [syncSource, setSyncSource] = useState<'server' | 'local'>('local');
   const [pendingCount, setPendingCount] = useState<number>(0);
+  const [tavernReward, setTavernReward] = useState<{ threshold: number; unlocked: boolean; decorationId: string } | null>(null);
 
   const scopeKey = `${user?.id ?? ''}::${characterId ?? ''}`;
   const activeScopeRef = useRef<string>(scopeKey);
@@ -205,6 +210,7 @@ export function useCharacterTamagotchi(characterId: string | null, characterName
     setLastFeedback(null);
     setSyncSource('local');
     setPendingCount(0);
+    setTavernReward(null);
     setActionLoading(false);
   }, [scopeKey]);
 
@@ -231,6 +237,7 @@ export function useCharacterTamagotchi(characterId: string | null, characterName
       setLowpolyAvatarUrl(result.lowpolyAvatarUrl);
       setSyncSource(result.syncSource);
       setPendingCount(result.pendingCount);
+      setTavernReward(result.reward ?? null);
       if (result.feedback) {
         setLastFeedback(result.feedback);
       }
@@ -309,7 +316,10 @@ export function useCharacterTamagotchi(characterId: string | null, characterName
         setLowpolyAvatarUrl(result.lowpolyAvatarUrl);
         setSyncSource(result.syncSource);
         setPendingCount(result.pendingCount);
-        setLastFeedback(result.message || null);
+        setTavernReward(result.reward ?? null);
+        setLastFeedback(payload.kind === 'action' && !result.queued && (result.pointsAwarded ?? 0) > 0
+          ? `${result.message} · +${result.pointsAwarded} punti Taverna`
+          : result.message || null);
 
         return {
           applied: result.applied,
@@ -317,6 +327,8 @@ export function useCharacterTamagotchi(characterId: string | null, characterName
           ...(result.before !== undefined ? { before: result.before } : {}),
           ...(result.after !== undefined ? { after: result.after } : {}),
           queued: result.queued ?? (result.applied && result.syncSource === 'local' && result.pendingCount > 0),
+          ...(typeof result.pointsAwarded === 'number' ? { pointsAwarded: result.pointsAwarded } : {}),
+          ...(typeof result.tavernScore === 'number' ? { tavernScore: result.tavernScore } : {}),
           trophyUnlocked:
             payload.kind === 'care_game_reward'
               ? Boolean(result.trophyUnlocked)
@@ -361,7 +373,8 @@ export function useCharacterTamagotchi(characterId: string | null, characterName
   const completeCareGame = useCallback(
     (
       stat: TamagotchiCareStat,
-      excellent: boolean
+      excellent: boolean,
+      evidence?: TavernGameEvidence
     ): Promise<{
       applied: boolean;
       message: string;
@@ -369,7 +382,9 @@ export function useCharacterTamagotchi(characterId: string | null, characterName
       after?: number;
       queued?: boolean;
       trophyUnlocked?: boolean;
-    }> => executeMutation({ kind: 'care_game_reward', stat, excellent }),
+      pointsAwarded?: number;
+      tavernScore?: number;
+    }> => executeMutation({ kind: 'care_game_reward', stat, excellent, evidence }),
     [executeMutation]
   );
 
@@ -393,12 +408,14 @@ export function useCharacterTamagotchi(characterId: string | null, characterName
 
   return {
     state,
+    tavernReward,
     moodInfo,
     lowpolyAvatarUrl,
     loading,
     actionLoading,
     lastFeedback,
     syncSource,
+    pendingCount,
     refresh: loadState,
     performAction,
     claimInnkeeperTrophy,

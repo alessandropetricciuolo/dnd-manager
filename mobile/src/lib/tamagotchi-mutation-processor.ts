@@ -1,5 +1,9 @@
 import {
   applyTamagotchiAction,
+  ACTION_DELTAS,
+  CARE_GAME_REWARD_BASE,
+  CARE_GAME_REWARD_EXCELLENT,
+  TAVERN_REWARD_THRESHOLD,
   applyTamagotchiAppearance,
   applyTamagotchiCareGameReward,
   applyTamagotchiDecay,
@@ -17,13 +21,14 @@ import {
   type TamagotchiState,
 } from './character-tamagotchi';
 import { isValidAppearancePayload } from './tamagotchi-appearance';
+import { evaluateTavernGameEvidence, readTavernGameEvidence, type TavernGameEvidence } from './tavern-game-evidence';
 
 const VALID_ACTIONS = new Set<TamagotchiAction>(['feed', 'play', 'rest', 'clean', 'pet']);
 const MAX_CAS_ATTEMPTS = 5;
 
 export type ParsedTamagotchiPostBody =
   | { kind: 'action'; action: TamagotchiAction; mutationId?: string; occurredAt?: string }
-  | { kind: 'care_game_reward'; stat: TamagotchiCareStat; excellent: boolean; mutationId?: string; occurredAt?: string }
+  | { kind: 'care_game_reward'; stat: TamagotchiCareStat; excellent: boolean; evidence?: TavernGameEvidence; mutationId?: string; occurredAt?: string }
   | { kind: 'dice_reward'; won: boolean; mutationId?: string; occurredAt?: string }
   | { kind: 'innkeeper_trophy'; mutationId?: string; occurredAt?: string }
   | { kind: 'set_appearance'; appearance: TamagotchiAppearance | null; mutationId?: string; occurredAt?: string };
@@ -52,10 +57,21 @@ export function parseTamagotchiPostBody(body: unknown): ParsedTamagotchiPostBody
     if (!isTamagotchiCareStat(obj.stat) || typeof obj.excellent !== 'boolean') {
       return null;
     }
+    let evidence: TavernGameEvidence | undefined;
+    let verifiedExcellent = obj.excellent;
+    if (obj.evidence !== undefined) {
+      const parsedEvidence = readTavernGameEvidence(obj.evidence);
+      if (!parsedEvidence) return null;
+      const evaluated = evaluateTavernGameEvidence(obj.stat, parsedEvidence);
+      if (evaluated === null) return null;
+      verifiedExcellent = evaluated;
+      evidence = parsedEvidence;
+    }
     return {
       kind: 'care_game_reward',
       stat: obj.stat,
-      excellent: obj.excellent,
+      excellent: verifiedExcellent,
+      ...(evidence ? { evidence } : {}),
       mutationId,
       occurredAt,
     };
@@ -113,8 +129,14 @@ export interface TamagotchiCasStore {
   readRawState(): Promise<{ rawState: unknown; error?: string }>;
   compareAndSwap(
     expectedStateVersion: string | null,
-    nextState: TamagotchiState
-  ): Promise<{ swapped: boolean; error?: string }>;
+    nextState: TamagotchiState,
+    score?: {
+      playerId: string;
+      mutationId: string;
+      points: number;
+      source: 'action' | 'care_game_reward' | 'dice_reward';
+    }
+  ): Promise<{ swapped: boolean; duplicate?: boolean; tavernScore?: number; pointsAwarded?: number; error?: string }>;
 }
 
 export async function processTamagotchiPostMutation(params: {
@@ -123,6 +145,7 @@ export async function processTamagotchiPostMutation(params: {
   lowpolyAvatarUrl: string | null;
   parsed: ParsedTamagotchiPostBody;
   store: TamagotchiCasStore;
+  playerId?: string;
   serverNowIso?: string;
 }): Promise<
   | {
@@ -132,6 +155,9 @@ export async function processTamagotchiPostMutation(params: {
         canonicalState: TamagotchiState;
         applied: boolean;
         deduplicated: boolean;
+        pointsAwarded: number;
+        tavernScore: number;
+        reward: { threshold: number; unlocked: boolean; decorationId: string };
         cooldownRemainingMs: number;
         message: string;
         lowpolyAvatarUrl: string | null;
@@ -143,6 +169,12 @@ export async function processTamagotchiPostMutation(params: {
   | { status: 409 | 500; body: { error: string } }
 > {
   const serverNowIso = params.serverNowIso ?? new Date().toISOString();
+  const rewardThreshold = TAVERN_REWARD_THRESHOLD;
+  const reward = (score: number, previouslyUnlocked = false) => ({
+    threshold: rewardThreshold,
+    unlocked: previouslyUnlocked || score >= rewardThreshold,
+    decorationId: 'tavern_copper_cup',
+  });
   let rawState = params.initialRawState;
 
   for (let attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt += 1) {
@@ -173,6 +205,9 @@ export async function processTamagotchiPostMutation(params: {
           canonicalState: current,
           applied: recorded ? recorded.applied : true,
           deduplicated: true,
+          pointsAwarded: recorded?.pointsAwarded ?? 0,
+          tavernScore: current.tavernScore ?? 0,
+          reward: reward(current.tavernScore ?? 0, current.tavernRewardUnlocked),
           cooldownRemainingMs: recorded?.cooldownRemainingMs ?? 0,
           message: recorded?.message ?? '',
           lowpolyAvatarUrl: params.lowpolyAvatarUrl,
@@ -199,7 +234,7 @@ export async function processTamagotchiPostMutation(params: {
       trophyUnlocked?: boolean;
     } =
       params.parsed.kind === 'care_game_reward'
-        ? applyTamagotchiCareGameReward(
+      ? applyTamagotchiCareGameReward(
             current,
             params.parsed.stat,
             params.parsed.excellent,
@@ -239,6 +274,23 @@ export async function processTamagotchiPostMutation(params: {
       ...(outcome.trophyUnlocked !== undefined ? { trophyUnlocked: outcome.trophyUnlocked } : {}),
     };
 
+    let pointsAwarded = 0;
+    let scoreSource: 'action' | 'care_game_reward' | 'dice_reward' | null = null;
+    if (outcome.applied) {
+      if (params.parsed.kind === 'action' && outcome.cooldownRemainingMs === 0) {
+        const stat = { feed: 'hunger', rest: 'energy', clean: 'hygiene', play: 'happiness', pet: 'happiness' }[params.parsed.action] as keyof typeof ACTION_DELTAS.feed;
+        pointsAwarded = ACTION_DELTAS[params.parsed.action][stat];
+        scoreSource = 'action';
+      } else if (
+        params.parsed.kind === 'care_game_reward' &&
+        params.parsed.evidence &&
+        outcome.cooldownRemainingMs === 0
+      ) {
+        pointsAwarded = params.parsed.excellent ? CARE_GAME_REWARD_EXCELLENT : CARE_GAME_REWARD_BASE;
+        scoreSource = 'care_game_reward';
+      }
+    }
+
     if (!outcome.applied) {
       // Legacy client without mutationId: no DB write needed on cooldown rejection
       if (!params.parsed.mutationId) {
@@ -249,6 +301,9 @@ export async function processTamagotchiPostMutation(params: {
             canonicalState: current,
             applied: false,
             deduplicated: false,
+            pointsAwarded: 0,
+            tavernScore: current.tavernScore ?? 0,
+            reward: reward(current.tavernScore ?? 0),
             cooldownRemainingMs: outcome.cooldownRemainingMs,
             message: outcome.message,
             lowpolyAvatarUrl: params.lowpolyAvatarUrl,
@@ -264,6 +319,7 @@ export async function processTamagotchiPostMutation(params: {
         message: outcome.message,
         cooldownRemainingMs: outcome.cooldownRemainingMs,
         ...extraOutcomeFields,
+        pointsAwarded: 0,
       };
       const rejectionState = recordAppliedMutation(current, params.parsed.mutationId, rejectionRecord);
 
@@ -279,6 +335,9 @@ export async function processTamagotchiPostMutation(params: {
             canonicalState: rejectionState,
             applied: false,
             deduplicated: false,
+            pointsAwarded: 0,
+            tavernScore: rejectionState.tavernScore ?? 0,
+            reward: reward(rejectionState.tavernScore ?? 0),
             cooldownRemainingMs: outcome.cooldownRemainingMs,
             message: outcome.message,
             lowpolyAvatarUrl: params.lowpolyAvatarUrl,
@@ -290,31 +349,79 @@ export async function processTamagotchiPostMutation(params: {
       continue;
     }
 
+    const confirmedPoints = params.parsed.mutationId && params.playerId ? pointsAwarded : 0;
     const appliedRecord: TamagotchiMutationOutcomeRecord = {
       applied: true,
       message: outcome.message,
       cooldownRemainingMs: outcome.cooldownRemainingMs,
       ...extraOutcomeFields,
+      pointsAwarded: confirmedPoints,
+    };
+    const scoreBefore = current.tavernScore ?? 0;
+    const stateWithScore: TamagotchiState = {
+      ...outcome.state,
+      tavernScore: scoreBefore + confirmedPoints,
+      tavernRewardUnlocked: current.tavernRewardUnlocked || scoreBefore + confirmedPoints >= rewardThreshold,
     };
     const stateToPersist: TamagotchiState = params.parsed.mutationId
-      ? recordAppliedMutation(outcome.state, params.parsed.mutationId, appliedRecord)
+      ? recordAppliedMutation(stateWithScore, params.parsed.mutationId, appliedRecord)
       : {
-          ...outcome.state,
-          stateVersion: (outcome.state.stateVersion ?? 0) + 1,
+          ...stateWithScore,
+          stateVersion: (stateWithScore.stateVersion ?? 0) + 1,
         };
 
-    const swapRes = await params.store.compareAndSwap(expectedVersion, stateToPersist);
+    const scoringSource = scoreSource && confirmedPoints > 0 ? scoreSource : undefined;
+    const swapRes = await params.store.compareAndSwap(
+      expectedVersion,
+      stateToPersist,
+      scoringSource && params.parsed.mutationId && params.playerId
+        ? { playerId: params.playerId, mutationId: params.parsed.mutationId, points: confirmedPoints, source: scoringSource }
+        : undefined
+    );
     if (swapRes.error) {
       return { status: 500, body: { error: 'database_error' } };
     }
-    if (swapRes.swapped) {
+    if (swapRes.duplicate) {
+      const fresh = await params.store.readRawState();
+      if (fresh.error) return { status: 500, body: { error: 'database_error' } };
+      const canonicalState = normalizeTamagotchiState(fresh.rawState, serverNowIso);
+      const savedScore = swapRes.tavernScore ?? canonicalState.tavernScore ?? 0;
+      canonicalState.tavernScore = savedScore;
+      canonicalState.tavernRewardUnlocked = canonicalState.tavernRewardUnlocked || savedScore >= rewardThreshold;
       return {
         status: 200,
         body: {
-          state: applyTamagotchiDecay(stateToPersist, serverNowIso),
-          canonicalState: stateToPersist,
+          state: applyTamagotchiDecay(canonicalState, serverNowIso),
+          canonicalState,
+          applied: true,
+          deduplicated: true,
+          pointsAwarded: swapRes.pointsAwarded ?? 0,
+          tavernScore: savedScore,
+          reward: reward(savedScore, canonicalState.tavernRewardUnlocked),
+          cooldownRemainingMs: outcome.cooldownRemainingMs,
+          message: outcome.message,
+          lowpolyAvatarUrl: params.lowpolyAvatarUrl,
+          ...extraOutcomeFields,
+        },
+      };
+    }
+    if (swapRes.swapped) {
+      const savedScore = swapRes.tavernScore ?? stateToPersist.tavernScore ?? scoreBefore;
+      const canonicalState = {
+        ...stateToPersist,
+        tavernScore: savedScore,
+        tavernRewardUnlocked: stateToPersist.tavernRewardUnlocked || savedScore >= rewardThreshold,
+      };
+      return {
+        status: 200,
+        body: {
+          state: applyTamagotchiDecay(canonicalState, serverNowIso),
+          canonicalState,
           applied: true,
           deduplicated: false,
+          pointsAwarded: swapRes.pointsAwarded ?? confirmedPoints,
+          tavernScore: savedScore,
+          reward: reward(savedScore, canonicalState.tavernRewardUnlocked),
           cooldownRemainingMs: outcome.cooldownRemainingMs,
           message: outcome.message,
           lowpolyAvatarUrl: params.lowpolyAvatarUrl,

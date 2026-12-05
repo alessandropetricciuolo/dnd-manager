@@ -1,7 +1,8 @@
 /**
  * Pure catalog and normalization helpers for Tavern 48x48 character customization.
- * All options are unlocked from the start and strictly cosmetic (no D&D 5e sheet impact).
+ * Base options are available from the start. Tavern milestone items are cosmetic.
  */
+import { TAVERN_WEARABLES } from './tavern-rewards';
 
 export type SkinSwatchId =
   | 'auto'
@@ -92,14 +93,16 @@ export type HeadgearId =
   | 'bard_hat'
   | 'horned_band'
   | 'circlet'
-  | 'crown';
+  | 'crown'
+  | 'innkeeper_cap';
 
 export type CapeStyleId =
   | 'auto'
   | 'none'
   | 'long_cape'
   | 'short_cloak'
-  | 'scarf';
+  | 'scarf'
+  | 'hearth_scarf';
 
 export type MainHandId =
   | 'auto'
@@ -122,7 +125,8 @@ export type OffHandId =
   | 'tome'
   | 'dagger'
   | 'lantern'
-  | 'mug';
+  | 'mug'
+  | 'firefly_lantern';
 
 export interface TamagotchiAppearance {
   skinSwatch?: Exclude<SkinSwatchId, 'auto'>;
@@ -143,6 +147,7 @@ export interface SwatchOption<T extends string> {
   label: string;
   previewHex?: string;
   secondaryHex?: string;
+  threshold?: number;
 }
 
 export const SKIN_SWATCH_OPTIONS: readonly SwatchOption<SkinSwatchId>[] = [
@@ -242,6 +247,7 @@ export const HEADGEAR_OPTIONS: readonly SwatchOption<HeadgearId>[] = [
   { id: 'horned_band', label: 'Fascia Cornuta' },
   { id: 'circlet', label: 'Diadema' },
   { id: 'crown', label: 'Corona' },
+  { id: 'innkeeper_cap', ...TAVERN_WEARABLES.innkeeper_cap },
 ];
 
 export const CAPE_STYLE_OPTIONS: readonly SwatchOption<CapeStyleId>[] = [
@@ -250,6 +256,7 @@ export const CAPE_STYLE_OPTIONS: readonly SwatchOption<CapeStyleId>[] = [
   { id: 'long_cape', label: 'Mantello Lungo' },
   { id: 'short_cloak', label: 'Mantellina' },
   { id: 'scarf', label: 'Sciarpa' },
+  { id: 'hearth_scarf', ...TAVERN_WEARABLES.hearth_scarf },
 ];
 
 export const MAIN_HAND_OPTIONS: readonly SwatchOption<MainHandId>[] = [
@@ -275,7 +282,14 @@ export const OFF_HAND_OPTIONS: readonly SwatchOption<OffHandId>[] = [
   { id: 'dagger', label: 'Daga Mancina' },
   { id: 'lantern', label: 'Lanterna' },
   { id: 'mug', label: 'Boccale' },
+  { id: 'firefly_lantern', ...TAVERN_WEARABLES.firefly_lantern },
 ];
+
+export function findLockedWardrobeReward(appearance: TamagotchiAppearance | null | undefined, score: number) {
+  return Object.entries(TAVERN_WEARABLES).find(([id, reward]) => (
+    appearance?.[reward.slot] === id && score < reward.threshold
+  ))?.[1];
+}
 
 function buildValidSet<T extends string>(options: readonly SwatchOption<T>[]): Set<string> {
   const s = new Set<string>();

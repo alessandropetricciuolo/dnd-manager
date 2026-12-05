@@ -600,6 +600,12 @@ export function buildRetroSpritePixels(params: {
       outlineRect(grid, 16, by - 1, 16, 4, 'C');
       outlineRect(grid, 26, by + 2, 4, 7, 'C');
       fillRect(grid, 27, by + 6, 2, 2, 'G');
+    } else if (equip.capeStyle === 'hearth_scarf') {
+      outlineRect(grid, 15, by, 18, 4, 'R');
+      drawRow(grid, by + 1, 17, 'rrrrrrrrrrrrrr');
+      outlineRect(grid, 26, by + 2, 6, 9, 'R');
+      drawRow(grid, by + 7, 27, 'rrrr');
+      drawRow(grid, by + 9, 27, 'GGrG');
     }
   }
 
@@ -862,6 +868,13 @@ export function buildRetroSpritePixels(params: {
     outlineRect(grid, 22, hy, 4, 4, 'G');
     setPx(grid, 23, hy + 1, 'L');
     setPx(grid, 24, hy + 1, 'I');
+  } else if (equip.headgear === 'innkeeper_cap') {
+    outlineRect(grid, 15, hy - 2, 18, 6, 'B');
+    outlineRect(grid, 12, hy + 2, 24, 3, 'N');
+    drawRow(grid, hy + 1, 16, 'GGGGGGGGGGGGGGGG');
+    drawRow(grid, hy - 2, 20, 'OOOOOOOO');
+    outlineRect(grid, 22, hy - 1, 5, 4, 'G');
+    setPx(grid, 24, hy, 'L');
   } else if (equip.headgear === 'crown') {
     outlineRect(grid, 17, hy - 3, 14, 6, 'G');
     drawRow(grid, hy - 3, 18, 'G.OO.G.OO.G.');
@@ -948,6 +961,14 @@ export function buildRetroSpritePixels(params: {
         outlineRect(grid, sx, sy + 3, 8, 8, 'G');
         fillRect(grid, sx + 2, sy + 5, 4, 4, 'L');
         outlineRect(grid, sx + 1, sy + 10, 6, 2, 'N');
+      } else if (equip.offHand === 'firefly_lantern') {
+        const sy = lArmY + 1;
+        outlineRect(grid, 7, sy, 5, 4, 'G');
+        outlineRect(grid, 5, sy + 3, 9, 10, 'N');
+        fillRect(grid, 7, sy + 5, 5, 6, 'f');
+        setPx(grid, 8 + frame % 2, sy + 7, 'F');
+        setPx(grid, 10, sy + 9, 'F');
+        setPx(grid, 5, sy + 2, 'F');
       } else if (equip.offHand === 'dagger') {
         const sx = 5;
         const sy = lArmY + 4;
@@ -1127,6 +1148,10 @@ export function buildRetroSpritePixels(params: {
     E: palette.eye,
     B: palette.boot,
     N: palette.leatherDark,
+    R: '#A93435',
+    r: '#ED7849',
+    F: '#E1FF88',
+    f: '#325F50',
   };
 
   // Run-length encode per row for crisp, fast 48x48 SVG rendering

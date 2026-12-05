@@ -1,10 +1,12 @@
 import {
   TamagotchiAppearance,
   areAppearancesEqual,
+  findLockedWardrobeReward,
   normalizeTamagotchiAppearance,
 } from './tamagotchi-appearance';
 
 export { areAppearancesEqual, normalizeTamagotchiAppearance };
+export { TAVERN_REWARD_THRESHOLD } from './tavern-rewards';
 export type { TamagotchiAppearance };
 
 export type TamagotchiAction = 'feed' | 'play' | 'rest' | 'clean' | 'pet';
@@ -42,6 +44,7 @@ export interface TamagotchiMutationOutcomeRecord {
   before?: number;
   after?: number;
   trophyUnlocked?: boolean;
+  pointsAwarded?: number;
 }
 
 export interface TamagotchiState {
@@ -62,6 +65,8 @@ export interface TamagotchiState {
   careExcellentCounts?: Partial<Record<NonDiceCareStat, number>>;
   unlockedCareTrophies?: Partial<Record<NonDiceCareStat, string>>;
   appearance?: TamagotchiAppearance;
+  tavernScore?: number;
+  tavernRewardUnlocked?: boolean;
 }
 
 export const TAMAGOTCHI_COOLDOWN_MS: Record<TamagotchiAction, number> = {
@@ -79,7 +84,7 @@ const DECAY_PER_HOUR = {
   hygiene: 2.5,
 };
 
-const ACTION_DELTAS: Record<
+export const ACTION_DELTAS: Record<
   TamagotchiAction,
   { hunger: number; happiness: number; energy: number; hygiene: number }
 > = {
@@ -234,6 +239,9 @@ function normalizeAppliedMutationOutcomes(
       if (typeof entry.trophyUnlocked === 'boolean') {
         normalizedEntry.trophyUnlocked = entry.trophyUnlocked;
       }
+      if (typeof entry.pointsAwarded === 'number' && Number.isInteger(entry.pointsAwarded) && entry.pointsAwarded >= 0) {
+        normalizedEntry.pointsAwarded = entry.pointsAwarded;
+      }
       result[key] = normalizedEntry;
       count += 1;
     }
@@ -301,6 +309,8 @@ export function normalizeTamagotchiState(raw: unknown, nowIso = new Date().toISO
         ? obj.lastActionByType
         : {},
     recentLogs: Array.isArray(obj.recentLogs) ? obj.recentLogs.slice(0, 8) : [],
+    tavernScore: Number.isSafeInteger(obj.tavernScore) && obj.tavernScore >= 0 ? obj.tavernScore : 0,
+    tavernRewardUnlocked: obj.tavernRewardUnlocked === true,
   };
   if (lastCareGameRewardByStat) {
     state.lastCareGameRewardByStat = lastCareGameRewardByStat;
@@ -587,6 +597,15 @@ export function applyTamagotchiAppearance(
   nowIso = new Date().toISOString()
 ): { state: TamagotchiState; applied: boolean; cooldownRemainingMs: number; message: string } {
   const normalizedAppearance = normalizeTamagotchiAppearance(nextAppearanceRaw);
+  const lockedReward = findLockedWardrobeReward(normalizedAppearance, currentRaw.tavernScore ?? 0);
+  if (lockedReward) {
+    return {
+      state: currentRaw,
+      applied: false,
+      cooldownRemainingMs: 0,
+      message: `${lockedReward.label} si sblocca a ${lockedReward.threshold.toLocaleString('it-IT')} punti Taverna.`,
+    };
+  }
   const logText = normalizedAppearance
     ? `${characterName} ha personalizzato il proprio aspetto tra Specchio e Baule.`
     : `${characterName} è tornato al suo aspetto classico di classe.`;

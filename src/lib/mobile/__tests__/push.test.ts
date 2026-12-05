@@ -6,8 +6,9 @@ import { createPushDispatchGetHandler } from '../push-dispatch-http';
 import { dispatchMobilePushes, type PushDispatchDependencies } from '../push-dispatch';
 
 test('device registration cannot choose actor or accept arbitrary token', () => {
-  const device = { token: 'ExpoPushToken[abc_123]', platform: 'ios', enabled: true, whispers: true, sessions: false };
+  const device = { token: 'ExpoPushToken[abc_123]', platform: 'ios', enabled: true, whispers: true, sessions: false, needs: true };
   assert.equal(pushDeviceSchema.safeParse(device).success, true);
+  assert.equal(pushDeviceSchema.parse({ ...device, needs: undefined }).needs, false);
   assert.equal(pushDeviceSchema.safeParse({ ...device, user_id: 'another-user' }).success, false);
   assert.equal(pushDeviceSchema.safeParse({ ...device, token: 'https://evil.example' }).success, false);
 });
@@ -18,6 +19,20 @@ test('lock screen payload is generic and contains only navigation identifiers', 
   assert.deepEqual(payload.data, { kind: 'whisper', campaignId: 'campaign', sessionId: null, recipientId: 'user' });
   assert.equal('message' in payload.data, false);
 });
+test('Tamagotchi need push stays generic and includes only the route identifiers', () => {
+  const job: PushJob = {
+    id: 2, user_id: 'user', token: 'ExpoPushToken[abc]', kind: 'tamagotchi_need',
+    campaign_id: 'campaign', session_id: null, character_id: 'character', stat: 'energy',
+    source_id: '1', attempts: 1,
+  };
+  const payload = pushPayload(job);
+  assert.equal(payload.body, 'Il tuo personaggio è stanco. Il fuoco della Taverna è acceso.');
+  assert.deepEqual(payload.data, {
+    kind: 'tamagotchi_need', campaignId: 'campaign', sessionId: null, recipientId: 'user',
+    characterId: 'character', stat: 'energy',
+  });
+  assert.equal('value' in payload.data, false);
+});
 test('tickets distinguish accepted, transient failure and invalid devices; retry bounded', () => {
   assert.equal(ticketOutcome({ status: 'ok', id: 'receipt' }, 1).status, 'ticket');
   assert.equal(ticketOutcome(undefined, 1).status, 'pending');
@@ -26,7 +41,7 @@ test('tickets distinguish accepted, transient failure and invalid devices; retry
   assert.equal(Date.parse(retryAt(20, 0)), 3600000);
 });
 
-const sampleDevice = { token: 'ExpoPushToken[abc_123]', platform: 'ios' as const, enabled: true, whispers: true, sessions: false };
+const sampleDevice = { token: 'ExpoPushToken[abc_123]', platform: 'ios' as const, enabled: true, whispers: true, sessions: false, needs: false };
 
 test('device routes reject invalid bearer before creating a database client', async () => {
   let created = 0;
@@ -79,6 +94,7 @@ test('dispatch skips disabled preferences and jobs whose access changed', async 
   for (const deps of [
     dispatchDeps({ getPreferences: async () => ({ enabled: false, whispers: true, sessions: true, notificationsDisabled: false }) }),
     dispatchDeps({ getPreferences: async () => ({ enabled: true, whispers: true, sessions: true, notificationsDisabled: true }) }),
+    dispatchDeps({ claimJobs: async () => [{ ...whisperJob, kind: 'tamagotchi_need', character_id: 'character', stat: 'energy' }], getPreferences: async () => ({ enabled: true, whispers: true, sessions: true, needs: false, notificationsDisabled: false }) }),
     dispatchDeps({ isEligible: async () => false }),
   ]) {
     const updates: any[] = [];
@@ -88,6 +104,22 @@ test('dispatch skips disabled preferences and jobs whose access changed', async 
     assert.equal(sent, 0);
     assert.equal(updates[0].patch.status, 'skipped');
   }
+});
+
+test('dispatch sends a critical need only when the dedicated preference is enabled', async () => {
+  const needJob: PushJob = {
+    id: 43, user_id: 'actor-1', token: sampleDevice.token, kind: 'tamagotchi_need',
+    campaign_id: 'campaign-1', session_id: null, character_id: 'character-1', stat: 'energy',
+    source_id: 'character-1:energy:1', attempts: 1,
+  };
+  let sentPayload: any = null;
+  await dispatchMobilePushes(dispatchDeps({
+    claimJobs: async () => [needJob],
+    getPreferences: async () => ({ enabled: true, whispers: true, sessions: false, needs: true, notificationsDisabled: false }),
+    send: async (payload) => { sentPayload = payload; return { status: 'ok', id: 'ticket' }; },
+  }), 1000);
+  assert.equal(sentPayload.body, 'Il tuo personaggio è stanco. Il fuoco della Taverna è acceso.');
+  assert.equal(sentPayload.data.stat, 'energy');
 });
 
 test('dispatch retries temporary ticket failures and disables only the owning device on DeviceNotRegistered', async () => {

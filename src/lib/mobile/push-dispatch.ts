@@ -1,7 +1,7 @@
 import { pushPayload, retryAt, ticketOutcome, type PushJob } from "./push";
 
 export type PushReceiptJob = { id: number; token: string; user_id: string; ticket_id: string; sent_at: string };
-export type PushPreferenceState = { enabled: boolean; whispers: boolean; sessions: boolean; notificationsDisabled: boolean };
+export type PushPreferenceState = { enabled: boolean; whispers: boolean; sessions: boolean; needs?: boolean; notificationsDisabled: boolean };
 export type PushJobUpdate = Record<string, unknown>;
 
 export type PushDispatchDependencies = {
@@ -35,7 +35,11 @@ export async function dispatchMobilePushes(deps: PushDispatchDependencies, now =
   let accepted = 0;
   async function sendJob(job: PushJob) {
     const preferences = await deps.getPreferences(job);
-    const categoryEnabled = job.kind === "whisper" ? preferences.whispers : preferences.sessions;
+    const categoryEnabled = job.kind === "whisper"
+      ? preferences.whispers
+      : job.kind === "tamagotchi_need"
+        ? preferences.needs === true
+        : preferences.sessions;
     if (!preferences.enabled || preferences.notificationsDisabled || !categoryEnabled) {
       await deps.updateJob(job.id, { status: "skipped", last_error: null });
       return;

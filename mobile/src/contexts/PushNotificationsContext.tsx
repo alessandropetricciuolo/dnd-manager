@@ -11,8 +11,16 @@ Notifications.setNotificationHandler({ handleNotification: async () => ({
   shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false,
 }) });
 
-type Preferences = { whispers: boolean; sessions: boolean };
-type Target = { kind: 'whisper' | 'session_changed' | 'session_reminder'; campaignId: string; sessionId?: string; recipientId: string; id: string };
+type Preferences = { whispers: boolean; sessions: boolean; needs: boolean };
+type Target = {
+  kind: 'whisper' | 'session_changed' | 'session_reminder' | 'tamagotchi_need';
+  campaignId: string;
+  sessionId?: string;
+  characterId?: string;
+  stat?: 'hunger' | 'energy' | 'happiness' | 'hygiene';
+  recipientId: string;
+  id: string;
+};
 type PushContext = Preferences & {
   enabled: boolean; preferences: Preferences; loading: boolean; error: string | null;
   enableNotifications: () => Promise<void>; disableNotifications: () => Promise<void>;
@@ -21,7 +29,7 @@ type PushContext = Preferences & {
   navigationReady: boolean; setNavigationReady: () => void;
 };
 const Context = createContext<PushContext | null>(null);
-const defaults: Preferences = { whispers: true, sessions: true };
+const defaults: Preferences = { whispers: true, sessions: true, needs: false };
 
 export function PushNotificationsProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
@@ -65,7 +73,7 @@ export function PushNotificationsProvider({ children }: { children: React.ReactN
         if (generation.current !== revision) return;
         if (!raw) return;
         const stored = JSON.parse(raw);
-        const prefs = { whispers: stored.whispers !== false, sessions: stored.sessions !== false };
+        const prefs = { whispers: stored.whispers !== false, sessions: stored.sessions !== false, needs: stored.needs === true };
         setPreferences(prefs);
         if (!stored.enabled) return;
         const permission = await Notifications.getPermissionsAsync();
@@ -86,7 +94,11 @@ export function PushNotificationsProvider({ children }: { children: React.ReactN
       if (!response || consumed.current === response.notification.request.identifier) return;
       const data = response.notification.request.content.data;
       if (!data || !actor.current || data.recipientId !== actor.current) return;
-      if (!['whisper', 'session_changed', 'session_reminder'].includes(String(data.kind)) || typeof data.campaignId !== 'string') return;
+      if (!['whisper', 'session_changed', 'session_reminder', 'tamagotchi_need'].includes(String(data.kind)) || typeof data.campaignId !== 'string') return;
+      if (data.kind === 'tamagotchi_need' && (
+        typeof data.characterId !== 'string' ||
+        !['hunger', 'energy', 'happiness', 'hygiene'].includes(String(data.stat))
+      )) return;
       consumed.current = response.notification.request.identifier;
       setTarget({ ...data, id: consumed.current } as Target);
     };

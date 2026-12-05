@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { getNextTavernReward } from '../tavern-rewards';
 import {
   CARE_TROPHY_THRESHOLD,
   applyTamagotchiAction,
@@ -168,4 +169,31 @@ test('applyTamagotchiAppearance updates and resets appearance without altering b
   const reset = applyTamagotchiAppearance(decayed, null, 'Morthos', t2);
   assert.equal(reset.applied, true);
   assert.equal(reset.state.appearance, undefined);
+});
+
+test('wardrobe milestone items require the confirmed PG score and persist as cosmetic equipment', () => {
+  const initial = createInitialTamagotchiState('2026-12-05T10:00:00.000Z');
+  const milestones = [
+    [150, { capeStyle: 'hearth_scarf' }],
+    [650, { offHand: 'firefly_lantern' }],
+    [1100, { headgear: 'innkeeper_cap' }],
+  ] as const;
+
+  for (const [threshold, appearance] of milestones) {
+    const below = { ...initial, tavernScore: threshold - 1 };
+    const denied = applyTamagotchiAppearance(below, appearance, 'Morthos');
+    assert.equal(denied.applied, false);
+    assert.equal(denied.state, below);
+
+    const equipped = applyTamagotchiAppearance({ ...initial, tavernScore: threshold }, appearance, 'Morthos');
+    assert.equal(equipped.applied, true);
+    assert.equal(equipped.state.tavernScore, threshold);
+    assert.deepEqual(normalizeTamagotchiState(equipped.state).appearance, appearance);
+  }
+
+  assert.equal(getNextTavernReward(0, false)?.threshold, 150);
+  assert.equal(getNextTavernReward(150, false)?.threshold, 300);
+  assert.equal(getNextTavernReward(150, true)?.threshold, 650);
+  assert.equal(getNextTavernReward(650, true)?.threshold, 1100);
+  assert.equal(getNextTavernReward(1100, true), undefined);
 });

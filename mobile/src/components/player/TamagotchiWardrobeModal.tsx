@@ -8,7 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { ArrowLeftRight, RotateCcw, Sparkles, X } from 'lucide-react-native';
+import { ArrowLeftRight, LockKeyhole, RotateCcw, Sparkles, X } from 'lucide-react-native';
 import { colors } from '../../theme/colors';
 import {
   ACCENT_SWATCH_OPTIONS,
@@ -48,6 +48,7 @@ interface TamagotchiWardrobeModalProps {
   raceSlug?: string | null;
   imageUrl?: string | null;
   currentAppearance?: TamagotchiAppearance | null;
+  tavernScore?: number;
   saving?: boolean;
   onRequestClose: () => void;
   onSave: (nextAppearance: TamagotchiAppearance | null) => Promise<{ applied: boolean; message: string }>;
@@ -72,6 +73,7 @@ interface OptionGroupProps<T extends string> {
   options: readonly SwatchOption<T>[];
   selectedId: T;
   onSelect: (id: T) => void;
+  tavernScore?: number;
 }
 
 function OptionGroup<T extends string>({
@@ -79,6 +81,7 @@ function OptionGroup<T extends string>({
   options,
   selectedId,
   onSelect,
+  tavernScore = 0,
 }: OptionGroupProps<T>) {
   return (
     <View style={styles.groupBlock}>
@@ -86,16 +89,20 @@ function OptionGroup<T extends string>({
       <View style={styles.chipsWrap}>
         {options.map((opt) => {
           const active = opt.id === selectedId;
+          const locked = opt.threshold !== undefined && tavernScore < opt.threshold;
+          const threshold = opt.threshold?.toLocaleString('it-IT');
           return (
             <TouchableOpacity
               key={opt.id}
               style={[styles.optionChip, active && styles.optionChipActive]}
               onPress={() => onSelect(opt.id)}
+              disabled={locked}
               activeOpacity={0.78}
               accessibilityRole="button"
-              accessibilityState={{ selected: active }}
-              accessibilityLabel={`${title}: ${opt.label}`}
+              accessibilityState={{ selected: active, disabled: locked }}
+              accessibilityLabel={locked ? `${opt.label}, si sblocca a ${threshold} punti Taverna` : `${title}: ${opt.label}`}
             >
+              {locked && <LockKeyhole size={12} color={colors.parchmentMuted} />}
               {opt.previewHex && (
                 <View style={styles.swatchCircleWrap}>
                   <View style={[styles.swatchCircle, { backgroundColor: opt.previewHex }]} />
@@ -110,7 +117,7 @@ function OptionGroup<T extends string>({
                 </View>
               )}
               <Text style={[styles.optionChipText, active && styles.optionChipTextActive]}>
-                {opt.label}
+                {locked ? `${opt.label} · ${threshold} pt` : opt.label}
               </Text>
             </TouchableOpacity>
           );
@@ -128,6 +135,7 @@ export const TamagotchiWardrobeModal: React.FC<TamagotchiWardrobeModalProps> = (
   raceSlug,
   imageUrl,
   currentAppearance,
+  tavernScore = 0,
   saving = false,
   onRequestClose,
   onSave,
@@ -379,12 +387,14 @@ export const TamagotchiWardrobeModal: React.FC<TamagotchiWardrobeModalProps> = (
                 <OptionGroup
                   title="COPRICAPO / ELMO"
                   options={HEADGEAR_OPTIONS}
+                  tavernScore={tavernScore}
                   selectedId={draft.headgear ?? 'auto'}
                   onSelect={(id) => updateField('headgear', id)}
                 />
                 <OptionGroup
                   title="MANTELLO / SCIARPA"
                   options={CAPE_STYLE_OPTIONS}
+                  tavernScore={tavernScore}
                   selectedId={draft.capeStyle ?? 'auto'}
                   onSelect={(id) => updateField('capeStyle', id)}
                 />
@@ -402,6 +412,7 @@ export const TamagotchiWardrobeModal: React.FC<TamagotchiWardrobeModalProps> = (
                 <OptionGroup
                   title="SCUDO / OGGETTO (MANO SINISTRA)"
                   options={OFF_HAND_OPTIONS}
+                  tavernScore={tavernScore}
                   selectedId={draft.offHand ?? 'auto'}
                   onSelect={(id) => updateField('offHand', id)}
                 />

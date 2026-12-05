@@ -19,7 +19,7 @@ export async function readPushDevice(): Promise<{ token: string; userId: string 
 export async function storePushDevice(token: string, userId: string) {
   await SecureStore.setItemAsync(key, JSON.stringify({ token, userId }));
 }
-export function registerPushDevice(body: { token: string; platform: string; enabled: boolean; whispers: boolean; sessions: boolean }, userId: string) {
+export function registerPushDevice(body: { token: string; platform: string; enabled: boolean; whispers: boolean; sessions: boolean; needs: boolean }, userId: string) {
   return serial(async () => {
     if (suspended) throw new Error('Le notifiche sono state disattivate su questo dispositivo.');
     const { data: { session } } = await supabase.auth.getSession();

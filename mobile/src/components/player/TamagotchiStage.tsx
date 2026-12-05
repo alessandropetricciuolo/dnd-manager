@@ -8,7 +8,7 @@ import {
   View,
 } from 'react-native';
 import Svg, { Rect } from 'react-native-svg';
-import { Flame, Moon, Sparkles, Shield, Utensils } from 'lucide-react-native';
+import { Flame, Moon, Sparkles, Shield, Utensils, Trophy } from 'lucide-react-native';
 import { colors } from '../../theme/colors';
 import {
   CARE_TROPHY_META,
@@ -47,6 +47,7 @@ interface TamagotchiStageProps {
   };
   activeBurst: TamagotchiAction | null;
   hasInnkeeperTrophy?: boolean;
+  hasTavernReward?: boolean;
   unlockedCareTrophies?: Partial<Record<NonDiceCareStat, string>>;
   onTapHero: () => void;
   onOpenMirror?: () => void;
@@ -122,6 +123,7 @@ export const TamagotchiStage: React.FC<TamagotchiStageProps> = ({
   stats,
   activeBurst,
   hasInnkeeperTrophy = false,
+  hasTavernReward = false,
   unlockedCareTrophies,
   onTapHero,
   onOpenMirror,
@@ -380,11 +382,21 @@ export const TamagotchiStage: React.FC<TamagotchiStageProps> = ({
         )}
 
         {/* Trophy Shelf in top-right */}
-        {(hasInnkeeperTrophy ||
+        {(hasInnkeeperTrophy || hasTavernReward ||
           Boolean(unlockedCareTrophies?.hunger) ||
           Boolean(unlockedCareTrophies?.energy) ||
           Boolean(unlockedCareTrophies?.hygiene)) && (
           <View style={styles.trophyShelf}>
+            {hasTavernReward && (
+              <View
+                style={[styles.miniPortraitBox, styles.trophyShelfItem]}
+                accessible
+                accessibilityRole="image"
+                accessibilityLabel="Coppa di Rame conquistata per la progressione della Taverna"
+              >
+                <Trophy size={15} color={colors.brassLight} />
+              </View>
+            )}
             {hasInnkeeperTrophy && (
               <View
                 style={[styles.miniPortraitBox, styles.trophyShelfItem]}

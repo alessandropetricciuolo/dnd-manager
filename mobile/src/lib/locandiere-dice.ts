@@ -8,6 +8,7 @@ export type DieValue = 1 | 2 | 3 | 4 | 5 | 6;
 export type TurnActor = 'player' | 'innkeeper';
 export type MatchPhase = 'playing' | 'finished';
 export type MatchOutcome = 'player_win' | 'innkeeper_win' | 'draw' | null;
+export type LocandiereMove = 'bank' | [DieValue, DieValue];
 export type MatchLastEvent =
   | 'start'
   | 'rolled'
@@ -18,6 +19,7 @@ export type MatchLastEvent =
 
 export interface LocandiereMatchState {
   id: number;
+  moves: LocandiereMove[];
   phase: MatchPhase;
   turnNumber: number; // 1..6
   activeActor: TurnActor;
@@ -57,6 +59,7 @@ export function computeMatchOutcome(playerScore: number, innkeeperScore: number)
 export function createLocandiereMatch(id: number): LocandiereMatchState {
   return {
     id,
+    moves: [],
     phase: 'playing',
     turnNumber: 1,
     activeActor: 'player',
@@ -113,7 +116,9 @@ function advanceTurn(
 }
 
 export function canBankCurrentTurn(state: LocandiereMatchState): boolean {
-  return state.phase === 'playing' && state.turnPoints > 0;
+  return state.phase === 'playing' && (
+    state.turnPoints > 0 || (state.activeActor === 'innkeeper' && !shouldInnkeeperRollAgain(state))
+  );
 }
 
 export function rollCurrentTurn(
@@ -127,15 +132,16 @@ export function rollCurrentTurn(
   const d1 = rollD6(rng);
   const d2 = rollD6(rng);
   const pair: [DieValue, DieValue] = [d1, d2];
+  const rolled: LocandiereMatchState = { ...state, moves: [...state.moves, pair] };
 
   if (d1 === 1 && d2 === 1) {
-    return advanceTurn(state, state.playerScore, state.innkeeperScore, 1, pair, 'busted');
+    return advanceTurn(rolled, state.playerScore, state.innkeeperScore, 1, pair, 'busted');
   }
 
   if (d1 === 1 || d2 === 1) {
     const halved = Math.floor(state.turnPoints / 2);
     return {
-      ...state,
+      ...rolled,
       turnPoints: halved,
       turnRolls: [...state.turnRolls, d1, d2],
       lastDie: 1,
@@ -149,7 +155,7 @@ export function rollCurrentTurn(
   const gained = d1 + d2 + (isDouble ? DOUBLE_BONUS_POINTS : 0);
 
   return {
-    ...state,
+    ...rolled,
     turnPoints: state.turnPoints + gained,
     turnRolls: [...state.turnRolls, d1, d2],
     lastDie: d2,
@@ -171,7 +177,8 @@ export function bankCurrentTurn(state: LocandiereMatchState): LocandiereMatchSta
       ? state.innkeeperScore + state.turnPoints
       : state.innkeeperScore;
 
-  return advanceTurn(state, nextPlayerScore, nextInnkeeperScore, state.lastDie, state.lastDice, 'banked');
+  const banked: LocandiereMatchState = { ...state, moves: [...state.moves, 'bank'] };
+  return advanceTurn(banked, nextPlayerScore, nextInnkeeperScore, state.lastDie, state.lastDice, 'banked');
 }
 
 export function shouldInnkeeperRollAgain(state: LocandiereMatchState): boolean {
