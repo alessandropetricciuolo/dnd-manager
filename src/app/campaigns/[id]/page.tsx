@@ -165,6 +165,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
   const wantsGmTab = requestedTab === "gm";
   const isEldaria = campaign.id === ELDARIA_CAMPAIGN_ID;
   const canAssignMasters = isGmOrAdmin && wantsPgTab && isEldaria;
+  const showMasterGroup = isGmOrAdmin && wantsSessionTab && isEldaria;
 
   /** Contesto AI: solo GM/Admin (non esposto ai player nel payload). */
   let aiContextParsed: CampaignAiContext | null = null;
@@ -180,23 +181,38 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
     excludedManualBookKeys = readExcludedManualBookKeysFromAiContextJson(rawAi);
   }
 
-  /** Lista GM/Admin per il DM della sessione e gli assegnatari dei PG di Eldaria. */
+  /** Account GM/Admin selezionabili per sessioni e PG, e gruppo dei soli GM di Eldaria. */
   let gmAdminUsers: { id: string; label: string }[] = [];
+  let masterGroup: { id: string; label: string }[] | null = null;
   if ((isGmOrAdmin && wantsSessionTab) || canAssignMasters) {
     try {
       const admin = createSupabaseAdminClient();
-      const { data: gmAdminsRaw } = await admin
+      const { data: gmAdmins, error: gmProfilesError } = await admin
         .from("profiles")
-        .select("id, first_name, last_name, display_name")
+        .select("id, first_name, last_name, display_name, role")
         .in("role", ["gm", "admin"])
         .order("first_name");
-      type GmProfileRow = { id: string; first_name: string | null; last_name: string | null; display_name: string | null };
-      const gmAdmins = (gmAdminsRaw ?? []) as GmProfileRow[];
-      gmAdminUsers = gmAdmins.map((p) => {
+      if (gmProfilesError) throw gmProfilesError;
+
+      type StaffProfile = {
+        id: string;
+        first_name: string | null;
+        last_name: string | null;
+        display_name: string | null;
+        role: string;
+      };
+      const staff = ((gmAdmins ?? []) as StaffProfile[]).map((p) => {
         const full = [p.first_name, p.last_name].filter(Boolean).join(" ").trim();
         const label = full || p.display_name?.trim() || `Utente ${p.id.slice(0, 8)}`;
-        return { id: p.id, label };
+        return { account: { id: p.id, label }, role: p.role };
       });
+      gmAdminUsers = staff.map(({ account }) => account);
+      if (showMasterGroup) {
+        masterGroup = staff
+          .filter(({ role }) => role === "gm")
+          .map(({ account }) => account)
+          .sort((a, b) => a.label.localeCompare(b.label, "it"));
+      }
     } catch (e) {
       console.error("[campaigns/[id]] admin client o lista GM", e);
     }
@@ -683,6 +699,22 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
                 <div className="mb-4">
                   <CampaignPartyMembersPanel campaignId={campaign.id} />
                 </div>
+              )}
+              {showMasterGroup && (
+                <section aria-labelledby="eldaria-master-group" className="mb-8 rounded-xl border border-barber-gold/25 bg-barber-dark/40 p-4 sm:p-5">
+                  <h3 id="eldaria-master-group" className="font-serif text-lg font-semibold text-barber-paper">
+                    Gruppo Master
+                  </h3>
+                  {masterGroup === null ? (
+                    <p className="mt-2 text-sm text-barber-paper/70">Impossibile caricare il gruppo.</p>
+                  ) : masterGroup.length === 0 ? (
+                    <p className="mt-2 text-sm text-barber-paper/70">Nessun account con ruolo GM.</p>
+                  ) : (
+                    <ul className="mt-3 grid gap-x-6 gap-y-2 text-sm text-barber-paper sm:grid-cols-2 lg:grid-cols-3">
+                      {masterGroup.map((master) => <li key={master.id}>{master.label}</li>)}
+                    </ul>
+                  )}
+                </section>
               )}
               <SectionHeader
                 className={cn("mb-3 lg:mb-6", !isGmOrAdmin && "hidden lg:flex")}
