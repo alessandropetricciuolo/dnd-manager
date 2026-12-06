@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -43,6 +43,8 @@ import {
 import { colors } from '../../theme/colors';
 import { useGmCampaigns } from '../../hooks/useGmCampaigns';
 import { useGmLive, type GmLiveEntry } from '../../contexts/GmLiveContext';
+import { useTutorial } from '../../contexts/TutorialContext';
+import { SpotlightTarget } from '../../components/tutorial/SpotlightTarget';
 import { CampaignSelectorModal } from '../../components/common/CampaignSelectorModal';
 import { GmQrScannerModal } from '../../components/gm/GmQrScannerModal';
 import { GmSessionSignupsModal } from '../../components/gm/GmSessionSignupsModal';
@@ -103,6 +105,9 @@ export const GmRegiaScreen: React.FC = () => {
 
   const isFocused = useIsFocused();
   const live = useGmLive();
+  const { requestAutoStart, registerTourHooks } = useTutorial();
+  const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const scrollYRef = useRef<number>(0);
 
   useEffect(() => {
     live.setSnapshotConsumer('regia', isFocused);
@@ -114,6 +119,9 @@ export const GmRegiaScreen: React.FC = () => {
   const hasActiveCombat = entries.length > 0;
 
   const [subMode, setSubMode] = useState<RegiaSubMode>('table');
+  const subModeRef = useRef<RegiaSubMode>(subMode);
+  subModeRef.current = subMode;
+  const savedSubModeBeforeTourRef = useRef<RegiaSubMode | null>(null);
   const autoSwitchedCombatRef = useRef(false);
 
   useEffect(() => {
@@ -143,6 +151,59 @@ export const GmRegiaScreen: React.FC = () => {
 
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    return registerTourHooks('gm_regia', {
+      onStepChange: (step) => {
+        if ((step.id === 'round' || step.id === 'dock') && subModeRef.current !== 'combat') {
+          if (savedSubModeBeforeTourRef.current === null) {
+            savedSubModeBeforeTourRef.current = subModeRef.current;
+          }
+          setSubMode('combat');
+        }
+      },
+      onEnd: () => {
+        if (savedSubModeBeforeTourRef.current !== null) {
+          setSubMode(savedSubModeBeforeTourRef.current);
+          savedSubModeBeforeTourRef.current = null;
+        }
+      },
+    });
+  }, [registerTourHooks]);
+
+  useEffect(() => {
+    const hasOpenModal =
+      campaignModalVisible ||
+      scannerModalOpen ||
+      manualPairingOpen ||
+      voiceSheetOpen ||
+      audioSheetOpen ||
+      addCombatantOpen ||
+      conditionsTargetId !== null ||
+      signupsModalOpen ||
+      selectedPartyChar !== null ||
+      fullSheetPartyChar !== null;
+
+    requestAutoStart('gm_regia', {
+      isScreenFocused: isFocused,
+      isReady: !isRefreshing,
+      hasOpenModal,
+    });
+  }, [
+    isFocused,
+    isRefreshing,
+    campaignModalVisible,
+    scannerModalOpen,
+    manualPairingOpen,
+    voiceSheetOpen,
+    audioSheetOpen,
+    addCombatantOpen,
+    conditionsTargetId,
+    signupsModalOpen,
+    selectedPartyChar,
+    fullSheetPartyChar,
+    requestAutoStart,
+  ]);
 
   const liveSession = live.pairing
     ? live.campaignId === activeCampaign?.id && snapshot?.sessionId
@@ -307,6 +368,7 @@ export const GmRegiaScreen: React.FC = () => {
           {campaigns.length > 1 ? <ChevronDown size={15} color={colors.brassLight} /> : null}
         </TouchableOpacity>
 
+        <SpotlightTarget id="gm_regia.qr">
         <View style={styles.pairingGroup}>
           <TouchableOpacity
             style={[
@@ -365,9 +427,11 @@ export const GmRegiaScreen: React.FC = () => {
             </TouchableOpacity>
           ) : null}
         </View>
+        </SpotlightTarget>
       </View>
 
       {/* 2. SEGMENTED SUB-MODE SWITCHER: INIZIATIVA vs TAVOLO & PARTY */}
+      <SpotlightTarget id="gm_regia.submode">
       <View style={styles.modeTabsWrap}>
         <TouchableOpacity
           style={[styles.modeTabBtn, subMode === 'combat' && styles.modeTabBtnActive]}
@@ -393,9 +457,15 @@ export const GmRegiaScreen: React.FC = () => {
           </Text>
         </TouchableOpacity>
       </View>
+      </SpotlightTarget>
 
       {/* 3. MAIN SCROLLABLE CONSOLE BODY */}
       <ScrollView
+        ref={scrollRef}
+        onScroll={(e) => {
+          scrollYRef.current = e.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={32}
         contentContainerStyle={[
           styles.container,
           subMode === 'combat' && styles.containerWithDock,
@@ -437,6 +507,11 @@ export const GmRegiaScreen: React.FC = () => {
         {subMode === 'combat' ? (
           <>
             {/* ROUND & TURN CONTROLS — IMMEDIATELY ABOVE THE FOLD */}
+            <SpotlightTarget
+              id="gm_regia.round"
+              scrollRef={scrollRef}
+              scrollYRef={scrollYRef}
+            >
             <View style={styles.roundCard}>
               <View style={styles.roundBadge}>
                 <Text style={styles.roundEyebrow}>ROUND</Text>
@@ -486,6 +561,7 @@ export const GmRegiaScreen: React.FC = () => {
                 <RotateCcw size={17} color={colors.parchmentMuted} />
               </TouchableOpacity>
             </View>
+            </SpotlightTarget>
 
             {/* COMPACT TIMER BAR */}
             {snapshot ? (
@@ -911,6 +987,7 @@ export const GmRegiaScreen: React.FC = () => {
 
       {/* 4. THUMB-REACH FLOATING ACTION DOCK IN COMBAT MODE */}
       {subMode === 'combat' ? (
+        <SpotlightTarget id="gm_regia.dock">
         <View style={styles.bottomDock}>
           <TouchableOpacity
             style={[styles.dockBtn, pendingProposal && styles.dockBtnHighlight]}
@@ -945,6 +1022,7 @@ export const GmRegiaScreen: React.FC = () => {
             <Text style={styles.dockBtnPrimaryText}>Aggiungi</Text>
           </TouchableOpacity>
         </View>
+        </SpotlightTarget>
       ) : null}
 
       {/* MODALS & SHEETS */}

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { ComponentRef, useState, useMemo, useEffect, useRef } from 'react';
 import {
   StyleSheet,
   Text,
@@ -40,9 +40,12 @@ import {
   Compass,
   Clock,
 } from 'lucide-react-native';
+import { useIsFocused } from '@react-navigation/native';
 import { colors } from '../../theme/colors';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCampaign, CAMPAIGN_TYPE_LABELS } from '../../contexts/CampaignContext';
+import { useTutorial } from '../../contexts/TutorialContext';
+import { SpotlightTarget } from '../../components/tutorial/SpotlightTarget';
 import { usePlayerCharacter } from '../../hooks/usePlayerCharacter';
 import { CharacterSheetV1, CharacterSheetWeapon } from '../../lib/character-sheet';
 import { computeQuickHpOutcome } from '../../lib/character-hp';
@@ -85,6 +88,10 @@ import {
 type SheetTab = 'combat' | 'stats' | 'spells' | 'features' | 'inventory';
 
 export const CharacterSheetScreen: React.FC = () => {
+  const isFocused = useIsFocused();
+  const { requestAutoStart, registerTourHooks } = useTutorial();
+  const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const scrollYRef = useRef<number>(0);
   const { profile, user } = useAuth();
   const {
     activeCampaign,
@@ -191,6 +198,9 @@ export const CharacterSheetScreen: React.FC = () => {
   }, [saveError, refresh]);
 
   const [activeTab, setActiveTab] = useState<SheetTab>('combat');
+  const activeTabRef = useRef<SheetTab>(activeTab);
+  activeTabRef.current = activeTab;
+  const savedTabBeforeTourRef = useRef<SheetTab | null>(null);
 
   // Modal states
   const [isCampaignModalOpen, setIsCampaignModalOpen] = useState<boolean>(false);
@@ -233,6 +243,65 @@ export const CharacterSheetScreen: React.FC = () => {
     markdown: string;
   } | null>(null);
   const [expandedSpellIds, setExpandedSpellIds] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    return registerTourHooks('player_sheet', {
+      onStepChange: (step) => {
+        if (step.id === 'vitals' && activeTabRef.current !== 'combat') {
+          if (savedTabBeforeTourRef.current === null) {
+            savedTabBeforeTourRef.current = activeTabRef.current;
+          }
+          setActiveTab('combat');
+        }
+      },
+      onEnd: () => {
+        if (savedTabBeforeTourRef.current !== null) {
+          setActiveTab(savedTabBeforeTourRef.current);
+          savedTabBeforeTourRef.current = null;
+        }
+      },
+    });
+  }, [registerTourHooks]);
+
+  useEffect(() => {
+    const hasOpenModal =
+      isCampaignModalOpen ||
+      isDiceModalOpen ||
+      isCharSelectorOpen ||
+      isCustomHpModalOpen ||
+      isTempHpModalOpen ||
+      isCoinsModalOpen ||
+      isWeaponModalOpen ||
+      isSpellModalOpen ||
+      isInventoryModalOpen ||
+      isBioNotesModalOpen ||
+      isPortraitModalOpen ||
+      isClassSpellListOpen ||
+      rulesModalPayload !== null;
+
+    requestAutoStart('player_sheet', {
+      isScreenFocused: isFocused,
+      isReady: hasAssignedCharacter,
+      hasOpenModal,
+    });
+  }, [
+    isFocused,
+    hasAssignedCharacter,
+    isCampaignModalOpen,
+    isDiceModalOpen,
+    isCharSelectorOpen,
+    isCustomHpModalOpen,
+    isTempHpModalOpen,
+    isCoinsModalOpen,
+    isWeaponModalOpen,
+    isSpellModalOpen,
+    isInventoryModalOpen,
+    isBioNotesModalOpen,
+    isPortraitModalOpen,
+    isClassSpellListOpen,
+    rulesModalPayload,
+    requestAutoStart,
+  ]);
 
   // Character stats
   const hasCurrentHp = typeof safeCharacter.hit_points === 'number';
@@ -683,6 +752,7 @@ export const CharacterSheetScreen: React.FC = () => {
       {renderSheetSwitcher()}
       {/* Hero Sticky Header */}
       <View style={styles.heroHeader}>
+        <SpotlightTarget id="player_sheet.header">
         <View style={styles.heroRow}>
           {/* Avatar & Level Badge (Tap to open full portrait & dossier) */}
           <TouchableOpacity
@@ -838,6 +908,7 @@ export const CharacterSheetScreen: React.FC = () => {
             </TouchableOpacity>
           )}
         </ScrollView>
+        </SpotlightTarget>
 
         {liveResources && (
           <View style={styles.chronicleBanner} accessibilityLiveRegion="polite">
@@ -900,6 +971,7 @@ export const CharacterSheetScreen: React.FC = () => {
         </View>
 
         {/* Navigation Tabs Bar */}
+        <SpotlightTarget id="player_sheet.subtabs">
         <View style={styles.tabBar}>
           <TouchableOpacity
             style={[styles.tabButton, activeTab === 'combat' && styles.tabButtonActive]}
@@ -941,10 +1013,19 @@ export const CharacterSheetScreen: React.FC = () => {
             <Text style={[styles.tabText, activeTab === 'inventory' && styles.tabTextActive]}>Inventario</Text>
           </TouchableOpacity>
         </View>
+        </SpotlightTarget>
       </View>
 
       {/* Main Content Area */}
-      <ScrollView contentContainerStyle={styles.contentContainer} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        ref={scrollRef}
+        onScroll={(e) => {
+          scrollYRef.current = e.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={32}
+        contentContainerStyle={styles.contentContainer}
+        showsVerticalScrollIndicator={false}
+      >
         {/* ================= TAB 1: COMBATTIMENTO & VITALI ================= */}
         {activeTab === 'combat' && (
           <View style={styles.tabContent}>
@@ -998,6 +1079,11 @@ export const CharacterSheetScreen: React.FC = () => {
             )}
 
             {/* Health & Hit Points Card */}
+            <SpotlightTarget
+              id="player_sheet.vitals"
+              scrollRef={scrollRef}
+              scrollYRef={scrollYRef}
+            >
             <View style={styles.sectionCard}>
               <View style={styles.cardHeaderRow}>
                 <View style={styles.cardHeaderLeft}>
@@ -1214,6 +1300,7 @@ export const CharacterSheetScreen: React.FC = () => {
                 </View>
               </View>
             </View>
+            </SpotlightTarget>
 
             {/* Weapon Attacks & Combat Actions */}
             <View style={styles.sectionCard}>

@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { BottomTabBar, createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -13,6 +13,7 @@ import {
 import { colors } from '../theme/colors';
 import { useCampaign } from '../contexts/CampaignContext';
 import { HeaderProfileButton } from '../components/common/HeaderProfileButton';
+import { SpotlightTarget } from '../components/tutorial/SpotlightTarget';
 import { PlayerHomeScreen } from '../screens/player/PlayerHomeScreen';
 import { CharacterSheetScreen } from '../screens/player/CharacterSheetScreen';
 import { SessionsCalendarScreen } from '../screens/player/SessionsCalendarScreen';
@@ -48,6 +49,11 @@ const PlayerTabs: React.FC = () => {
   return (
     <Tab.Navigator
       initialRouteName="PlayerHome"
+      tabBar={(props) => (
+        <SpotlightTarget id="player_tab_bar">
+          <BottomTabBar {...props} />
+        </SpotlightTarget>
+      )}
       screenOptions={{
         tabBarActiveTintColor: colors.brassBase,
         tabBarInactiveTintColor: colors.parchmentMuted,
@@ -73,6 +79,12 @@ const PlayerTabs: React.FC = () => {
           title: 'Home',
           tabBarLabel: 'Home',
           headerTitle: 'Plancia di Gilda',
+          headerRight: () => (
+            <HeaderProfileButton
+              tourId="player_home"
+              profileTargetId="player_home.header_profile"
+            />
+          ),
           tabBarIcon: ({ color, size }) => <Compass size={size ?? 22} color={color} />,
         }}
       />
@@ -86,6 +98,7 @@ const PlayerTabs: React.FC = () => {
             title: 'Scheda PG',
             tabBarLabel: 'Scheda PG',
             headerTitle: 'Scheda Personaggio',
+            headerRight: () => <HeaderProfileButton tourId="player_sheet" />,
             tabBarIcon: ({ color, size }) => <Shield size={size ?? 22} color={color} />,
           }}
         />
@@ -100,6 +113,7 @@ const PlayerTabs: React.FC = () => {
             title: 'Bacheca',
             tabBarLabel: 'Diario & Lore',
             headerTitle: 'Archivio & Missioni',
+            headerRight: () => <HeaderProfileButton tourId="player_lore" />,
             tabBarIcon: ({ color, size }) => <BookOpen size={size ?? 22} color={color} />,
           }}
         />

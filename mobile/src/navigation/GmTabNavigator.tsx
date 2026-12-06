@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { BottomTabBar, createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -14,6 +14,7 @@ import { colors } from '../theme/colors';
 import { GmCampaignProvider } from '../contexts/GmCampaignContext';
 import { GmLiveProvider } from '../contexts/GmLiveContext';
 import { HeaderProfileButton } from '../components/common/HeaderProfileButton';
+import { SpotlightTarget } from '../components/tutorial/SpotlightTarget';
 import { GmHomeScreen } from '../screens/gm/GmHomeScreen';
 import { GmCampaignManageScreen } from '../screens/gm/GmCampaignManageScreen';
 import { GmRegiaScreen } from '../screens/gm/GmRegiaScreen';
@@ -54,6 +55,11 @@ const GmTabs: React.FC = () => {
   return (
     <Tab.Navigator
       initialRouteName="GmHome"
+      tabBar={(props) => (
+        <SpotlightTarget id="gm_tab_bar">
+          <BottomTabBar {...props} />
+        </SpotlightTarget>
+      )}
       screenOptions={{
         tabBarActiveTintColor: colors.brassLight,
         tabBarInactiveTintColor: colors.parchmentMuted,
@@ -79,6 +85,12 @@ const GmTabs: React.FC = () => {
           title: 'Home',
           tabBarLabel: 'Home',
           headerTitle: 'Plancia di Gilda',
+          headerRight: () => (
+            <HeaderProfileButton
+              tourId="gm_home"
+              profileTargetId="gm_home.header_profile"
+            />
+          ),
           tabBarIcon: ({ color, size }) => (
             <Compass size={size ?? 22} color={color} />
           ),
@@ -107,6 +119,7 @@ const GmTabs: React.FC = () => {
           title: 'Regia',
           tabBarLabel: 'Regia',
           headerTitle: 'Console di Regia Live',
+          headerRight: () => <HeaderProfileButton tourId="gm_regia" />,
           tabBarIcon: ({ color, size }) => (
             <Swords size={size ?? 22} color={color} />
           ),

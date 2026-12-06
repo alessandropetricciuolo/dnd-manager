@@ -18,13 +18,16 @@ import {
   Crown,
   Award,
   ChevronRight,
+  HelpCircle,
   LogOut,
 } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppleAuthenticationButton, AppleAuthenticationButtonStyle, AppleAuthenticationButtonType } from 'expo-apple-authentication';
 import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../../contexts/AuthContext';
+import { useCampaign } from '../../contexts/CampaignContext';
 import { usePushNotifications } from '../../contexts/PushNotificationsContext';
+import { useTutorial } from '../../contexts/TutorialContext';
 import { supabase } from '../../api/supabase';
 import { listBlockedWhisperUsers, unblockWhisperUser } from '../../api/whisperSafety';
 import { colors } from '../../theme/colors';
@@ -36,6 +39,8 @@ const SITE = 'https://barberanddragons.com';
 export const AccountScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const { user, profile, role, activeMode, signOut } = useAuth();
+  const { hasJoinedLongCampaign, canAccessCharacterSheet } = useCampaign();
+  const { resetAllTours, startTour } = useTutorial();
   const appleAvailable = useAppleSignInAvailability();
   const [appleLinkBusy, setAppleLinkBusy] = useState(false);
   const isGmOrAdmin = role === 'gm' || role === 'admin';
@@ -354,6 +359,40 @@ export const AccountScreen: React.FC = () => {
       {/* AIUTO & ASSISTENZA */}
       <View style={styles.card}>
         <Text style={styles.sectionTitle}>Aiuto e Condizioni</Text>
+        <TouchableOpacity
+          style={styles.toolActionRow}
+          onPress={() => {
+            void resetAllTours().then(() => {
+              const targetScreen = isGmActiveView ? 'GmHome' : 'PlayerHome';
+              const targetTab = isGmActiveView ? 'GmTabs' : 'PlayerTabs';
+              navigation.navigate(targetTab, { screen: targetScreen });
+              setTimeout(() => {
+                startTour(isGmActiveView ? 'gm_home' : 'player_home', {
+                  force: true,
+                  flags: {
+                    hasJoinedLongCampaign,
+                    canAccessCharacterSheet,
+                    isGmOrAdmin,
+                  },
+                });
+              }, 350);
+            });
+          }}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel="Ripeti guida interattiva dell'app"
+        >
+          <View style={styles.toolActionLeft}>
+            <HelpCircle size={18} color={colors.brassBase} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.toolActionTitle}>Ripeti guida interattiva dell’app</Text>
+              <Text style={styles.toolActionSubtitle}>
+                Riavvia il tour e i suggerimenti delle schermate
+              </Text>
+            </View>
+          </View>
+          <ChevronRight size={16} color={colors.brassLight} />
+        </TouchableOpacity>
         <TouchableOpacity
           style={styles.linkRow}
           onPress={() => Linking.openURL(`${SITE}/privacy`)}

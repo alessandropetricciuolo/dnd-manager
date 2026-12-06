@@ -4,6 +4,8 @@ import { Shield } from 'lucide-react-native';
 import { colors } from '../theme/colors';
 import { useAuth } from '../contexts/AuthContext';
 import { CampaignProvider } from '../contexts/CampaignContext';
+import { TutorialProvider } from '../contexts/TutorialContext';
+import { TutorialOverlay } from '../components/tutorial/TutorialOverlay';
 import { LoginScreen } from '../screens/auth/LoginScreen';
 import { PlayerTabNavigator } from './PlayerTabNavigator';
 import { GmTabNavigator } from './GmTabNavigator';
@@ -58,16 +60,24 @@ export const RootNavigator: React.FC = () => {
   // - Player is locked to Player view
   const effectiveMode = (role === 'admin' || role === 'gm') ? activeMode : 'player';
 
-  // Authenticated: Wrap with CampaignProvider and route according to effective mode
+  // Authenticated: Wrap with CampaignProvider and TutorialProvider inside a full-flex container
   return (
     <CampaignProvider key={reviewCampaignId ?? user.id}>
-      <PushNotificationRouter />
-      {effectiveMode === 'gm' ? <GmTabNavigator /> : <PlayerTabNavigator />}
+      <TutorialProvider>
+        <View style={styles.rootShell}>
+          <PushNotificationRouter />
+          {effectiveMode === 'gm' ? <GmTabNavigator /> : <PlayerTabNavigator />}
+          <TutorialOverlay />
+        </View>
+      </TutorialProvider>
     </CampaignProvider>
   );
 };
 
 const styles = StyleSheet.create({
+  rootShell: {
+    flex: 1,
+  },
   loadingContainer: {
     flex: 1,
     backgroundColor: colors.void,

@@ -21,8 +21,9 @@ import {
   Play,
   X,
   Medal,
+  HelpCircle,
 } from 'lucide-react-native';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { useIsFocused, useNavigation, useRoute } from '@react-navigation/native';
 import { colors } from '../../theme/colors';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCampaign } from '../../contexts/CampaignContext';
@@ -44,6 +45,8 @@ import {
 import { CareGamesModal } from '../../components/player/CareGamesModal';
 import { CampaignSelectorModal } from '../../components/common/CampaignSelectorModal';
 import { TavernLeaderboardModal } from '../../components/player/TavernLeaderboardModal';
+import { SpotlightTarget } from '../../components/tutorial/SpotlightTarget';
+import { useTutorial } from '../../contexts/TutorialContext';
 
 type CareStat = 'hunger' | 'energy' | 'happiness' | 'hygiene';
 type NonDiceCareStat = 'hunger' | 'energy' | 'hygiene';
@@ -89,7 +92,9 @@ function getStatColor(value: number): string {
 export const CharacterTamagotchiScreen: React.FC = () => {
   const route = useRoute<any>();
   const navigation = useNavigation<any>();
+  const isFocused = useIsFocused();
   const { role } = useAuth();
+  const { requestAutoStart, startTour } = useTutorial();
   const {
     activeCampaign,
     joinedLongCampaigns,
@@ -255,6 +260,32 @@ export const CharacterTamagotchiScreen: React.FC = () => {
     [performAction, triggerBurst]
   );
 
+  useEffect(() => {
+    const hasOpenModal =
+      campaignModalOpen ||
+      logModalOpen ||
+      wardrobeSource !== null ||
+      activeGameModal !== null ||
+      leaderboardOpen;
+
+    requestAutoStart('player_tavern', {
+      isScreenFocused: isFocused,
+      isReady: enabled && !characterLoading && !loading,
+      hasOpenModal,
+    });
+  }, [
+    isFocused,
+    enabled,
+    characterLoading,
+    loading,
+    campaignModalOpen,
+    logModalOpen,
+    wardrobeSource,
+    activeGameModal,
+    leaderboardOpen,
+    requestAutoStart,
+  ]);
+
   const handleSaveAppearance = useCallback(
     async (nextAppearance: TamagotchiAppearance | null) => {
       setGameFeedback(null);
@@ -403,6 +434,14 @@ export const CharacterTamagotchiScreen: React.FC = () => {
           <View style={styles.topHudActions}>
             <TouchableOpacity
               style={styles.hudIconBtn}
+              onPress={() => startTour('player_tavern', { force: true })}
+              accessibilityRole="button"
+              accessibilityLabel="Apri guida della Taverna"
+            >
+              <HelpCircle size={15} color={colors.brassLight} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.hudIconBtn}
               onPress={() => { void refresh(); }}
               accessibilityRole="button"
               accessibilityLabel="Aggiorna stato"
@@ -433,6 +472,7 @@ export const CharacterTamagotchiScreen: React.FC = () => {
         </View>
 
         {/* Integrated 4 Needs Strip (tappable to open each stat's minigame) */}
+        <SpotlightTarget id="player_tavern.bars">
         <View style={styles.statsStrip}>
           {STAT_BARS.map(({ key, label, icon, gameLabel }) => {
             const value = state[key];
@@ -477,7 +517,9 @@ export const CharacterTamagotchiScreen: React.FC = () => {
             );
           })}
         </View>
+        </SpotlightTarget>
 
+        <SpotlightTarget id="player_tavern.fame">
         <TouchableOpacity
           style={styles.progressionStrip}
           onPress={() => setLeaderboardOpen(true)}
@@ -494,8 +536,10 @@ export const CharacterTamagotchiScreen: React.FC = () => {
           </View>
           <Text style={styles.progressionScore}>{loading ? '…' : tavernScore.toLocaleString('it-IT')}</Text>
         </TouchableOpacity>
+        </SpotlightTarget>
 
         {/* Full-Screen Retro Stage */}
+        <SpotlightTarget id="player_tavern.stage" style={styles.stageWrap}>
         <ScrollView
           style={styles.stageWrap}
           contentContainerStyle={styles.stageContents}
@@ -525,6 +569,7 @@ export const CharacterTamagotchiScreen: React.FC = () => {
             onOpenChest={() => openWardrobe('chest')}
           />
         </ScrollView>
+        </SpotlightTarget>
 
         {/* Integrated Dialogue / Feedback Strip */}
         <View style={styles.dialogueStrip}>
@@ -534,6 +579,7 @@ export const CharacterTamagotchiScreen: React.FC = () => {
         </View>
 
         {/* Integrated Console Control Deck */}
+        <SpotlightTarget id="player_tavern.deck">
         <View style={styles.controlDeck}>
           {ACTIONS.map(({ action, label, sub, Icon }) => {
             const cooldownMins = getCooldownMinutes(action);
@@ -575,6 +621,7 @@ export const CharacterTamagotchiScreen: React.FC = () => {
             );
           })}
         </View>
+        </SpotlightTarget>
       </View>
 
       {/* Tavern Log Modal */}

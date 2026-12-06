@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import React, { ComponentRef, useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import {
   StyleSheet,
   Text,
@@ -33,7 +33,7 @@ import {
   MessageSquare,
   Flame,
 } from 'lucide-react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { colors } from '../../theme/colors';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCampaign, CAMPAIGN_TYPE_BADGES, CAMPAIGN_TYPE_LABELS } from '../../contexts/CampaignContext';
@@ -46,6 +46,8 @@ import { ExpandableCampaignCard } from '../../components/common/ExpandableCampai
 import { RoleModeSwitcher } from '../../components/common/RoleModeSwitcher';
 import { PlayerSessionDetailModal } from '../../components/player/PlayerSessionDetailModal';
 import { CampaignGuideModal } from '../../components/player/CampaignGuideModal';
+import { SpotlightTarget } from '../../components/tutorial/SpotlightTarget';
+import { useTutorial } from '../../contexts/TutorialContext';
 import { ELDARIA_CAMPAIGN_ID } from '../../lib/long-campaign-helpers';
 import { Campaign, CampaignType, PlayerSession, Session } from '../../types';
 
@@ -108,13 +110,18 @@ function formatSessionDate(dateStr: string) {
 
 export const PlayerHomeScreen: React.FC = () => {
   const navigation = useNavigation<any>();
+  const isFocused = useIsFocused();
   const { profile, user, role } = useAuth();
+  const { requestAutoStart } = useTutorial();
+  const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const scrollYRef = useRef<number>(0);
 
   const {
     campaigns,
     activeCampaign,
     activeCampaignId,
     selectCampaign,
+    isLoading: campaignsLoading,
     refreshCampaigns,
     assignedCharactersMap,
     gmNamesByCampaignId,
@@ -345,9 +352,44 @@ export const PlayerHomeScreen: React.FC = () => {
     handleOpenSessionDetail(session);
   };
 
+  useEffect(() => {
+    const hasOpenModal =
+      isDiceModalOpen ||
+      isCampaignModalOpen ||
+      isDetailModalOpen ||
+      guideCampaign !== null;
+
+    requestAutoStart('player_home', {
+      isScreenFocused: isFocused,
+      isReady: !campaignsLoading,
+      hasOpenModal,
+      flags: {
+        hasJoinedLongCampaign,
+        canAccessCharacterSheet,
+        isGmOrAdmin: role === 'gm' || role === 'admin',
+      },
+    });
+  }, [
+    isFocused,
+    campaignsLoading,
+    isDiceModalOpen,
+    isCampaignModalOpen,
+    isDetailModalOpen,
+    guideCampaign,
+    hasJoinedLongCampaign,
+    canAccessCharacterSheet,
+    role,
+    requestAutoStart,
+  ]);
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
       <ScrollView
+        ref={scrollRef}
+        onScroll={(e) => {
+          scrollYRef.current = e.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={32}
         contentContainerStyle={styles.container}
         showsVerticalScrollIndicator={false}
         refreshControl={
@@ -497,6 +539,11 @@ export const PlayerHomeScreen: React.FC = () => {
         )}
 
         {/* 1. SPOTLIGHT PROSSIMA SESSIONE */}
+        <SpotlightTarget
+          id="player_home.next_session"
+          scrollRef={scrollRef}
+          scrollYRef={scrollYRef}
+        >
         <View style={styles.sectionHeader}>
           <Calendar size={18} color={colors.brassBase} />
           <Text style={styles.sectionTitle}>PROSSIMA SESSIONE AL TAVOLO</Text>
@@ -590,6 +637,7 @@ export const PlayerHomeScreen: React.FC = () => {
             </TouchableOpacity>
           </View>
         )}
+        </SpotlightTarget>
 
         {/* 2. CALENDARIO A GRIGLIA DELLE SESSIONI DI GILDA */}
         <View style={styles.sectionHeader}>
@@ -624,6 +672,11 @@ export const PlayerHomeScreen: React.FC = () => {
         )}
 
         {/* 3. PANORAMICA DI TUTTE LE CAMPAGNE (COME SUL SITO) */}
+        <SpotlightTarget
+          id="player_home.campaigns"
+          scrollRef={scrollRef}
+          scrollYRef={scrollYRef}
+        >
         <View style={styles.sectionHeader}>
           <Swords size={18} color={colors.brassBase} />
           <Text style={styles.sectionTitle}>TUTTE LE CAMPAGNE DELLA GILDA</Text>
@@ -713,6 +766,7 @@ export const PlayerHomeScreen: React.FC = () => {
             </Text>
           </TouchableOpacity>
         )}
+        </SpotlightTarget>
 
         {/* 4. QUICK DICE ROLLER LAUNCH BANNER */}
         <TouchableOpacity

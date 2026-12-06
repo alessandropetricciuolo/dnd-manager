@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { ComponentRef, useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import {
   StyleSheet,
   Text,
@@ -9,7 +9,7 @@ import {
   RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
 import {
   Crown,
   Repeat,
@@ -31,13 +31,19 @@ import { RoleModeSwitcher } from '../../components/common/RoleModeSwitcher';
 import { GmCreateSessionModal } from '../../components/gm/GmCreateSessionModal';
 import { GmSessionSignupsModal } from '../../components/gm/GmSessionSignupsModal';
 import { GmSessionsManagerModal } from '../../components/gm/GmSessionsManagerModal';
+import { SpotlightTarget } from '../../components/tutorial/SpotlightTarget';
+import { useTutorial } from '../../contexts/TutorialContext';
 import { Campaign, CampaignType, Session } from '../../types';
 
 type CampaignFilter = 'all' | 'oneshot' | 'quest' | 'long' | 'torneo';
 
 export const GmHomeScreen: React.FC = () => {
   const navigation = useNavigation<any>();
-  const { profile, user } = useAuth();
+  const isFocused = useIsFocused();
+  const { profile, user, role } = useAuth();
+  const { requestAutoStart } = useTutorial();
+  const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const scrollYRef = useRef<number>(0);
   const {
     campaigns,
     activeCampaign,
@@ -140,9 +146,38 @@ export const GmHomeScreen: React.FC = () => {
     handleOpenSignups(sess);
   };
 
+  useEffect(() => {
+    const hasOpenModal =
+      createSessionModalVisible ||
+      signupsModalVisible ||
+      sessionsManagerModalVisible;
+
+    requestAutoStart('gm_home', {
+      isScreenFocused: isFocused,
+      isReady: !isRefreshing,
+      hasOpenModal,
+      flags: {
+        isGmOrAdmin: role === 'gm' || role === 'admin',
+      },
+    });
+  }, [
+    isFocused,
+    isRefreshing,
+    createSessionModalVisible,
+    signupsModalVisible,
+    sessionsManagerModalVisible,
+    role,
+    requestAutoStart,
+  ]);
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
       <ScrollView
+        ref={scrollRef}
+        onScroll={(e) => {
+          scrollYRef.current = e.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={32}
         contentContainerStyle={styles.container}
         showsVerticalScrollIndicator={false}
         refreshControl={
@@ -194,7 +229,13 @@ export const GmHomeScreen: React.FC = () => {
             </View>
           </View>
 
-          <RoleModeSwitcher style={styles.modeSwitcher} />
+          <SpotlightTarget
+            id="gm_home.mode_switcher"
+            scrollRef={scrollRef}
+            scrollYRef={scrollYRef}
+          >
+            <RoleModeSwitcher style={styles.modeSwitcher} />
+          </SpotlightTarget>
         </View>
 
         {/* Quick Link to Dedicated Regia Page */}
@@ -226,6 +267,11 @@ export const GmHomeScreen: React.FC = () => {
           </View>
         </View>
 
+        <SpotlightTarget
+          id="gm_home.calendar"
+          scrollRef={scrollRef}
+          scrollYRef={scrollYRef}
+        >
         <GridCalendar
           sessions={allGuildSessions && allGuildSessions.length > 0 ? allGuildSessions : sessions}
           activeCampaignId={activeCampaign?.id}
@@ -234,6 +280,7 @@ export const GmHomeScreen: React.FC = () => {
           onGmManageSession={handleOpenSignups}
           onGmCreateSession={() => setCreateSessionModalVisible(true)}
         />
+        </SpotlightTarget>
 
         {/* 2. PANORAMICA DI TUTTE LE CAMPAGNE DELLA GILDA */}
         <View style={styles.sectionHeaderRow}>

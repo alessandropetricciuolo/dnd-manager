@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { ComponentRef, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   StyleSheet,
   Text,
@@ -30,10 +30,13 @@ import {
   Layers,
   Trophy,
 } from 'lucide-react-native';
+import { useIsFocused } from '@react-navigation/native';
 import * as SecureStore from 'expo-secure-store';
 import { colors } from '../../theme/colors';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCampaign } from '../../contexts/CampaignContext';
+import { useTutorial } from '../../contexts/TutorialContext';
+import { SpotlightTarget } from '../../components/tutorial/SpotlightTarget';
 import { CampaignSelectorModal } from '../../components/common/CampaignSelectorModal';
 import { RichMarkdownView } from '../../components/common/RichMarkdownView';
 import {
@@ -80,6 +83,10 @@ const WIKI_TYPE_CHIPS = [
 ] as const;
 
 export const CampaignLoreScreen: React.FC = () => {
+  const isFocused = useIsFocused();
+  const { requestAutoStart, registerTourHooks } = useTutorial();
+  const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const scrollYRef = useRef<number>(0);
   const { user, role } = useAuth();
   const {
     activeCampaign,
@@ -111,6 +118,9 @@ export const CampaignLoreScreen: React.FC = () => {
 
   // 4 Sub-tabs: Wiki, Mappe, Missioni, Party
   const [activeTab, setActiveTab] = useState<ActiveTab>('wiki');
+  const activeTabRef = useRef<ActiveTab>(activeTab);
+  activeTabRef.current = activeTab;
+  const savedTabBeforeTourRef = useRef<ActiveTab | null>(null);
 
   // Data states
   const [wikiEntities, setWikiEntities] = useState<MobileWikiIndexItem[]>([]);
@@ -145,6 +155,51 @@ export const CampaignLoreScreen: React.FC = () => {
   // Party tab filters & companion modal
   const [selectedPartyFilter, setSelectedPartyFilter] = useState<string>('all');
   const [selectedCompanion, setSelectedCompanion] = useState<Character | null>(null);
+
+  useEffect(() => {
+    return registerTourHooks('player_lore', {
+      onStepChange: (step) => {
+        if (step.id === 'search' && isTargetLongAccessible && !isLoading && activeTabRef.current !== 'wiki') {
+          if (savedTabBeforeTourRef.current === null) {
+            savedTabBeforeTourRef.current = activeTabRef.current;
+          }
+          setActiveTab('wiki');
+        }
+      },
+      onEnd: () => {
+        if (savedTabBeforeTourRef.current !== null) {
+          setActiveTab(savedTabBeforeTourRef.current);
+          savedTabBeforeTourRef.current = null;
+        }
+      },
+    });
+  }, [registerTourHooks, isTargetLongAccessible, isLoading]);
+
+  useEffect(() => {
+    const hasOpenModal =
+      campaignModalVisible ||
+      selectedWikiEntity !== null ||
+      selectedMap !== null ||
+      selectedMission !== null ||
+      selectedCompanion !== null;
+
+    requestAutoStart('player_lore', {
+      isScreenFocused: isFocused,
+      isReady: isTargetLongAccessible && !isLoading && !loadError,
+      hasOpenModal,
+    });
+  }, [
+    isFocused,
+    isTargetLongAccessible,
+    isLoading,
+    loadError,
+    campaignModalVisible,
+    selectedWikiEntity,
+    selectedMap,
+    selectedMission,
+    selectedCompanion,
+    requestAutoStart,
+  ]);
 
   const handleCompanionNoteChange = useCallback((companionId: string, text: string) => {
     setCompanionNotes((prev) => ({ ...prev, [companionId]: text }));
@@ -468,6 +523,7 @@ export const CampaignLoreScreen: React.FC = () => {
             {targetLongCampaign?.name || 'Wiki, mappe, bacheca missioni & party'}
           </Text>
         </View>
+        <SpotlightTarget id="player_lore.campaign">
         <TouchableOpacity
           style={styles.campaignBadgeBtn}
           onPress={() => setCampaignModalVisible(true)}
@@ -481,9 +537,11 @@ export const CampaignLoreScreen: React.FC = () => {
             {targetLongCampaign?.name || 'Cambia'}
           </Text>
         </TouchableOpacity>
+        </SpotlightTarget>
       </View>
 
       {/* 4 Navigable Sub-Tabs: Wiki, Mappe, Missioni, Party */}
+      <SpotlightTarget id="player_lore.subtabs">
       <View style={styles.tabNavRow}>
         {[
           { key: 'wiki', label: 'Wiki', Icon: BookOpen },
@@ -509,9 +567,15 @@ export const CampaignLoreScreen: React.FC = () => {
           );
         })}
       </View>
+      </SpotlightTarget>
 
       {/* Main Content Area */}
       <ScrollView
+        ref={scrollRef}
+        onScroll={(e) => {
+          scrollYRef.current = e.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={32}
         contentContainerStyle={styles.container}
         showsVerticalScrollIndicator={false}
         refreshControl={
@@ -594,6 +658,11 @@ export const CampaignLoreScreen: React.FC = () => {
             {/* ================================================= */}
             {activeTab === 'wiki' && (
               <View style={styles.tabContent}>
+                <SpotlightTarget
+                  id="player_lore.search"
+                  scrollRef={scrollRef}
+                  scrollYRef={scrollYRef}
+                >
                 <View style={styles.searchBar}>
                   <Search size={16} color={colors.parchmentMuted} />
                   <TextInput
@@ -610,6 +679,7 @@ export const CampaignLoreScreen: React.FC = () => {
                     </TouchableOpacity>
                   )}
                 </View>
+                </SpotlightTarget>
 
                 <ScrollView
                   horizontal
