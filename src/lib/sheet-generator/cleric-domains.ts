@@ -1,6 +1,7 @@
 import { matchSupplementSubclass, supplementSubclassesForClass } from '@/lib/character-subclass-catalog';
 import type { SkillKey } from './types';
 export const CLERIC_DOMAIN_FEATURES:Record<string,Array<[string,number]>>={
+ 'dmg-chierico-morte':[['COMPETENZA BONUS',1],['MIETITORE',1],['INCANALARE DIVINITÀ: TOCCO DELLA MORTE',2],['DISTRUZIONE INEVITABILE',6],['COLPO DIVINO',8],['MIETITORE MIGLIORATO',17]],
  'phb-chierico-conoscenza':[['BENEDIZIONI DELLA CONOSCENZA',1],['INCANALARE DIVINITÀ: CONOSCENZE SECOLARI',2],['INCANALARE DIVINITÀ: LETTURA DEL PENSIERO',6],['INCANTESIMI POTENTI',8],['VISIONI DEL PASSATO',17]],
  'phb-chierico-guerra':[['COMPETENZE BONUS',1],['SACERDOTE DI GUERRA',1],['INCANALARE DIVINITÀ: COLPO GUIDATO',2],['INCANALARE DIVINITÀ: BENEDIZIONE DEL DIO DELLA GUERRA',6],['COLPO DIVINO',8],['AVATAR DELLA BATTAGLIA',17]],
  'phb-chierico-inganno':[["BENEDIZIONE DELL'INGANNATORE",1],['INCANALARE DIVINITÀ: INVOCARE DUPLICATO',2],['INCANALARE DIVINITÀ: MANTO DI OMBRE',6],['COLPO DIVINO',8],['DUPLICATO MIGLIORATO',17]],
@@ -22,6 +23,7 @@ export const CLERIC_SKILL_CHOICES:Record<string,SkillKey[]>={
  'tce-chierico-pace':['insight','performance','persuasion'],
 };
 export const DRUID_CANTRIPS=['Artificio Druidico','Frusta di Spine','Guida','Produrre Fiamma','Randello Incantato','Resistenza','Riparare','Spruzzo Velenoso'] as const;
-export type ClericChoices={skills?:SkillKey[];languages?:string[];druidCantrip?:string};
+export const DEATH_DOMAIN_CANTRIPS=['Tocco Gelido','Rintocco dei Morti','Salvare i Morenti'] as const;
+export type ClericChoices={skills?:SkillKey[];languages?:string[];druidCantrip?:string;necromancyCantrip?:string};
 export const supportedClericDomains=()=>supplementSubclassesForClass('Chierico').filter(d=>CLERIC_DOMAIN_FEATURES[d.slug]);
 export function clericDomainFromLabel(label:string|null){const d=matchSupplementSubclass('Chierico',label);return d&&CLERIC_DOMAIN_FEATURES[d.slug]?d:null;}

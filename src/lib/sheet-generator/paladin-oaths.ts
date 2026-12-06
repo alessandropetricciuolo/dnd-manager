@@ -16,6 +16,13 @@ export const PALADIN_CLASS_LEVELS: Record<string, number> = {
 };
 
 export const PALADIN_OATH_FEATURES: Record<string, Array<[string, number]>> = {
+  'dmg-paladino-apostata': [
+    ['INCANTESIMI DA APOSTATA', 3],
+    ['INCANALARE DIVINITÀ', 3],
+    ['AURA DI ODIO', 7],
+    ['RESISTENZA SOPRANNATURALE', 15],
+    ['SIGNORE DEL TERRORE', 20],
+  ],
   'phb-paladino-devozione': [
     ['INCANTESIMI DI GIURAMENTO', 3],
     ['INCANALARE DIVINITÀ', 3],
@@ -104,6 +111,13 @@ export const PALADIN_SLOTS_TABLE: Record<number, Record<number, number>> = {
 };
 
 export const PALADIN_OATH_SPELLS: Record<string, Array<{ paladinLevel: number; spellLevel: number; spells: string[] }>> = {
+  'dmg-paladino-apostata': [
+    { paladinLevel: 3, spellLevel: 1, spells: ['Infliggi Ferite', 'Intimorire Infernale'] },
+    { paladinLevel: 5, spellLevel: 2, spells: ['Corona di Follia', 'Oscurità'] },
+    { paladinLevel: 9, spellLevel: 3, spells: ['Animare Morti', 'Scagliare Maledizione'] },
+    { paladinLevel: 13, spellLevel: 4, spells: ['Confusione', 'Inaridire'] },
+    { paladinLevel: 17, spellLevel: 5, spells: ['Contagio', 'Dominare Persone'] },
+  ],
   'phb-paladino-devozione': [
     { paladinLevel: 3, spellLevel: 1, spells: ['Protezione dal Bene e dal Male', 'Santuario'] },
     { paladinLevel: 5, spellLevel: 2, spells: ['Ristorare Inferiore', 'Zona di Verità'] },

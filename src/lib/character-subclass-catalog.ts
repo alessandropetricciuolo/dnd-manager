@@ -1,5 +1,5 @@
 /**
- * Sottoclassi catalogate (PHB + Guida di Xanathar + Calderone di Tasha).
+ * Sottoclassi catalogate nei manuali del sito.
  * Non sono classi in `CLASS_OPTIONS`: qui servono ancore ingest (`section_heading`) + manuale.
  * Altre sottoclassi: voce “Altro” e testo libero.
  */
@@ -35,6 +35,11 @@ const TCE: ClassSupplementRulesSource = {
 const PHB: ClassSupplementRulesSource = {
   markdownFile: PHB_MD_FILE,
   manualBookKey: PHB_BOOK_KEY as WikiManualBookKey,
+};
+
+const DMG: ClassSupplementRulesSource = {
+  markdownFile: "DM_5th_master.md",
+  manualBookKey: "dungeon_master_guide",
 };
 
 function H(...s: string[]): string[] {
@@ -763,10 +768,26 @@ const XGE_TCE_SUBCLASS_OPTIONS: SubclassCatalogEntry[] = [
   },
 ];
 
-/** Tutte le sottoclassi mappate: PHB, poi XGE e TCE. */
+/** Tutte le sottoclassi mappate nei manuali. */
 export const SUPPLEMENT_SUBCLASS_OPTIONS: SubclassCatalogEntry[] = [
   ...PHB_SUBCLASS_OPTIONS,
   ...XGE_TCE_SUBCLASS_OPTIONS,
+  {
+    slug: "dmg-chierico-morte",
+    parentClassLabel: "Chierico",
+    label: "Dominio della Morte",
+    sectionHeadings: H("CHIERICO: DOMINIO DELLA MORTE"),
+    sectionStopHeadings: H("PALADINO: APOSTATA"),
+    supplementRulesSource: DMG,
+  },
+  {
+    slug: "dmg-paladino-apostata",
+    parentClassLabel: "Paladino",
+    label: "Apostata",
+    sectionHeadings: H("PALADINO: APOSTATA"),
+    sectionStopHeadings: H("CAPITOLO 5: AMBIENTI DELLE AVVENTURE"),
+    supplementRulesSource: DMG,
+  },
   {
     slug: "vrgr-bardo-spiriti", parentClassLabel: "Bardo", label: "Collegio degli Spiriti",
     sectionHeadings: H("BARDO: COLLEGIO DEGLI SPIRITI"),
@@ -779,6 +800,7 @@ export const SUPPLEMENT_SUBCLASS_OPTIONS: SubclassCatalogEntry[] = [
 export function subclassCatalogSourceSuffix(entry: SubclassCatalogEntry): string {
   const k = entry.supplementRulesSource.manualBookKey;
   if (k === "player_handbook") return "PHB";
+  if (k === "dungeon_master_guide") return "DMG";
   if (k === "xanathar") return "XGE";
   if (k === "tasha") return "TCE";
   if (k === "van_richten_ravenloft") return "VRGR";

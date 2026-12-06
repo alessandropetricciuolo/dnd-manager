@@ -18,6 +18,7 @@ export function extractManualSubclassFeatures(raw:string, college:SubclassCatalo
   const start=headings.find(h=>(classStart < 0 || h.index > classStart) && college.sectionHeadings.some(s=>norm(s)===h.key));
   if(!start)throw new Error(`Sezione ${college.label} non trovata in ${college.supplementRulesSource.markdownFile}.`);
   const stops=new Set([
+    ...(college.sectionStopHeadings ?? []).map(norm),
     ...SUPPLEMENT_SUBCLASS_OPTIONS.filter(c=>c.slug!==college.slug&&c.supplementRulesSource.markdownFile===college.supplementRulesSource.markdownFile).flatMap(c=>c.sectionHeadings.map(norm)),
     ...CLASS_OPTIONS.map(c=>norm(c.label)),
     'WARLOCK: IL NON MORTO',

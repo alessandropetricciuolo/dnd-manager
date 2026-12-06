@@ -7542,7 +7542,13 @@ CAPITOLO 4 | CREARE I PERSONAGGI NON GIOCANTI
         <td>8</td>
         <td>Il nemico perde i poteri se un patto mistico stipulato molto tempo prima viene portato a termine.</td>
     </tr>
-</table># OPZIONI DI CLASSE DEI NEMICI
+</table>
+
+### PUNTI DEBOLI SEGRETI DEI NEMICI
+
+Scoprire e sfruttare il punto debole di un nemico può essere molto gratificante per i giocatori, anche se un nemico intelligente cerca sempre di nasconderlo. Per esempio, un lich che possiede un filatterio (un ricettacolo magico che contiene la sua anima) lo terrà ben nascosto. Soltanto distruggendo il filatterio i personaggi potranno assicurarsi che il lich sia distrutto.
+
+# OPZIONI DI CLASSE DEI NEMICI
 
 Il DM può usare le regole del *Player's Handbook* per creare dei PNG dotati di classi e di livelli proprio allo stesso modo in cui crea i personaggi giocanti. Le opzioni di classe che seguono consentono di creare due archetipi specifici di nemici: il sommo sacerdote malvagio e il cavaliere malvagio o antipaladino.
 
@@ -7594,10 +7600,6 @@ Quando il chierico sceglie questo dominio al 1° livello, ottiene competenza nel
 
 Al 1° livello, il chierico apprende un trucchetto di necromanzia a sua scelta da qualsiasi lista degli incantesimi. Quando il chierico lancia un trucchetto di necromanzia che normalmente bersaglia solo una creatura, l'incantesimo può invece bersagliare due creature entro gittata ed entro 1,5 metri l'una dall'altra.
 
-### PUNTI DEBOLI SEGRETI DEI NEMICI
-
-Scoprire e sfruttare il punto debole di un nemico può essere molto gratificante per i giocatori, anche se un nemico intelligente cerca sempre di nasconderlo. Per esempio, un lich che possiede un filatterio (un ricettacolo magico che contiene la sua anima) lo terrà ben nascosto. Soltanto distruggendo il filatterio i personaggi potranno assicurarsi che il lich sia distrutto.
-
 96
 CAPITOLO 4 | CREARE I PERSONAGGI NON GIOCANTI
 
@@ -7615,7 +7617,7 @@ All'8° livello, il chierico ottiene la capacità di infondere energia necrotica
 ### MIETITORE MIGLIORATO
 A partire dal 17° livello, quando il chierico lancia un incantesimo di necromanzia di livello compreso tra il 1° e il 5° che bersaglia solo una creatura, l'incantesimo può invece bersagliare due creature situate entro gittata ed entro 1,5 metri l'una dall'altra. Se l'incantesimo consuma le sue componenti materiali, il chierico deve fornirle per ogni bersaglio.
 
-### PALADINO: APOSTATA
+## PALADINO: APOSTATA
 Un Apostata è un paladino che infrange il suo giuramento sacro per dedicarsi a un'ambizione oscura o per servire una potenza malvagia. Ogni traccia di luce che brillava nel cuore del paladino si spegne, resta soltanto l'oscurità.
 
 Un paladino deve essere malvagio e di livello pari o superiore al 3° per diventare un Apostata. Il paladino sostituisce i privilegi specifici del suo Giuramento Sacro con quelli dell'Apostata.

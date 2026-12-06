@@ -2,7 +2,7 @@ import { parseSpellsWithLevelFromList, extractSpellListByMaxLevel } from '@/lib/
 import { filterTorneoCombatSpells } from '@/lib/sheet-generator/spell-torneo-combat';
 import { getManualMarkdownByFileName, preloadManualMarkdownFile } from './phb-spell-excerpt';
 import { manualSpellFromSources } from './manual-spell-source';
-import { CLERIC_CLASS_LEVELS, CLERIC_DOMAIN_FEATURES, clericDomainFromLabel, DRUID_CANTRIPS, type ClericChoices } from '@/lib/sheet-generator/cleric-domains';
+import { CLERIC_CLASS_LEVELS, CLERIC_DOMAIN_FEATURES, clericDomainFromLabel, DEATH_DOMAIN_CANTRIPS, DRUID_CANTRIPS, type ClericChoices } from '@/lib/sheet-generator/cleric-domains';
 import { extractManualSubclassFeatures } from '@/lib/sheet-generator/manual-subclass-features';
 import { printPlainText, normalizeFeatureTitle, type PrintFeature } from '@/lib/sheet-generator/manual-feature-text';
 import type { GeneratedCharacterSheet, GeneratedSpell } from '@/lib/sheet-generator/types';
@@ -54,7 +54,7 @@ export async function loadClericEvidence(sheet:GeneratedCharacterSheet,origin?:s
  // https://www.dndbeyond.com/sheet-pdfs/f5psf6gmvn_142395168.pdf (TCoE Twilight Sanctuary).
  const sanctuary=domainFeatures.find(f=>f.title==='INCANALARE DIVINITÀ: SANTUARIO DEL CREPUSCOLO');
  if(sanctuary)sanctuary.body=sanctuary.body.replace('ottiene uno di questi benefici:','il chierico può concederle uno di questi benefici:').replace('Infligge un effetto alla creatura causandogli le condizioni affascinato o spaventato.','Pone fine a un effetto che causa alla creatura la condizione affascinato o spaventato.');
- const title='INCANTESIMI DEL '+domain.sectionHeadings[0];
+ const title='INCANTESIMI DEL '+domain.label.toUpperCase();
  const tableStart=domainRaw.search(new RegExp('^#{1,6}\\s+'+title.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s*$','m'));
  if(tableStart<0)throw new Error(`Tabella incantesimi di ${domain.label} non trovata.`);
  const tail=domainRaw.slice(tableStart).replace(/^#{1,6}[^\n]*\n/,'');
@@ -81,11 +81,13 @@ function sourceSpell(name:string,expectedLevel:number,note='',meta:Partial<Gener
 }
 export function addClericGrantedSpells(original:GeneratedCharacterSheet,evidence:ClericEvidence,choices:ClericChoices={},torneoMode=false){
  const sheet=structuredClone(original),domain=clericDomainFromLabel(sheet.classSubclass)!;
+ const deathDomain=domain.slug==='dmg-chierico-morte';
  const isClericOrigin=(o?:string)=>!o||o==='class'||o==='subclass';
+ const priorReaper=deathDomain?sheet.spells.find(s=>s.level===0&&s.origin==='subclass'&&s.sourceLabel===domain.label):undefined;
  sheet.spells=sheet.spells
   .filter(s=>!/^(?:\d+|CAPITOLO\s+\d+\s*\|.*)$/i.test(s.name.trim()))
   .map(s=>{
-   if(!isClericOrigin(s.origin))return s;
+   if(!isClericOrigin(s.origin)||s===priorReaper)return s;
    const isAccolito=s.summary.startsWith('Trucchetto aggiuntivo da druido: Accolito della Natura.');
    return {...sourceSpell(s.name,s.level,isAccolito?s.summary:'',{origin:isAccolito?'subclass':'class',sourceLabel:isAccolito?domain.label:'Chierico',ability:'wis',alwaysPrepared:isAccolito,requiresSlot:s.level>0})};
   });
@@ -103,6 +105,13 @@ export function addClericGrantedSpells(original:GeneratedCharacterSheet,evidence
   if(sheet.spells.some(s=>isClericOrigin(s.origin)&&spellKey(s.name)===spellKey(name))&&prior?.name!==name)throw new Error('Il trucchetto aggiuntivo deve essere diverso da quelli già conosciuti.');
   add(sourceSpell(name,0,'Trucchetto aggiuntivo da druido: Accolito della Natura. Caratteristica: Saggezza.',{origin:'subclass',sourceLabel:domain.label,ability:'wis',alwaysPrepared:true,requiresSlot:false}));
  }else if(choices.druidCantrip)throw new Error('Il trucchetto da druido richiede il Dominio della Natura.');
+ if(deathDomain){
+  const known=(name:string)=>sheet.spells.some(s=>s!==priorReaper&&isClericOrigin(s.origin)&&spellKey(s.name)===spellKey(name));
+  const name=choices.necromancyCantrip??priorReaper?.name??DEATH_DOMAIN_CANTRIPS.find(n=>!known(n));
+  if(!name||!DEATH_DOMAIN_CANTRIPS.some(n=>n===name)||known(name))throw new Error('Scegli un trucchetto di necromanzia del compendio che il chierico non conosce già.');
+  if(priorReaper)sheet.spells=sheet.spells.filter(s=>s!==priorReaper);
+  add(sourceSpell(name,0,'Trucchetto aggiuntivo: Mietitore.',{origin:'subclass',sourceLabel:domain.label,ability:'wis',alwaysPrepared:true,requiresSlot:false}));
+ }else if(choices.necromancyCantrip)throw new Error('Il trucchetto di necromanzia aggiuntivo richiede il Dominio della Morte.');
  // A domain spell already selected in V1 frees an ordinary preparation. Fill that place from the actual class list.
  const domainNames=new Set(evidence.domainSpells.map(s=>spellKey(s.name)));
  const prepared=Math.max(1,sheet.level+sheet.abilityMods.wis);

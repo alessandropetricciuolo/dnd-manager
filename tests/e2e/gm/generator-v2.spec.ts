@@ -77,11 +77,11 @@ test.describe('Generatore V2', () => {
     await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
   });
 
-  test('Chierico: scelte della Conoscenza, download e dodici domini',async({page})=>{
+  test('Chierico: scelte della Conoscenza, download e tredici domini',async({page})=>{
     test.setTimeout(240_000);
     await page.goto('/generator-v2?classLabel=Chierico');
     await expect(page.locator('#classLabel')).toHaveValue('Chierico');
-    await expect(page.locator('#classSubclass option')).toHaveCount(13);
+    await expect(page.locator('#classSubclass option')).toHaveCount(14);
     await page.locator('#characterName').fill('Chierico V2 verifica');
     await page.locator('#raceSlug').selectOption('umano');await page.locator('#backgroundSlug').selectOption('accolito');
     const domain=await page.locator('#classSubclass option').filter({hasText:'Dominio della Conoscenza'}).getAttribute('value');
@@ -97,11 +97,23 @@ test.describe('Generatore V2', () => {
     await section.getByLabel('Linguaggio aggiuntivo 2').selectOption('Silvano');
     const pending=page.waitForEvent('download');await section.getByRole('button',{name:'Genera scheda V2',exact:true}).click();
     const download=await pending;expect(await download.failure()).toBeNull();await download.saveAs(test.info().outputPath('chierico-conoscenza-v2.pdf'));
-    const names=['Dominio della Conoscenza','Dominio della Guerra',"Dominio dell'Inganno",'Dominio della Luce','Dominio della Natura','Dominio della Tempesta','Dominio della Vita','Dominio della Forgia','Dominio della Tomba','Dominio del Crepuscolo',"Dominio dell'Ordine",'Dominio della Pace'];
+    const names=['Dominio della Conoscenza','Dominio della Guerra',"Dominio dell'Inganno",'Dominio della Luce','Dominio della Natura','Dominio della Tempesta','Dominio della Vita','Dominio della Forgia','Dominio della Tomba','Dominio del Crepuscolo',"Dominio dell'Ordine",'Dominio della Pace','Dominio della Morte'];
     for(const classSubclass of names){const response=await page.request.post('/api/sheet-pdf-v2',{data:{input:{classLabel:'Chierico',characterName:classSubclass,raceSlug:'umano',backgroundSlug:'accolito',classSubclass,level:'9'},...(classSubclass==='Dominio della Natura'?{clericChoices:{skills:['survival'],druidCantrip:'Frusta di Spine'}}:{})}});expect(response.status(),classSubclass+': '+(response.status()!==200?await response.text():'')).toBe(200);expect((await response.body()).subarray(0,5).toString()).toBe('%PDF-');}
     const invalid=await page.request.post('/api/sheet-pdf-v2',{data:{input:{classLabel:'Chierico',characterName:'Test',raceSlug:'umano',backgroundSlug:'accolito',classSubclass:'Dominio della Vita',level:'1'},clericChoices:{skills:['arcana']}}});expect(invalid.status()).toBe(422);
     await page.screenshot({path:test.info().outputPath('chierico-v2-desktop.png'),fullPage:true});
     await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
+
+    await page.goto('/generator-v2?classLabel=Chierico');
+    await page.locator('#characterName').fill('Chierico della Morte');
+    await page.locator('#raceSlug').selectOption('umano');
+    await page.locator('#backgroundSlug').selectOption('accolito');
+    await page.locator('#classSubclass').selectOption('Dominio della Morte');
+    await page.getByRole('button',{name:'Genera Scheda',exact:true}).click();
+    await page.getByRole('button',{name:'Conferma e genera PDF'}).click();
+    await section.getByLabel('Trucchetto di necromanzia (Mietitore)').selectOption('Rintocco dei Morti');
+    const deathDownload=page.waitForEvent('download');
+    await section.getByRole('button',{name:'Genera scheda V2',exact:true}).click();
+    expect(await (await deathDownload).failure()).toBeNull();
   });
 
   test('Chierico della Vita: salva il PDF V2 e i dati della scheda nel personaggio', async ({ page, request }) => {
@@ -460,11 +472,11 @@ test.describe('Generatore V2', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
   });
 
-  test('Paladino: stile di combattimento, download e tutti i 7 giuramenti esportano', async ({ page }) => {
+  test('Paladino: stile di combattimento, download e tutte le 8 sottoclassi esportano', async ({ page }) => {
     test.setTimeout(240_000);
     await page.goto('/generator-v2?classLabel=Paladino');
     await expect(page.locator('#classLabel')).toHaveValue('Paladino');
-    await expect(page.locator('#classSubclass option')).toHaveCount(8);
+    await expect(page.locator('#classSubclass option')).toHaveCount(9);
     await page.locator('#characterName').fill('Paladino V2 verifica');
     await page.locator('#raceSlug').selectOption('umano');
     await page.locator('#backgroundSlug').selectOption('nobile');
@@ -492,6 +504,7 @@ test.describe('Generatore V2', () => {
       'Giuramento di Redenzione',
       'Giuramento di Gloria',
       'Giuramento delle Sentinelle',
+      'Apostata',
     ];
 
     for (const sub of oaths) {

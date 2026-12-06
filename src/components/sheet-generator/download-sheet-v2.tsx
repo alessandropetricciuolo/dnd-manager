@@ -8,7 +8,7 @@ import { BARD_FIGHTING_STYLES, type BardFightingStyle } from "@/lib/sheet-genera
 
 import { TOTEM_ANIMALS, STORM_ENVIRONMENTS, barbarianPathFromLabel, type BarbarianChoices } from '@/lib/sheet-generator/barbarian-paths';
 
-import { CLERIC_SKILL_CHOICES, DRUID_CANTRIPS, clericDomainFromLabel, type ClericChoices } from '@/lib/sheet-generator/cleric-domains';
+import { CLERIC_SKILL_CHOICES, DEATH_DOMAIN_CANTRIPS, DRUID_CANTRIPS, clericDomainFromLabel, type ClericChoices } from '@/lib/sheet-generator/cleric-domains';
 import { CLERIC_BONUS_LANGUAGES } from '@/lib/sheet-generator/cleric-print-model';
 import { DRUID_LAND_TERRAINS, druidCircleFromLabel, type DruidChoices } from '@/lib/sheet-generator/druid-circles';
 import {
@@ -101,6 +101,7 @@ export function DownloadSheetV2({
     overrides.druid?.landTerrain ?? 'Foresta'
   );
   const [druidCantrip, setDruidCantrip] = useState<string | null>(overrides.druid?.landCantrip ?? null);
+  const [necromancyCantrip, setNecromancyCantrip] = useState<string>();
   const [fighterChoices, setFighterChoices] = useState<FighterChoices>({
     ...(overrides.fightingStyle ? { fightingStyle: overrides.fightingStyle as PhbFightingStyle } : {}),
     ...(overrides.secondFightingStyle
@@ -146,7 +147,10 @@ export function DownloadSheetV2({
   const chosenLanguages=clericLanguages??availableLanguages.slice(0,2);
   const availableDruidCantrips=DRUID_CANTRIPS.filter(n=>!sheet.spells.some(s=>s.name.toLocaleLowerCase('it')===n.toLocaleLowerCase('it')));
   const chosenDruidCantrip=druidCantrip??availableDruidCantrips[0];
-  const clericChoices:ClericChoices={...(clericPool?{skills:chosenClericSkills}:{}),...(knowledge?{languages:chosenLanguages}:{}),...(nature?{druidCantrip:chosenDruidCantrip}:{})};
+  const deathDomain=domain?.slug==='dmg-chierico-morte';
+  const availableNecromancyCantrips=DEATH_DOMAIN_CANTRIPS.filter(n=>!sheet.spells.some(s=>s.name.toLocaleLowerCase('it')===n.toLocaleLowerCase('it')&&(!s.origin||s.origin==='class'||s.origin==='subclass')));
+  const chosenNecromancyCantrip=availableNecromancyCantrips.find(n=>n===necromancyCantrip)??availableNecromancyCantrips[0];
+  const clericChoices:ClericChoices={...(clericPool?{skills:chosenClericSkills}:{}),...(knowledge?{languages:chosenLanguages}:{}),...(nature?{druidCantrip:chosenDruidCantrip}:{}),...(deathDomain?{necromancyCantrip:chosenNecromancyCantrip}:{})};
   const invalidCleric=!!domain&&((!!clericPool&&chosenClericSkills.length!==clericCount)||(knowledge&&new Set(chosenLanguages).size!==2));
   const path=sheet.classLabel==='Barbaro'&&sheet.level>=3?barbarianPathFromLabel(sheet.classSubclass):null;
   const druidCircle=sheet.classLabel==='Druido'&&sheet.level>=2?druidCircleFromLabel(sheet.classSubclass):null;
@@ -300,6 +304,11 @@ export function DownloadSheetV2({
       {nature&&<label className="block text-sm">Trucchetto aggiuntivo da druido
         <select className="mt-2 block w-full rounded border border-barber-gold/40 bg-barber-dark p-2" value={chosenDruidCantrip} onChange={e=>setDruidCantrip(e.target.value)}>
           {availableDruidCantrips.map(n=><option key={n}>{n}</option>)}
+        </select>
+      </label>}
+      {deathDomain&&<label className="block text-sm">Trucchetto di necromanzia (Mietitore)
+        <select className="mt-2 block w-full rounded border border-barber-gold/40 bg-barber-dark p-2" value={chosenNecromancyCantrip} onChange={e=>setNecromancyCantrip(e.target.value)}>
+          {availableNecromancyCantrips.map(n=><option key={n}>{n}</option>)}
         </select>
       </label>}
       <p className="text-sm text-barber-paper/70">Gli incantesimi di dominio saranno aggiunti come sempre preparati, senza consumare le scelte giornaliere.</p>

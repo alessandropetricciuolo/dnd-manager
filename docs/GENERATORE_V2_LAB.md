@@ -302,6 +302,15 @@ Meccaniche, opzioni e calcoli integrati:
   - Build Next.js di produzione completata con successo.
   - Campione PDF generato e verificato: `output/pdf/paladino-v2-test.pdf`.
 
+## Sottoclassi della Guida del Dungeon Master (6 dicembre 2026)
+
+Il capitolo 4 della Guida del Dungeon Master di D&D 5e (2014), pp. 96–97, presenta due opzioni che mancavano al catalogo condiviso. Il manuale prevede l'approvazione del DM per usarle come personaggi giocanti.
+
+- Il Dominio della Morte si sblocca al 1° livello da Chierico. La V2 include privilegi, competenza nelle armi da guerra, incantesimi di dominio sempre preparati e scelta del trucchetto aggiuntivo di Mietitore tra quelli di necromanzia nei manuali del sito.
+- L'Apostata si sblocca al 3° livello da Paladino. La V2 include i due usi alternativi di Incanalare Divinità, i privilegi successivi e gli incantesimi da Apostata sempre preparati.
+
+Il generatore classico e la scheda manuale usano lo stesso catalogo e la stessa fonte Markdown. Nella scansione locale, il riquadro sui punti deboli dei nemici è stato ricollocato prima delle opzioni di classe e il titolo dell'Apostata è stato allineato al livello del titolo del Dominio della Morte, così gli estratti seguono la struttura del capitolo.
+
 ## Ranger (1 novembre 2026)
 
 Riferimento fornito: `Ranger 5e v14.pdf`, scansione di 4 pagine. Prima pagina ispezionata: colonna sinistra con caratteristiche e salvezze (Forza e Destrezza competenti); colonna centrale con CA, Iniziativa, Velocità, PF (dado vita d10), tabella attacchi a 3 righe, box dedicato a **Nemico Prescelto ed Esploratore** (selezione e tracciamento dei nemici prescelti a lv 1, 6, 14 e dei terreni prescelti a lv 1, 6, 10; sintesi dei benefici di viaggio e tracciamento), box **Magia e Archetipo Ranger** (CD incantesimi, tiro per colpire, slot half-caster da 1° a 5° livello tracciati a diamanti, incantesimi conosciuti, Stile di Combattimento e box compagno animale/capacità di sottoclasse); colonna destra con progressione dei privilegi di classe di primo livello e successivi (Consapevolezza Primordiale lv 3, Attacco Extra lv 5, Andatura sul Territorio lv 8, Nascondersi in Piena Vista lv 10, Svanire lv 14, Sensi Ferini lv 18, Sterminatore di Nemici lv 20). Trascrizione fissa fedele in `ranger-reference-copy.ts`.

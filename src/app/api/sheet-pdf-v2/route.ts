@@ -39,7 +39,7 @@ const schema = z.object({
   input: z.record(z.string().max(48_000)).refine((v) => Object.keys(v).length <= 30),
   bonusSkills: z.array(z.enum(ALL_SKILL_KEYS)).max(3).default([]),
   fightingStyle: z.enum(BARD_FIGHTING_STYLES).optional(),
-  clericChoices:z.object({skills:z.array(z.enum(ALL_SKILL_KEYS)).max(2).optional(),languages:z.array(z.string().min(1).max(64)).max(2).optional(),druidCantrip:z.string().min(1).max(64).optional()}).strict().optional(),
+  clericChoices:z.object({skills:z.array(z.enum(ALL_SKILL_KEYS)).max(2).optional(),languages:z.array(z.string().min(1).max(64)).max(2).optional(),druidCantrip:z.string().min(1).max(64).optional(),necromancyCantrip:z.string().min(1).max(64).optional()}).strict().optional(),
   barbarianChoices:z.object({totemSpirit:z.enum(TOTEM_ANIMALS).optional(),totemAspect:z.enum(TOTEM_ANIMALS).optional(),totemAttunement:z.enum(TOTEM_ANIMALS).optional(),storm:z.enum(STORM_ENVIRONMENTS).optional(),zealotDamage:z.enum(['Radiosi','Necrotici']).optional()}).strict().optional(),
   druidChoices:z.object({landTerrain:z.enum(DRUID_LAND_TERRAINS).optional(),landCantrip:z.enum(DRUID_CANTRIPS).optional()}).strict().optional(),
   fighterChoices:z.object({

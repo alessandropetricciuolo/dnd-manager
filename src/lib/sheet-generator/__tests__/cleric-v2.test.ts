@@ -12,8 +12,8 @@ import { extractManualSubclassFeatures } from '../manual-subclass-features';
 
 async function fixture(label:string|null,level:number){return (await buildGeneratedCharacterSheet({characterName:'Chierico verifica',raceSlug:'umano',subraceSlug:null,classLabel:'Chierico',classSubclass:label,backgroundSlug:'accolito',level,alignment:null,age:null,height:null,weight:null,sex:null})).sheet;}
 
-test('All twelve Cleric domains resolve only unlocked source features and domain spells',async()=>{
- assert.equal(supportedClericDomains().length,12);
+test('All thirteen Cleric domains resolve only unlocked source features and domain spells',async()=>{
+ assert.equal(supportedClericDomains().length,13);
  for(const domain of supportedClericDomains())for(const level of [1,2,6,8,14,17,20]){
   const sheet=await fixture(domain.label,level),e=await loadClericEvidence(sheet);
   assert.deepEqual(e.domainFeatures.map(f=>f.title),CLERIC_DOMAIN_FEATURES[domain.slug].filter(([,n])=>n<=level).map(([t])=>t),domain.label+' '+level);
@@ -22,6 +22,31 @@ test('All twelve Cleric domains resolve only unlocked source features and domain
   assert.ok(e.domainSpells.every(s=>s.unlock<=level));
   const m=buildClericPrintModel(sheet,e);assert.ok(m.features.every(f=>f.level<=level));
  }
+});
+
+test('Death Domain includes Mietitore, martial weapons and the DMG spell progression',async()=>{
+ const sheet=await fixture('Dominio della Morte',9);
+ const evidence=await loadClericEvidence(sheet);
+ assert.match(sheet.subclassFeaturesMd??'',/MIETITORE/);
+ assert.doesNotMatch(sheet.subclassFeaturesMd??'',/PALADINO: APOSTATA/);
+ assert.doesNotMatch(evidence.domainFeatures.find(f=>f.title==='MIETITORE')!.body,/PUNTI DEBOLI/);
+ const model=buildClericPrintModel(sheet,evidence);
+ assert.ok(model.sheet.weaponProficiencies.includes('Armi da guerra'));
+ assert.ok(!model.sheet.armorProficiencies.includes('Armature pesanti'));
+ assert.deepEqual(evidence.domainSpells.map(s=>s.name.toLowerCase()),[
+  'raggio di infermità','vita falsata','cecità/sordità','raggio di affaticamento','animare morti',
+  'tocco del vampiro','inaridire','interdizione alla morte','guscio anti-vita','nube mortale',
+ ]);
+ const granted=addClericGrantedSpells(sheet,evidence,{necromancyCantrip:'Rintocco dei Morti'});
+ const cantrip=granted.spells.find(s=>s.name==='Rintocco dei Morti');
+ assert.equal(cantrip?.origin,'subclass');
+ assert.equal(cantrip?.ability,'wis');
+ assert.equal(cantrip?.requiresSlot,false);
+ assert.equal(granted.spells.filter(s=>s.level===0).length,sheet.spells.filter(s=>s.level===0).length+1);
+ const changed=addClericGrantedSpells(granted,evidence,{necromancyCantrip:'Tocco Gelido'});
+ assert.ok(!changed.spells.some(s=>s.name==='Rintocco dei Morti'));
+ assert.equal(changed.spells.length,granted.spells.length);
+ assert.throws(()=>addClericGrantedSpells(sheet,evidence,{necromancyCantrip:'Luce'}),/necromanzia/);
 });
 
 test('Channel Divinity, Destroy Undead, spell slots and level 20 intervention follow PHB boundaries',async()=>{

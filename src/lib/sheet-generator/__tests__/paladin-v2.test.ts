@@ -60,9 +60,9 @@ test('Reference copy cards match level gates and reference sheet wording', () =>
   assert.ok(lv14.some((c) => c.title === 'Tocco Purificatore'));
 });
 
-test('All 7 Paladin oaths resolve features and proper level boundaries', async () => {
+test('All 8 Paladin subclasses resolve features and proper level boundaries', async () => {
   const oaths = supportedPaladinOaths();
-  assert.equal(oaths.length, 7);
+  assert.equal(oaths.length, 8);
 
   for (const o of oaths) {
     const s1 = await sheet(1, o.label);
@@ -87,6 +87,19 @@ test('All 7 Paladin oaths resolve features and proper level boundaries', async (
     assert.ok(ev20.traditionFeatures.some((f) => f.level === 20), `${o.label} has lvl 20 feature`);
     assert.ok(ev20.traditionFeatures.length >= 4, `${o.label} has all features at lvl 20`);
   }
+});
+
+test('Oathbreaker gains the DMG oath spells and stops before the next chapter', async () => {
+  const apostata = await sheet(20, 'Apostata');
+  const evidence = await loadPaladinEvidence(apostata);
+  assert.match(apostata.subclassFeaturesMd ?? '', /AURA DI ODIO/);
+  assert.doesNotMatch(apostata.subclassFeaturesMd ?? '', /Capitolo 5: Ambienti delle Avventure/);
+  assert.doesNotMatch(evidence.traditionFeatures.at(-1)!.body, /Ambienti delle Avventure/);
+  assert.deepEqual(evidence.grantedSpells.map(s => s.name), [
+    'Infliggi Ferite', 'Intimorire Infernale', 'Corona di Follia', 'Oscurità', 'Animare Morti',
+    'Scagliare Maledizione', 'Confusione', 'Inaridire', 'Contagio', 'Dominare Persone',
+  ]);
+  assert.ok(evidence.grantedSpells.every(s => s.alwaysPrepared && s.ability === 'cha' && s.origin === 'subclass'));
 });
 
 test('Paladin resources and half-caster spell slots progress correctly across levels', async () => {
@@ -169,7 +182,7 @@ test('Oath spells are resolved and added to the sheet without displacing others'
   assert.ok(sWithGranted.spells.some((sp) => sp.name.toLowerCase() === 'santuario'));
 });
 
-test('PDF rendering works cleanly for all 7 Paladin oaths and sample PDF is saved', async () => {
+test('PDF rendering works for all 8 Paladin subclasses and sample PDF is saved', async () => {
   const logo = await fs.readFile(path.join(process.cwd(), 'public/logo.png'));
   const oaths = supportedPaladinOaths();
 
