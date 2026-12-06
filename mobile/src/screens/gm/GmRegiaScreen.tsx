@@ -25,6 +25,7 @@ import {
   Clock,
   Heart,
   MapPin,
+  MessageSquare,
   Mic,
   Plus,
   QrCode,
@@ -732,6 +733,14 @@ export const GmRegiaScreen: React.FC = () => {
                 <View style={styles.sessionCtaRow}>
                   <TouchableOpacity
                     style={styles.secondaryActionBtn}
+                    onPress={() => navigation.navigate('GmWhispers', { sessionId: liveSession.id, targetPlayerId: undefined })}
+                    accessibilityRole="button"
+                  >
+                    <MessageSquare size={15} color={colors.brassLight} />
+                    <Text style={styles.secondaryActionText}>Sussurri</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.secondaryActionBtn}
                     onPress={() => setSignupsModalOpen(true)}
                   >
                     <Users size={15} color={colors.brassLight} />
@@ -1051,7 +1060,7 @@ export const GmRegiaScreen: React.FC = () => {
         onClose={() => setSelectedPartyChar(null)}
         onOpenFullSheet={(char) => setFullSheetPartyChar(char)}
         onWhisperPlayer={(playerId) =>
-          navigation.navigate('GmWhispers', { targetPlayerId: playerId })
+          navigation.navigate('GmWhispers', { targetPlayerId: playerId, sessionId: liveSession?.id })
         }
       />
 
@@ -1061,7 +1070,7 @@ export const GmRegiaScreen: React.FC = () => {
         isLongCampaign={activeCampaign?.type === 'long'}
         onClose={() => setFullSheetPartyChar(null)}
         onWhisperPlayer={(playerId) =>
-          navigation.navigate('GmWhispers', { targetPlayerId: playerId })
+          navigation.navigate('GmWhispers', { targetPlayerId: playerId, sessionId: liveSession?.id })
         }
       />
     </SafeAreaView>
@@ -1598,10 +1607,12 @@ const styles = StyleSheet.create({
   },
   sessionCtaRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
   },
   secondaryActionBtn: {
     flex: 1,
+    minWidth: '46%',
     minHeight: 44,
     borderRadius: 9,
     backgroundColor: colors.stone,

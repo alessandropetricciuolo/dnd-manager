@@ -114,6 +114,16 @@ export async function fetchMobileSessionSignups(
   );
 }
 
+export function fetchMobileSessionAttendance(sessionId: string) {
+  return authedJsonFetch<{
+    draft: { attendance?: Record<string, 'attended' | 'absent'> } | null;
+    status: Session['status'];
+  }>(
+    `/api/sessions/${encodeURIComponent(sessionId)}/xp-draft`,
+    { cache: 'no-store' },
+  );
+}
+
 export async function postMobileSessionSignupAction(
   campaignId: string,
   sessionId: string,

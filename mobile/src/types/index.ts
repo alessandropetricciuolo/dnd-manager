@@ -71,6 +71,10 @@ export interface Session {
   location: string | null;
   dm_id: string | null;
   party_id?: string | null;
+  campaign_parties?:
+    | { name: string; color?: string | null }
+    | Array<{ name: string; color?: string | null }>
+    | null;
   chapter_title?: string | null;
   session_summary: string | null;
   gm_private_notes: string | null;
@@ -443,10 +447,6 @@ export interface PlayerSession extends Session {
     type?: CampaignType | null;
     description?: string | null;
   } | null;
-  campaign_parties?:
-    | { name: string; color?: string | null }
-    | Array<{ name: string; color?: string | null }>
-    | null;
   session_signups?: SessionSignup[];
   mySignup?: SessionSignup | null;
   confirmedCount?: number;

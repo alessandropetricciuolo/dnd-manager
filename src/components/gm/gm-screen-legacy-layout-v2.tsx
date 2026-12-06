@@ -313,6 +313,9 @@ function LegacyWorkspace({
 
         <SecretWhispersSheet
           open={whispersOpen}
+          sessions={sessions}
+          sessionId={selectedSessionId}
+          attendance={shared.attendance}
           onOpenChange={setWhispersOpen}
           campaignId={campaignId}
           currentUserId={currentUserId}

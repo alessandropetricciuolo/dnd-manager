@@ -29,7 +29,7 @@ export type GmTabParamList = {
   GmCampaign: undefined;
   GmRegia: undefined;
   GmWiki: { initialQuery?: string } | undefined;
-  GmWhispers: { targetPlayerId?: string } | undefined;
+  GmWhispers: { targetPlayerId?: string; sessionId?: string; openInbox?: boolean } | undefined;
   Account: undefined;
   GmAudioRemote: undefined;
   GmXpAttendance: { notificationSessionId?: string } | undefined;

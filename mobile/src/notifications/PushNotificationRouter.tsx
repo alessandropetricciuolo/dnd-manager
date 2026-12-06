@@ -24,6 +24,7 @@ export function PushNotificationRouter() {
       if (target.kind === 'whisper') {
         mobileNavigationRef.navigate(gm ? 'GmTabs' : 'PlayerTabs', {
           screen: gm ? 'GmWhispers' : 'PlayerWhisper',
+          ...(gm && { params: { openInbox: true, sessionId: undefined, targetPlayerId: undefined } }),
         });
       } else if (target.kind === 'tamagotchi_need' && target.characterId && target.stat) {
         mobileNavigationRef.navigate('PlayerTabs', {

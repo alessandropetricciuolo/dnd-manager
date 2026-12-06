@@ -10,6 +10,7 @@ import {
   Platform,
   ActivityIndicator,
   Alert,
+  Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -25,24 +26,45 @@ import {
   Volume2,
   Crown,
   Flag,
+  ChevronDown,
+  ChevronLeft,
 } from 'lucide-react-native';
 import { colors } from '../../theme/colors';
 import { useAuth } from '../../contexts/AuthContext';
 import { useGmCampaigns } from '../../hooks/useGmCampaigns';
+import { useGmLive } from '../../contexts/GmLiveContext';
 import { useRealtimeWhispers } from '../../hooks/useRealtimeWhispers';
-import { Character, WhisperMessage } from '../../types';
+import { Session, SessionSignupDetail, WhisperMessage } from '../../types';
+import { fetchMobileSessionAttendance, fetchMobileSessionSignups } from '../../api/campaignManage';
+import { getWhisperSessionRoster } from '../../lib/whisper-session-roster';
 import { blockWhisperUser, reportWhisper } from '../../api/whisperSafety';
 import { showWhisperRules } from '../../lib/whisper-rules-prompt';
-import { useRoute, type RouteProp } from '@react-navigation/native';
+import { useIsFocused, useNavigation, useRoute, type NavigationProp, type RouteProp } from '@react-navigation/native';
 import type { GmTabParamList } from '../../navigation/GmTabNavigator';
 
 interface PlayerTarget {
   id: string;
   charName: string;
   playerName: string;
-  charClass?: string;
   isBroadcast?: boolean;
-  hasAssignedPlayer?: boolean;
+}
+
+const TABLE_TARGET: PlayerTarget = { id: 'all-party', charName: '', playerName: 'Invia al tavolo', isBroadcast: true };
+
+function sessionLabel(session: Session) {
+  const date = new Date(session.scheduled_at).toLocaleString('it-IT', {
+    day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+  });
+  const party = Array.isArray(session.campaign_parties) ? session.campaign_parties[0] : session.campaign_parties;
+  return [session.title || 'Sessione', date, party?.name].filter(Boolean).join(' · ');
+}
+
+async function loadTableRoster(campaignId: string, sessionId: string) {
+  const [{ signups }, { draft, status }] = await Promise.all([
+    fetchMobileSessionSignups(campaignId, sessionId),
+    fetchMobileSessionAttendance(sessionId),
+  ]);
+  return { signups, attendance: draft?.attendance, status };
 }
 
 const GM_QUICK_PRESETS = [
@@ -56,54 +78,82 @@ const GM_QUICK_PRESETS = [
 ];
 
 export const GmWhispersInboxScreen: React.FC = () => {
+  const { activeCampaign } = useGmCampaigns();
+  return <CampaignWhispers key={activeCampaign?.id} />;
+};
+
+function CampaignWhispers() {
   const route = useRoute<RouteProp<GmTabParamList, 'GmWhispers'>>();
+  const navigation = useNavigation<NavigationProp<GmTabParamList>>();
+  const focused = useIsFocused();
   const { user } = useAuth();
-  const { activeCampaign, characters } = useGmCampaigns();
+  const { activeCampaign, characters, sessions, managementSnapshot, fetchSessionSignups, refreshSessionData } = useGmCampaigns();
+  const live = useGmLive();
   const currentGmId = user?.id || '';
-
   const activeCampaignId = activeCampaign?.id || '';
-
-  // Build target list of players from active campaign characters
-  const playerTargets = useMemo<PlayerTarget[]>(() => {
-    const list: PlayerTarget[] = [
-      {
-        id: 'all-party',
-        charName: 'Tutti al Tavolo',
-        playerName: 'Broadcast Segreto',
-        charClass: 'Tutti gli Eroi',
-        isBroadcast: true,
-      },
-    ];
-
-    if (characters && characters.length > 0) {
-      characters.forEach((c: Character) => {
-        const assignedPlayerId = c.assigned_to?.trim() || '';
-        const targetId = assignedPlayerId || `unassigned-${c.id}`;
-        list.push({
-          id: targetId,
-          charName: c.name,
-          playerName: assignedPlayerId ? 'Giocatore Assegnato' : 'PG Non Assegnato',
-          charClass: c.character_class
-            ? `${c.character_class}${c.level ? ` Lv.${c.level}` : ''}`
-            : 'Eroe',
-          hasAssignedPlayer: Boolean(assignedPlayerId),
-        });
-      });
-    }
-
-    return list;
-  }, [characters]);
-
-  // Selected player ID in tabs
-  const [selectedTargetId, setSelectedTargetId] = useState<string>('all-party');
+  const campaignSessions = useMemo(
+    () => sessions.filter((session) => session.campaign_id === activeCampaignId && session.status !== 'cancelled')
+      .sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at)),
+    [sessions, activeCampaignId],
+  );
+  const [selectedSessionId, setSelectedSessionId] = useState<string>();
+  const liveSessionId = (live.status === 'online' || live.status === 'checking') && live.campaignId === activeCampaignId
+    ? live.snapshot?.sessionId : null;
+  const selectedSession = campaignSessions.find((session) => session.id === selectedSessionId)
+    ?? campaignSessions.find((session) => session.id === liveSessionId)
+    ?? campaignSessions.find((session) => session.status === 'scheduled' && new Date(session.scheduled_at).getTime() >= Date.now());
+  const sessionId = selectedSession?.id;
+  const [sessionPickerOpen, setSessionPickerOpen] = useState(false);
+  const [outsideOpen, setOutsideOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [roster, setRoster] = useState<{
+    sessionId: string;
+    signups: SessionSignupDetail[];
+    attendance?: Record<string, 'attended' | 'absent'>;
+    status?: Session['status'];
+  }>();
+  const [rosterFailed, setRosterFailed] = useState(false);
+  const [rosterRevision, setRosterRevision] = useState(0);
+  const [target, setTarget] = useState<{ id: string; sessionId?: string }>();
+  const selectedTargetId = target?.id === TABLE_TARGET.id && target.sessionId !== sessionId ? undefined : target?.id;
   const [replyText, setReplyText] = useState('');
   const scrollViewRef = useRef<any>(null);
+  const [broadcastSending, setBroadcastSending] = useState(false);
+  const sendingBroadcast = useRef(false);
+  const isCurrentTable = useRef(false);
+  const currentDelivery = useRef({ sessionId, selectedTargetId, replyText });
+  currentDelivery.current = { sessionId, selectedTargetId, replyText };
+
+  const { setSnapshotConsumer } = live;
+  useEffect(() => {
+    isCurrentTable.current = focused;
+    setSnapshotConsumer('whispers', focused);
+    return () => {
+      isCurrentTable.current = false;
+      setSnapshotConsumer('whispers', false);
+    };
+  }, [focused, setSnapshotConsumer]);
+
+  useEffect(() => {
+    if (!focused || !sessionId) return;
+    let active = true;
+    setRoster(undefined);
+    setRosterFailed(false);
+    const request = sessionId.startsWith('demo-')
+      ? fetchSessionSignups(sessionId, activeCampaignId).then((signups) => ({ signups, attendance: undefined }))
+      : loadTableRoster(activeCampaignId, sessionId);
+    void request.then((result) => {
+      if (active) setRoster({ sessionId, ...result });
+    }).catch(() => {
+      if (active) setRosterFailed(true);
+    });
+    return () => { active = false; };
+  }, [focused, sessionId, activeCampaignId, fetchSessionSignups, rosterRevision]);
 
   // Hook for whispers
   const {
-    allMessages,
+    allMessages: campaignMessages,
     unreadCountByPlayer,
-    unreadCount,
     sendWhisper,
     markAsRead,
     isLoading,
@@ -115,45 +165,95 @@ export const GmWhispersInboxScreen: React.FC = () => {
     autoMarkRead: false,
   });
 
-  // Ensure selectedTargetId is valid
-  useEffect(() => {
-    if (playerTargets.length > 0 && !playerTargets.some((p) => p.id === selectedTargetId)) {
-      setSelectedTargetId(playerTargets[0].id);
-    }
-  }, [playerTargets, selectedTargetId]);
+  const allMessages = useMemo(
+    () => campaignMessages.filter((message) => message.campaign_id === activeCampaignId),
+    [campaignMessages, activeCampaignId],
+  );
+  const readyRoster = roster?.sessionId === sessionId ? roster : undefined;
+  const realBroadcastTargets = useMemo(() => {
+    if (!readyRoster) return [];
+    return getWhisperSessionRoster(readyRoster.signups, readyRoster.attendance).filter(
+      (signup) => signup.player_id !== currentGmId,
+    );
+  }, [readyRoster, currentGmId]);
 
-  // Honor direct player selection from Regia Party Dossier
-  useEffect(() => {
-    const incomingId = route.params?.targetPlayerId;
-    if (incomingId && playerTargets.some((p) => p.id === incomingId)) {
-      setSelectedTargetId(incomingId);
+  const players = useMemo(() => {
+    const list = new Map<string, PlayerTarget>();
+    const characterNames = new Map<string, string>();
+    for (const character of characters) {
+      if (character.campaign_id !== activeCampaignId || !character.assigned_to) continue;
+      const previous = characterNames.get(character.assigned_to);
+      characterNames.set(character.assigned_to, previous ? `${previous}, ${character.name}` : character.name);
     }
-  }, [route.params?.targetPlayerId, playerTargets]);
+    const add = (id: string, name?: string | null) => {
+      if (!id || id === currentGmId) return;
+      const charName = characterNames.get(id) ?? '';
+      const playerName = name || list.get(id)?.playerName || charName || `Giocatore ${id.slice(0, 8)}`;
+      list.set(id, { id, charName: charName === playerName ? '' : charName, playerName });
+    };
+    for (const id of characterNames.keys()) add(id);
+    if (managementSnapshot?.campaign.id === activeCampaignId) {
+      for (const member of managementSnapshot.members) add(member.player_id, member.player_name);
+      for (const player of managementSnapshot.eligibleCharacterAssignees) {
+        if (!player.isMaster || list.has(player.id)) add(player.id, player.label);
+      }
+    }
+    for (const signup of readyRoster?.signups ?? []) add(signup.player_id, signup.playerProfile?.display_name);
+    for (const message of allMessages) {
+      if (message.sender_id === currentGmId) add(message.receiver_id);
+      if (message.receiver_id === currentGmId) add(message.sender_id);
+    }
+    return list;
+  }, [characters, managementSnapshot, readyRoster, allMessages, activeCampaignId, currentGmId]);
 
-  // Mark as read when active target changes
+  const { tablePlayers, outsidePlayers } = useMemo(() => {
+    const tableIds = new Set(realBroadcastTargets.map((signup) => signup.player_id));
+    const tablePlayers: PlayerTarget[] = [];
+    const outsidePlayers: PlayerTarget[] = [];
+    for (const player of players.values()) {
+      (tableIds.has(player.id) ? tablePlayers : outsidePlayers).push(player);
+    }
+    const byName = (a: PlayerTarget, b: PlayerTarget) => a.playerName.localeCompare(b.playerName, 'it');
+    tablePlayers.sort(byName);
+    outsidePlayers.sort((a, b) => (unreadCountByPlayer[b.id] ?? 0) - (unreadCountByPlayer[a.id] ?? 0) || byName(a, b));
+    return { tablePlayers, outsidePlayers };
+  }, [players, realBroadcastTargets, unreadCountByPlayer]);
+  const outsideUnread = outsidePlayers.reduce((sum, player) => sum + (unreadCountByPlayer[player.id] ?? 0), 0);
+  const searchTerm = search.trim().toLocaleLowerCase('it');
+  const matchingPlayers = outsidePlayers.filter((player) =>
+    `${player.playerName} ${player.charName}`.toLocaleLowerCase('it').includes(searchTerm),
+  );
+
   useEffect(() => {
-    if (selectedTargetId && selectedTargetId !== 'all-party') {
+    if (!focused) return;
+    const params = route.params;
+    if (!params?.sessionId && !params?.targetPlayerId && !params?.openInbox) return;
+    if (params.sessionId) {
+      if (!campaignSessions.some((session) => session.id === params.sessionId)) return;
+      setSelectedSessionId(params.sessionId);
+    }
+    if (params.targetPlayerId && !players.has(params.targetPlayerId)) return;
+    if (params.openInbox) setOutsideOpen(true);
+    setTarget(params.targetPlayerId ? { id: params.targetPlayerId } : undefined);
+    setReplyText('');
+    navigation.setParams({ sessionId: undefined, targetPlayerId: undefined, openInbox: undefined });
+  }, [focused, route.params, players, campaignSessions, navigation]);
+
+  useEffect(() => {
+    if (focused && selectedTargetId && selectedTargetId !== TABLE_TARGET.id && players.has(selectedTargetId)) {
       markAsRead(selectedTargetId);
     }
-  }, [selectedTargetId, markAsRead]);
+  }, [focused, selectedTargetId, players, markAsRead]);
 
-  // Selected target object
-  const activeTarget = useMemo(() => {
-    return playerTargets.find((p) => p.id === selectedTargetId) || playerTargets[1] || playerTargets[0];
-  }, [playerTargets, selectedTargetId]);
-
-  const realBroadcastTargets = useMemo(
-    () => playerTargets.filter((p) => !p.isBroadcast && p.hasAssignedPlayer),
-    [playerTargets]
-  );
-  const canSendToActiveTarget =
-    Boolean(activeCampaignId) &&
-    (activeTarget.isBroadcast ? realBroadcastTargets.length > 0 : Boolean(activeTarget.hasAssignedPlayer));
+  const activeTarget = selectedTargetId === TABLE_TARGET.id ? TABLE_TARGET : players.get(selectedTargetId ?? '');
+  const canSendToActiveTarget = Boolean(activeCampaignId && activeTarget &&
+    (!activeTarget.isBroadcast || (selectedSession?.status === 'scheduled' &&
+      readyRoster?.status === 'scheduled' && realBroadcastTargets.length > 0)));
 
   // Filter messages for current view
   const currentConversationMessages = useMemo(() => {
-    if (selectedTargetId === 'all-party') {
-      return allMessages;
+    if (!selectedTargetId || selectedTargetId === TABLE_TARGET.id) {
+      return [];
     }
     return allMessages.filter(
       (m) =>
@@ -173,55 +273,83 @@ export const GmWhispersInboxScreen: React.FC = () => {
   // Send reply or broadcast
   const handleSend = useCallback(async () => {
     const textToSend = replyText.trim();
-    if (!textToSend || isSending) return;
-    if (!activeCampaignId) {
-      Alert.alert(
-        'Nessuna campagna attiva',
-        'Seleziona una campagna dalla Regia per inviare sussurri ai giocatori.'
-      );
-      return;
-    }
-    if (!canSendToActiveTarget) {
-      Alert.alert(
-        activeTarget.isBroadcast ? 'Nessun destinatario assegnato' : 'PG senza giocatore assegnato',
-        activeTarget.isBroadcast
-          ? 'Non ci sono ancora personaggi assegnati a un giocatore in questa campagna per inviare un broadcast.'
-          : `${activeTarget.charName} non è ancora assegnato a nessun account giocatore.`
-      );
-      return;
-    }
+    if (!textToSend || isSending || !canSendToActiveTarget || !activeTarget || sendingBroadcast.current) return;
 
-    if (activeTarget.isBroadcast) {
-      const succeeded: string[] = [];
-      const failed: { name: string; error: string }[] = [];
+    if (activeTarget.isBroadcast && sessionId) {
+      sendingBroadcast.current = true;
+      setBroadcastSending(true);
+      try {
+        const confirmed = await new Promise<boolean>((resolve) => {
+          Alert.alert(
+            `Invia a ${tablePlayers.length} ${tablePlayers.length === 1 ? 'giocatore' : 'giocatori'}`,
+            tablePlayers.map((player) => player.playerName).join('\n'),
+            [
+              { text: 'Annulla', style: 'cancel', onPress: () => resolve(false) },
+              { text: 'Invia', onPress: () => resolve(true) },
+            ],
+            { cancelable: false },
+          );
+        });
+        if (!confirmed) return;
+        const stillCurrent = () => isCurrentTable.current
+          && currentDelivery.current.sessionId === sessionId
+          && currentDelivery.current.selectedTargetId === TABLE_TARGET.id
+          && currentDelivery.current.replyText.trim() === textToSend;
+        if (!stillCurrent()) return;
 
-      for (const target of realBroadcastTargets) {
-        const res = await sendWhisper(activeCampaignId, target.id, `[TAVOLO] ${textToSend}`);
-        if (res.requiresRules) {
-          showWhisperRules();
+        const freshRoster = await loadTableRoster(activeCampaignId, sessionId);
+        const freshIds = getWhisperSessionRoster(freshRoster.signups, freshRoster.attendance)
+          .map((signup) => signup.player_id).filter((id) => id !== currentGmId);
+        if (!stillCurrent()) return;
+        if (freshRoster.status !== 'scheduled') {
+          setRoster({ sessionId, ...freshRoster });
+          Alert.alert('Invio al tavolo non disponibile', 'La sessione non è più aperta.');
           return;
         }
-        if (res.success) {
-          succeeded.push(target.charName);
-        } else {
-          failed.push({ name: target.charName, error: res.error || 'Errore sconosciuto' });
+        const confirmedIds = new Set(tablePlayers.map((player) => player.id));
+        if (freshIds.length !== confirmedIds.size || freshIds.some((id) => !confirmedIds.has(id))) {
+          setRoster({ sessionId, ...freshRoster });
+          Alert.alert('Destinatari aggiornati', 'Controlla il nuovo elenco prima di inviare.');
+          return;
         }
-      }
 
-      if (failed.length === 0) {
-        setReplyText('');
-      } else if (succeeded.length > 0) {
-        Alert.alert(
-          'Broadcast parziale',
-          `Inviato a: ${succeeded.join(', ')}.\n\nNon recapitato a: ${failed.map((f) => `${f.name} (${f.error})`).join('; ')}.`
-        );
-      } else {
-        Alert.alert(
-          'Broadcast non riuscito',
-          failed[0]?.error || 'Nessun destinatario ha ricevuto il messaggio. Il testo è stato conservato.'
-        );
+        const succeeded: string[] = [];
+        const failed: { name: string; error: string }[] = [];
+
+        for (const target of tablePlayers) {
+          const res = await sendWhisper(activeCampaignId, target.id, `[TAVOLO] ${textToSend}`);
+          if (res.requiresRules && succeeded.length === 0) {
+            showWhisperRules();
+            return;
+          }
+          if (res.success) {
+            succeeded.push(target.playerName);
+          } else {
+            failed.push({ name: target.playerName, error: res.error || 'Errore sconosciuto' });
+          }
+        }
+
+        if (succeeded.length > 0) {
+          setReplyText('');
+        }
+        if (failed.length > 0 && succeeded.length > 0) {
+          Alert.alert(
+            'Broadcast parziale',
+            `Inviato a: ${succeeded.join(', ')}.\n\nNon recapitato a: ${failed.map((f) => `${f.name} (${f.error})`).join('; ')}.`
+          );
+        } else if (failed.length > 0) {
+          Alert.alert(
+            'Broadcast non riuscito',
+            failed[0]?.error || 'Nessun destinatario ha ricevuto il messaggio. Il testo è stato conservato.'
+          );
+        }
+      } catch {
+        Alert.alert('Impossibile verificare il tavolo', 'Riprova quando l’elenco dei destinatari è disponibile.');
+      } finally {
+        sendingBroadcast.current = false;
+        setBroadcastSending(false);
       }
-    } else {
+    } else if (!activeTarget.isBroadcast) {
       const res = await sendWhisper(activeCampaignId, activeTarget.id, textToSend);
       if (res.success) {
         setReplyText('');
@@ -235,7 +363,7 @@ export const GmWhispersInboxScreen: React.FC = () => {
     setTimeout(() => {
       scrollViewRef.current?.scrollToEnd({ animated: true });
     }, 100);
-  }, [replyText, isSending, activeCampaignId, canSendToActiveTarget, activeTarget, realBroadcastTargets, sendWhisper]);
+  }, [replyText, isSending, activeCampaignId, canSendToActiveTarget, activeTarget, sessionId, tablePlayers, currentGmId, sendWhisper]);
 
   const handleApplyPreset = (presetText: string) => {
     setReplyText(presetText);
@@ -285,8 +413,35 @@ export const GmWhispersInboxScreen: React.FC = () => {
     if (msg.sender_id === currentGmId) {
       return 'Tu (Game Master)';
     }
-    const found = playerTargets.find((p) => p.id === msg.sender_id);
-    return found ? `${found.charName} (${found.playerName})` : 'Avventuriero';
+    const found = players.get(msg.sender_id);
+    return found ? found.charName || found.playerName : 'Avventuriero';
+  };
+
+  const openTarget = (id: string | undefined) => {
+    setTarget(id ? { id, sessionId: id === TABLE_TARGET.id ? sessionId : undefined } : undefined);
+    setReplyText('');
+  };
+
+  const renderUnread = (count: number) => (
+    <View style={styles.unreadBadge}>
+      <Text style={styles.unreadBadgeText}>{count > 9 ? '9+' : count}</Text>
+    </View>
+  );
+
+  const renderPlayer = (player: PlayerTarget) => {
+    const unread = unreadCountByPlayer[player.id] ?? 0;
+    return (
+      <TouchableOpacity key={player.id} style={styles.playerTab} accessibilityRole="button"
+        accessibilityLabel={[player.playerName, player.charName, unread ? `${unread} non letti` : ''].filter(Boolean).join(', ')}
+        onPress={() => openTarget(player.id)}>
+        <Shield size={16} color={colors.parchmentMuted} />
+        <View style={styles.rowDetails}>
+          <Text style={styles.rowLabel}>{player.playerName}</Text>
+          {!!player.charName && <Text style={styles.rowSubtitle}>{player.charName}</Text>}
+        </View>
+        {unread > 0 && renderUnread(unread)}
+      </TouchableOpacity>
+    );
   };
 
   return (
@@ -304,7 +459,11 @@ export const GmWhispersInboxScreen: React.FC = () => {
           </Text>
           <TouchableOpacity
             style={styles.refreshBtn}
-            onPress={refreshMessages}
+            onPress={() => {
+              setRosterRevision((revision) => revision + 1);
+              void refreshSessionData();
+              void refreshMessages();
+            }}
             activeOpacity={0.7}
             hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
             accessibilityRole="button"
@@ -314,259 +473,268 @@ export const GmWhispersInboxScreen: React.FC = () => {
           </TouchableOpacity>
         </View>
 
-        {/* Tab or Selettore Orizzontale dei Giocatori della Campagna */}
-        <View style={styles.playersTabBar}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.playersTabScroll}
-          >
-            {playerTargets.map((target) => {
-              const isSelected = target.id === selectedTargetId;
-              const unread = target.isBroadcast
-                ? unreadCount
-                : unreadCountByPlayer[target.id] || 0;
-
-              return (
-                <TouchableOpacity
-                  key={target.id}
-                  style={[
-                    styles.playerTab,
-                    isSelected && styles.playerTabActive,
-                    target.isBroadcast && styles.playerTabBroadcast,
-                  ]}
-                  onPress={() => setSelectedTargetId(target.id)}
-                  activeOpacity={0.8}
-                >
-                  {target.isBroadcast ? (
-                    <Users
-                      size={14}
-                      color={isSelected ? colors.void : colors.brassLight}
-                      style={styles.tabIcon}
-                    />
-                  ) : (
-                    <Shield
-                      size={13}
-                      color={isSelected ? colors.void : colors.parchmentMuted}
-                      style={styles.tabIcon}
-                    />
-                  )}
-
-                  <View>
-                    <Text
-                      style={[
-                        styles.playerTabChar,
-                        isSelected && styles.playerTabCharActive,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {target.charName.split(' ')[0]}
-                    </Text>
-                    {target.charClass && !target.isBroadcast && (
-                      <Text
-                        style={[
-                          styles.playerTabClass,
-                          isSelected && styles.playerTabClassActive,
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {target.charClass}
-                      </Text>
-                    )}
-                  </View>
-
-                  {/* Badge non letti rosso/oro numerato */}
-                  {unread > 0 && (
-                    <View
-                      style={[
-                        styles.unreadBadge,
-                        target.isBroadcast && styles.unreadBadgeBroadcast,
-                      ]}
-                    >
-                      <Text style={styles.unreadBadgeText}>
-                        {unread > 9 ? '9+' : unread}
-                      </Text>
-                    </View>
-                  )}
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-        </View>
-
-        {/* Selected Player Info Bar */}
-        <View style={styles.chatHeader}>
-          <View style={styles.chatHeaderLeft}>
-            <Lock size={13} color={colors.brassLight} />
-            <Text style={styles.chatPlayerTitle} numberOfLines={1}>
-              {activeTarget.isBroadcast
-                ? 'BROADCAST SEGRETO • TUTTI GLI AVVENTURIERI'
-                : `${activeTarget.charName} • ${activeTarget.playerName}`}
-            </Text>
-          </View>
-          <View style={styles.encryptedTag}>
-            <Text style={styles.encryptedText}>
-              {activeTarget.isBroadcast ? 'MULTICAST' : 'CANALE SEGRETO'}
-            </Text>
-          </View>
-        </View>
-
-        {/* Conversation Stream */}
-        <ScrollView
-          ref={scrollViewRef}
-          style={styles.messagesList}
-          contentContainerStyle={styles.messagesContent}
-          showsVerticalScrollIndicator={false}
-          onContentSizeChange={() => {
-            if (currentConversationMessages.length > 0) {
-              scrollViewRef.current?.scrollToEnd({ animated: false });
-            } else {
-              scrollViewRef.current?.scrollTo({ y: 0, animated: false });
-            }
-          }}
-        >
-          {isLoading && currentConversationMessages.length === 0 ? (
-            <View style={styles.loadingContainer}>
-              <ActivityIndicator size="small" color={colors.brassBase} />
-              <Text style={styles.loadingText}>Recupero sussurri cifrati...</Text>
-            </View>
-          ) : currentConversationMessages.length === 0 ? (
-            <View style={styles.emptyContainer}>
-              <Eye size={28} color={colors.stoneBorder} />
-              <Text style={styles.emptyTitle}>
-                {activeTarget.isBroadcast && !canSendToActiveTarget
-                  ? 'Nessun eroe associato alla campagna'
-                  : `Nessun messaggio con ${activeTarget.charName}`}
+        {!activeTarget ? (
+          <ScrollView contentContainerStyle={styles.directory} keyboardShouldPersistTaps="handled">
+            <TouchableOpacity style={styles.playerTab} accessibilityRole="button"
+              onPress={() => setSessionPickerOpen(true)} disabled={campaignSessions.length === 0}>
+              <Text style={styles.rowLabel}>
+                {selectedSession ? sessionLabel(selectedSession) : campaignSessions.length ? 'Seleziona sessione' : 'Nessuna sessione'}
               </Text>
-              <Text style={styles.emptyDesc}>
-                {activeTarget.isBroadcast && !canSendToActiveTarget
-                  ? 'Questa campagna non ha ancora personaggi registrati al tavolo. Assegna almeno un personaggio per inviare sussurri broadcast.'
-                  : 'Invia un sussurro riservato a questo avventuriero usando il campo qui sotto o i preset rapidi del Master.'}
-              </Text>
-            </View>
-          ) : (
-            currentConversationMessages.map((msg) => {
-              const isGm = msg.sender_id === currentGmId;
-              const isOptimistic = msg.id.startsWith('optimistic-');
-
-              return (
-                <View
-                  key={msg.id}
-                  style={[
-                    styles.msgRow,
-                    isGm ? styles.msgRowGm : styles.msgRowPlayer,
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.msgBubble,
-                      isGm ? styles.msgBubbleGm : styles.msgBubblePlayer,
-                    ]}
-                  >
-                    <View style={styles.msgBubbleHeader}>
-                      <Text
-                        style={[
-                          styles.msgSender,
-                          isGm ? styles.senderGm : styles.senderPlayer,
-                        ]}
-                      >
-                        {getSenderLabel(msg)}
-                      </Text>
-                      {isOptimistic && (
-                        <Text style={styles.optimisticText}>Invio...</Text>
-                      )}
-                    </View>
-                    <Text style={styles.msgText}>{msg.message}</Text>
-                    {!isGm && !isOptimistic ? (
-                      <TouchableOpacity
-                        style={styles.safetyAction}
-                        onPress={() => handleWhisperSafety(msg)}
-                        accessibilityRole="button"
-                        accessibilityLabel="Segnala o blocca questo account"
-                      >
-                        <Flag size={12} color={colors.parchmentMuted} />
-                        <Text style={styles.safetyActionText}>Segnala o blocca</Text>
+              {campaignSessions.length > 0 && <ChevronDown size={16} color={colors.brassLight} />}
+            </TouchableOpacity>
+            {sessionId && (
+              <>
+                <Text style={styles.sectionLabel}>
+                  {readyRoster?.attendance && Object.keys(readyRoster.attendance).length > 0
+                    ? 'Giocatori del tavolo' : 'Iscritti confermati'}
+                </Text>
+                {rosterFailed ? (
+                  <TouchableOpacity onPress={() => setRosterRevision((revision) => revision + 1)}
+                    accessibilityRole="button" style={styles.playerTab}>
+                    <Text style={styles.rowLabel}>Elenco non disponibile. Riprova</Text>
+                  </TouchableOpacity>
+                ) : !readyRoster ? (
+                  <ActivityIndicator color={colors.brassBase} />
+                ) : tablePlayers.length === 0 ? (
+                  <Text style={styles.emptyDesc}>Nessun giocatore al tavolo.</Text>
+                ) : (
+                  <>
+                    {tablePlayers.map(renderPlayer)}
+                    {selectedSession?.status === 'scheduled' && readyRoster.status === 'scheduled' && (
+                      <TouchableOpacity style={[styles.playerTab, styles.playerTabBroadcast]}
+                        onPress={() => openTarget(TABLE_TARGET.id)} accessibilityRole="button">
+                        <Users size={16} color={colors.brassLight} />
+                        <Text style={styles.rowLabel}>Invia al tavolo · {tablePlayers.length}</Text>
                       </TouchableOpacity>
-                    ) : null}
-                    <View style={styles.msgFooter}>
-                      <Text style={styles.msgTime}>
-                        {formatMessageTime(msg.created_at)}
-                      </Text>
-                      {isGm && (
-                        <CheckCheck size={11} color={colors.brassLight} style={styles.checkIcon} />
-                      )}
-                    </View>
-                  </View>
-                </View>
-              );
-            })
-          )}
-        </ScrollView>
-
-        {/* Preset Rapidi di Risposta del Master */}
-        <View style={styles.quickReplyRow}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.quickReplyScroll}
-          >
-            {GM_QUICK_PRESETS.map((tmpl, idx) => (
-              <TouchableOpacity
-                key={idx}
-                style={styles.templateChip}
-                onPress={() => handleApplyPreset(tmpl)}
-                activeOpacity={0.75}
-                hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
-                accessibilityRole="button"
-                accessibilityLabel={`Preset risposta Master: ${tmpl}`}
-              >
-                <Sparkles size={12} color={colors.brassLight} style={styles.presetIcon} />
-                <Text style={styles.templateText}>{tmpl}</Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
-
-        {/* Input Bar */}
-        <View style={styles.inputBar}>
-          <TextInput
-            style={styles.textInput}
-            placeholder={
-              activeTarget.isBroadcast
-                ? canSendToActiveTarget
-                  ? 'Sussurra segretamente a TUTTO il tavolo...'
-                  : 'Nessun personaggio al tavolo per il broadcast...'
-                : `Rispondi a ${activeTarget.charName.split(' ')[0]}...`
-            }
-            placeholderTextColor={colors.parchmentMuted}
-            value={replyText}
-            onChangeText={setReplyText}
-            editable={canSendToActiveTarget}
-            multiline
-            maxLength={600}
-            accessibilityLabel="Messaggio sussurro segreto dal Game Master"
-          />
-          <TouchableOpacity
-            style={[
-              styles.sendBtn,
-              (!replyText.trim() || isSending || !canSendToActiveTarget) && styles.sendBtnDisabled,
-            ]}
-            onPress={handleSend}
-            disabled={!replyText.trim() || isSending || !canSendToActiveTarget}
-            activeOpacity={0.8}
-            accessibilityRole="button"
-            accessibilityLabel="Invia sussurro"
-          >
-            {isSending ? (
-              <ActivityIndicator size="small" color={colors.void} />
-            ) : (
-              <Send
-                size={18}
-                color={replyText.trim() && canSendToActiveTarget ? colors.void : colors.stoneBorder}
-              />
+                    )}
+                  </>
+                )}
+              </>
             )}
-          </TouchableOpacity>
-        </View>
+            <TouchableOpacity style={styles.playerTab} accessibilityRole="button"
+              accessibilityState={{ expanded: !selectedSession || outsideOpen }}
+              onPress={() => setOutsideOpen((open) => !open)}>
+              <Text style={styles.rowLabel}>Fuori sessione</Text>
+              {outsideUnread > 0 && renderUnread(outsideUnread)}
+              {selectedSession && <ChevronDown size={16} color={colors.brassLight} />}
+            </TouchableOpacity>
+            {(!selectedSession || outsideOpen) && (
+              <>
+                <TextInput value={search} onChangeText={setSearch} style={styles.search}
+                  placeholder="Cerca per nome o personaggio" placeholderTextColor={colors.parchmentMuted}
+                  accessibilityLabel="Cerca giocatore" />
+                {matchingPlayers.length > 0 ? matchingPlayers.map(renderPlayer)
+                  : <Text style={styles.emptyDesc}>Nessun giocatore trovato.</Text>}
+              </>
+            )}
+            <Modal visible={sessionPickerOpen} transparent animationType="fade"
+              onRequestClose={() => setSessionPickerOpen(false)}>
+              <View style={styles.modalBackdrop}>
+                <View style={styles.modalSheet}>
+                  <Text accessibilityRole="header" style={styles.sectionLabel}>Sessioni</Text>
+                  <ScrollView style={styles.sessionList}>
+                    {campaignSessions.map((session) => (
+                      <TouchableOpacity key={session.id} style={styles.playerTab}
+                        accessibilityRole="button" accessibilityState={{ selected: session.id === sessionId }}
+                        onPress={() => {
+                          setSelectedSessionId(session.id);
+                          setSessionPickerOpen(false);
+                        }}>
+                        <Text style={styles.rowLabel}>
+                          {sessionLabel(session)}{session.status === 'completed' ? ' · Conclusa' : ''}
+                        </Text>
+                        {session.id === sessionId && <CheckCheck size={16} color={colors.brassLight} />}
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                  <TouchableOpacity style={styles.playerTab} accessibilityRole="button"
+                    onPress={() => setSessionPickerOpen(false)}>
+                    <Text style={styles.rowLabel}>Chiudi</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </Modal>
+          </ScrollView>
+        ) : (
+          <>
+            <View style={styles.chatHeader}>
+              <TouchableOpacity style={styles.refreshBtn} accessibilityRole="button"
+                accessibilityLabel="Torna ai giocatori" onPress={() => openTarget(undefined)}
+                disabled={isSending || broadcastSending}>
+                <ChevronLeft size={20} color={colors.brassLight} />
+              </TouchableOpacity>
+              <View style={styles.chatHeaderLeft}>
+                <Lock size={13} color={colors.brassLight} />
+                <Text style={styles.chatPlayerTitle} numberOfLines={1}>
+                  {activeTarget.isBroadcast
+                    ? `Invia al tavolo · ${tablePlayers.length}`
+                    : [activeTarget.playerName, activeTarget.charName].filter(Boolean).join(' · ')}
+                </Text>
+              </View>
+              <View style={styles.encryptedTag}>
+                <Text style={styles.encryptedText}>
+                  {activeTarget.isBroadcast ? 'MULTICAST' : 'CANALE SEGRETO'}
+                </Text>
+              </View>
+            </View>
+
+            {/* Conversation Stream */}
+            <ScrollView
+              ref={scrollViewRef}
+              style={styles.messagesList}
+              contentContainerStyle={styles.messagesContent}
+              showsVerticalScrollIndicator={false}
+              onContentSizeChange={() => {
+                if (currentConversationMessages.length > 0) {
+                  scrollViewRef.current?.scrollToEnd({ animated: false });
+                } else {
+                  scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+                }
+              }}
+            >
+              {isLoading && currentConversationMessages.length === 0 ? (
+                <View style={styles.loadingContainer}>
+                  <ActivityIndicator size="small" color={colors.brassBase} />
+                  <Text style={styles.loadingText}>Recupero sussurri cifrati...</Text>
+                </View>
+              ) : currentConversationMessages.length === 0 ? (
+                <View style={styles.emptyContainer}>
+                  <Eye size={28} color={colors.stoneBorder} />
+                  <Text style={styles.emptyTitle}>
+                    {activeTarget.isBroadcast ? 'Invia un sussurro ai giocatori del tavolo' : 'Nessun messaggio'}
+                  </Text>
+                  <Text style={styles.emptyDesc}>
+                    {activeTarget.isBroadcast
+                      ? tablePlayers.map((player) => player.playerName).join(', ')
+                      : 'Scrivi un sussurro o scegli una risposta rapida.'}
+                  </Text>
+                </View>
+              ) : (
+                currentConversationMessages.map((msg) => {
+                  const isGm = msg.sender_id === currentGmId;
+                  const isOptimistic = msg.id.startsWith('optimistic-');
+
+                  return (
+                    <View
+                      key={msg.id}
+                      style={[
+                        styles.msgRow,
+                        isGm ? styles.msgRowGm : styles.msgRowPlayer,
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.msgBubble,
+                          isGm ? styles.msgBubbleGm : styles.msgBubblePlayer,
+                        ]}
+                      >
+                        <View style={styles.msgBubbleHeader}>
+                          <Text
+                            style={[
+                              styles.msgSender,
+                              isGm ? styles.senderGm : styles.senderPlayer,
+                            ]}
+                          >
+                            {getSenderLabel(msg)}
+                          </Text>
+                          {isOptimistic && (
+                            <Text style={styles.optimisticText}>Invio...</Text>
+                          )}
+                        </View>
+                        <Text style={styles.msgText}>{msg.message}</Text>
+                        {!isGm && !isOptimistic ? (
+                          <TouchableOpacity
+                            style={styles.safetyAction}
+                            onPress={() => handleWhisperSafety(msg)}
+                            accessibilityRole="button"
+                            accessibilityLabel="Segnala o blocca questo account"
+                          >
+                            <Flag size={12} color={colors.parchmentMuted} />
+                            <Text style={styles.safetyActionText}>Segnala o blocca</Text>
+                          </TouchableOpacity>
+                        ) : null}
+                        <View style={styles.msgFooter}>
+                          <Text style={styles.msgTime}>
+                            {formatMessageTime(msg.created_at)}
+                          </Text>
+                          {isGm && (
+                            <CheckCheck size={11} color={colors.brassLight} style={styles.checkIcon} />
+                          )}
+                        </View>
+                      </View>
+                    </View>
+                  );
+                })
+              )}
+            </ScrollView>
+
+            {/* Preset Rapidi di Risposta del Master */}
+            <View style={styles.quickReplyRow}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.quickReplyScroll}
+              >
+                {GM_QUICK_PRESETS.map((tmpl, idx) => (
+                  <TouchableOpacity
+                    key={idx}
+                    style={styles.templateChip}
+                    onPress={() => handleApplyPreset(tmpl)}
+                    disabled={isSending || broadcastSending || !canSendToActiveTarget}
+                    activeOpacity={0.75}
+                    hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Preset risposta Master: ${tmpl}`}
+                  >
+                    <Sparkles size={12} color={colors.brassLight} style={styles.presetIcon} />
+                    <Text style={styles.templateText}>{tmpl}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            </View>
+
+            {/* Input Bar */}
+            <View style={styles.inputBar}>
+              <TextInput
+                style={styles.textInput}
+                placeholder={
+                  activeTarget.isBroadcast
+                    ? canSendToActiveTarget
+                      ? 'Sussurra segretamente a TUTTO il tavolo...'
+                      : 'Invio al tavolo non disponibile'
+                    : `Rispondi a ${activeTarget.charName || activeTarget.playerName}...`
+                }
+                placeholderTextColor={colors.parchmentMuted}
+                value={replyText}
+                onChangeText={setReplyText}
+                editable={!isSending && !broadcastSending && canSendToActiveTarget}
+                multiline
+                maxLength={600}
+                accessibilityLabel="Messaggio sussurro segreto dal Game Master"
+              />
+              <TouchableOpacity
+                style={[
+                  styles.sendBtn,
+                  (!replyText.trim() || isSending || broadcastSending || !canSendToActiveTarget) && styles.sendBtnDisabled,
+                ]}
+                onPress={handleSend}
+                disabled={!replyText.trim() || isSending || broadcastSending || !canSendToActiveTarget}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="Invia sussurro"
+              >
+                {isSending || broadcastSending ? (
+                  <ActivityIndicator size="small" color={colors.void} />
+                ) : (
+                  <Send
+                    size={18}
+                    color={replyText.trim() && canSendToActiveTarget ? colors.void : colors.stoneBorder}
+                  />
+                )}
+              </TouchableOpacity>
+            </View>
+          </>
+        )}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -603,16 +771,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  playersTabBar: {
-    backgroundColor: colors.stone,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.stoneBorder,
-    paddingVertical: 8,
+  directory: { padding: 12, gap: 8 },
+  sectionLabel: { color: colors.parchmentLight, fontSize: 14, fontWeight: '700', marginTop: 8 },
+  rowLabel: { flex: 1, color: colors.parchmentLight, fontSize: 14, fontWeight: '600' },
+  rowDetails: { flex: 1 },
+  rowSubtitle: { color: colors.parchmentMuted, fontSize: 12, marginTop: 2 },
+  search: {
+    color: colors.parchmentLight, backgroundColor: colors.stoneSurface, borderColor: colors.stoneBorder,
+    borderWidth: 1, borderRadius: 8, minHeight: 44, paddingHorizontal: 12,
   },
-  playersTabScroll: {
-    paddingHorizontal: 12,
-    gap: 8,
-  },
+  modalBackdrop: { flex: 1, justifyContent: 'center', backgroundColor: '#0009', padding: 24 },
+  modalSheet: { backgroundColor: colors.stone, borderRadius: 12, padding: 14, gap: 8, maxHeight: '75%' },
+  sessionList: { flexGrow: 0 },
   playerTab: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -628,30 +798,6 @@ const styles = StyleSheet.create({
   playerTabBroadcast: {
     borderColor: colors.brassDark,
   },
-  playerTabActive: {
-    backgroundColor: colors.brassBase,
-    borderColor: colors.brassLight,
-  },
-  tabIcon: {
-    marginRight: 1,
-  },
-  playerTabChar: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.parchmentLight,
-  },
-  playerTabCharActive: {
-    color: colors.void,
-    fontWeight: '800',
-  },
-  playerTabClass: {
-    fontSize: 10.5,
-    color: colors.parchmentMuted,
-  },
-  playerTabClassActive: {
-    color: colors.void,
-    opacity: 0.85,
-  },
   unreadBadge: {
     backgroundColor: colors.crimson,
     paddingHorizontal: 6,
@@ -661,9 +807,6 @@ const styles = StyleSheet.create({
     minWidth: 18,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  unreadBadgeBroadcast: {
-    backgroundColor: colors.brassDark,
   },
   unreadBadgeText: {
     fontSize: 10,

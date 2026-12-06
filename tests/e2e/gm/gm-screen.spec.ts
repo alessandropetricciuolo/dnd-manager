@@ -22,7 +22,20 @@ test.describe("GM — schermo live", () => {
     await page.goto(`/campaigns/${campaigns.oneshotPlayedId}/gm-screen`);
     await expect(page.getByRole("button", { name: /Apri Initiative Tracker|Chiudi Initiative Tracker/i })).toBeVisible();
     await expect(page.getByRole("button", { name: "Apri Regia Immagini" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Apri Sussurri Segreti" })).toBeVisible();
+    await page.getByRole("button", { name: "Apri Sussurri Segreti" }).click();
+    const whispers = page.getByRole("dialog", { name: "Sussurri Segreti" });
+    await expect(whispers.getByRole("combobox", { name: "Sessione" })).toBeVisible();
+    await expect(whispers.getByRole("textbox", { name: "Cerca giocatore" })).toBeVisible();
+    const session = whispers.getByRole("combobox", { name: "Sessione" });
+    if (await session.locator("option").count() > 1) {
+      await session.selectOption({ index: 1 });
+      await expect(whispers.getByRole("heading", { name: /Iscritti confermati|Giocatori del tavolo/ })).toBeVisible();
+      await expect(whispers.getByRole("button", { name: "Elenco del tavolo non disponibile. Riprova" })).toHaveCount(0);
+      await session.selectOption("");
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(whispers.getByRole("combobox", { name: "Sessione" })).toBeVisible();
+    await expect(whispers.getByRole("textbox", { name: "Cerca giocatore" })).toBeVisible();
   });
 
   test("gm-screen long mostra pannelli campagna lunga", async ({ page }) => {

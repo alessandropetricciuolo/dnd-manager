@@ -4,18 +4,20 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Sheet,
   SheetContent,
+  SheetDescription,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Image as ImageIcon, Send, Loader2, X } from "lucide-react";
+import { ChevronLeft, Image as ImageIcon, Send, Loader2, X } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/utils/supabase/client";
 import {
   getCampaignPlayersForWhispers,
   getSecretWhispers,
   getWhisperRulesStatus,
   insertSecretWhisper,
+  type WhisperDirectory,
   type WhisperPlayer,
   type SecretWhisperRow,
 } from "@/app/campaigns/whisper-actions";
@@ -25,12 +27,16 @@ import { cn } from "@/lib/utils";
 import { format } from "date-fns";
 import { it } from "date-fns/locale";
 import { ReportWhisperButton, WhisperRulesDialog } from "@/components/whisper-safety-controls";
+import type { CampaignSessionOption } from "@/app/campaigns/gm-actions";
 
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   campaignId: string;
   currentUserId: string;
+  sessions: CampaignSessionOption[];
+  sessionId: string | null;
+  attendance?: Readonly<Record<string, "attended" | "absent">>;
 };
 
 function proxyImageUrl(fileIdOrUrl: string): string {
@@ -39,15 +45,28 @@ function proxyImageUrl(fileIdOrUrl: string): string {
   return `/api/tg-image/${encodeURIComponent(fileIdOrUrl)}`;
 }
 
-export function SecretWhispersSheet({
+export function SecretWhispersSheet(props: Props) {
+  return <CampaignWhispersSheet key={props.campaignId} {...props} />;
+}
+
+function CampaignWhispersSheet({
   open,
   onOpenChange,
   campaignId,
   currentUserId,
+  sessions,
+  sessionId,
+  attendance,
 }: Props) {
   const [rulesOpen, setRulesOpen] = useState(false);
-  const [players, setPlayers] = useState<WhisperPlayer[]>([]);
-  const [loadingPlayers, setLoadingPlayers] = useState(false);
+  const [sessionChoice, setSessionChoice] = useState<{ gmSessionId: string | null; id: string | null }>();
+  const selectedSessionId = sessionChoice?.gmSessionId === sessionId ? sessionChoice.id : sessionId;
+  const [directory, setDirectory] = useState<{ sessionId: string | null; data: WhisperDirectory }>();
+  const [directoryError, setDirectoryError] = useState(false);
+  const [directoryRevision, setDirectoryRevision] = useState(0);
+  const [outsideOpen, setOutsideOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [readMessageIds, setReadMessageIds] = useState(() => new Set<string>());
   const [selectedPlayer, setSelectedPlayer] = useState<WhisperPlayer | null>(null);
   const [messages, setMessages] = useState<SecretWhisperRow[]>([]);
   const [loadingMessages, setLoadingMessages] = useState(false);
@@ -56,47 +75,50 @@ export function SecretWhispersSheet({
   const [uploadingImage, setUploadingImage] = useState(false);
   const [sending, setSending] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const channelRef = useRef<ReturnType<ReturnType<typeof createSupabaseBrowserClient>["channel"]> | null>(null);
-
-  const loadPlayers = useCallback(async () => {
-    setLoadingPlayers(true);
-    const res = await getCampaignPlayersForWhispers(campaignId);
-    setLoadingPlayers(false);
-    if (!res.success) {
-      toast.error(res.error ?? "Errore caricamento giocatori");
-      setPlayers([]);
-    } else if (res.data) setPlayers(res.data);
-  }, [campaignId]);
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setDirectoryError(false);
+    void getCampaignPlayersForWhispers(campaignId, selectedSessionId).then((res) => {
+      if (!active) return;
+      if (res.success && res.data) setDirectory({ sessionId: selectedSessionId, data: res.data });
+      else setDirectoryError(true);
+    }).catch(() => { if (active) setDirectoryError(true); });
+    return () => { active = false; };
+  }, [open, campaignId, selectedSessionId, directoryRevision]);
 
   useEffect(() => {
-    if (open) loadPlayers();
-  }, [open, loadPlayers]);
+    if (!open || !selectedPlayer?.id) return;
+    let active = true;
+    setLoadingMessages(true);
+    void getSecretWhispers(campaignId, currentUserId, selectedPlayer.id).then((res) => {
+      if (!active) return;
+      if (res.success && res.data) {
+        const history = res.data;
+        const fetched = new Set(history.map((message) => message.id));
+        setMessages((live) => [...history, ...live.filter((message) => !fetched.has(message.id))]);
+      }
+    }).catch(() => {
+      if (active) toast.error("Conversazione non disponibile.");
+    }).finally(() => { if (active) setLoadingMessages(false); });
+    return () => { active = false; };
+  }, [open, campaignId, currentUserId, selectedPlayer?.id]);
 
-  const loadMessages = useCallback(
-    async (otherId: string) => {
-      setLoadingMessages(true);
-      const res = await getSecretWhispers(campaignId, currentUserId, otherId);
-      setLoadingMessages(false);
-      if (res.success && res.data) setMessages(res.data);
-      else setMessages([]);
-    },
-    [campaignId, currentUserId]
-  );
-
+  const incoming = directory?.data.incoming;
   useEffect(() => {
-    if (!selectedPlayer) {
-      setMessages([]);
-      return;
-    }
-    loadMessages(selectedPlayer.id);
-  }, [selectedPlayer, loadMessages]);
+    if (!open || !selectedPlayer || !incoming?.length) return;
+    setReadMessageIds((prev) => {
+      const unread = incoming.filter((row) => row.sender_id === selectedPlayer.id && !prev.has(row.id));
+      return unread.length > 0 ? new Set([...prev, ...unread.map((row) => row.id)]) : prev;
+    });
+  }, [open, incoming, selectedPlayer]);
 
   // Realtime: subscribe to INSERT on secret_whispers for this campaign
   useEffect(() => {
-    if (!open || !campaignId || !selectedPlayer?.id) return;
+    if (!open || !campaignId) return;
     const supabase = createSupabaseBrowserClient();
     const channel = supabase
-      .channel(`whispers-${campaignId}-${selectedPlayer.id}`)
+      .channel(`gm-whisper-directory-${campaignId}-${currentUserId}`)
       .on(
         "postgres_changes",
         {
@@ -108,21 +130,27 @@ export function SecretWhispersSheet({
         (payload) => {
           const row = payload.new as SecretWhisperRow;
           const isForThisConversation =
-            (row.sender_id === currentUserId && row.receiver_id === selectedPlayer.id) ||
-            (row.sender_id === selectedPlayer.id && row.receiver_id === currentUserId);
+            (row.sender_id === currentUserId && row.receiver_id === selectedPlayer?.id) ||
+            (row.sender_id === selectedPlayer?.id && row.receiver_id === currentUserId);
           if (isForThisConversation) {
             setMessages((prev) => (prev.some((m) => m.id === row.id) ? prev : [...prev, row]));
+          }
+          if (row.receiver_id === currentUserId) {
+            setDirectoryRevision((revision) => revision + 1);
           }
         }
       )
       .on("postgres_changes", { event: "DELETE", schema: "public", table: "secret_whispers" }, ({ old: row }) => {
-        if (row.id) setMessages((prev) => prev.filter((message) => message.id !== row.id));
+        if (row.id) {
+          setMessages((prev) => prev.filter((message) => message.id !== row.id));
+          setDirectory((prev) => prev && ({
+            ...prev, data: { ...prev.data, incoming: prev.data.incoming.filter((message) => message.id !== row.id) },
+          }));
+        }
       })
       .subscribe();
-    channelRef.current = channel;
     return () => {
       supabase.removeChannel(channel);
-      channelRef.current = null;
     };
   }, [open, campaignId, currentUserId, selectedPlayer?.id]);
 
@@ -184,8 +212,66 @@ export function SecretWhispersSheet({
     }
   }, [campaignId, selectedPlayer, messageText, imageToSend]);
 
+  const directoryData = directory?.sessionId === selectedSessionId ? directory.data : undefined;
+  const sessionPlayerIds = new Set(directoryData?.sessionPlayers);
+  const unreadByPlayer = new Map<string, number>();
+  for (const message of directoryData?.incoming ?? []) {
+    if (!readMessageIds.has(message.id)) {
+      unreadByPlayer.set(message.sender_id, (unreadByPlayer.get(message.sender_id) ?? 0) + 1);
+    }
+  }
+  const tablePlayers: WhisperPlayer[] = [];
+  const outsidePlayers: WhisperPlayer[] = [];
+  for (const player of directoryData?.players ?? []) {
+    const absent = selectedSessionId === sessionId && attendance?.[player.id] === "absent";
+    const list = sessionPlayerIds.has(player.id) && !absent ? tablePlayers : outsidePlayers;
+    list.push(player);
+  }
+  outsidePlayers.sort((a, b) => (unreadByPlayer.get(b.id) ?? 0) - (unreadByPlayer.get(a.id) ?? 0) ||
+    a.label.localeCompare(b.label, "it"));
+  const outsideUnread = outsidePlayers.reduce((sum, player) => sum + (unreadByPlayer.get(player.id) ?? 0), 0);
+  const searchTerm = search.trim().toLocaleLowerCase("it");
+  const matchingPlayers = outsidePlayers.filter((player) =>
+    `${player.label} ${player.characterName ?? ""}`.toLocaleLowerCase("it").includes(searchTerm),
+  );
+
+  function openConversation(player: WhisperPlayer | null) {
+    setSelectedPlayer(player);
+    setMessages([]);
+    setMessageText("");
+    setImageToSend(null);
+  }
+
+  const renderPlayer = (player: WhisperPlayer) => {
+    const unread = unreadByPlayer.get(player.id) ?? 0;
+    return (
+      <button key={player.id} type="button" onClick={() => openConversation(player)}
+        className="flex w-full items-center gap-3 rounded-lg border border-amber-600/30 bg-zinc-900/80 px-3 py-2 text-left text-sm text-zinc-200 hover:bg-amber-600/10">
+        <div className="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-full bg-zinc-700 text-xs text-amber-300">
+          {player.avatar_url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={player.avatar_url} alt="" className="h-full w-full object-cover" />
+          ) : player.label.slice(0, 1).toUpperCase()}
+        </div>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate">{player.label}</span>
+          {player.characterName && player.characterName !== player.label && (
+            <span className="block truncate text-xs text-zinc-400">{player.characterName}</span>
+          )}
+        </span>
+        {unread > 0 && <span className="rounded-full bg-amber-500/20 px-2 py-1 text-xs text-amber-200">{unread} non letti</span>}
+      </button>
+    );
+  };
+
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet open={open} onOpenChange={(next) => {
+      if (!next && !sending && !uploadingImage) {
+        openConversation(null);
+        setSessionChoice(undefined);
+      }
+      onOpenChange(next);
+    }}>
       <WhisperRulesDialog open={rulesOpen} onOpenChange={setRulesOpen} />
       <SheetContent
         side="right"
@@ -195,57 +281,89 @@ export function SecretWhispersSheet({
           <SheetTitle className="text-left text-amber-200">
             Sussurri Segreti
           </SheetTitle>
+          <SheetDescription className="sr-only">
+            Scegli un giocatore della sessione o cerca una conversazione fuori sessione.
+          </SheetDescription>
         </SheetHeader>
 
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          {/* Lista giocatori */}
-          <div className="shrink-0 border-b border-amber-600/20 px-3 py-3">
-            {loadingPlayers ? (
-              <div className="flex items-center justify-center py-4">
-                <Loader2 className="h-6 w-6 animate-spin text-amber-400" />
-              </div>
-            ) : players.length === 0 ? (
-              <p className="text-center text-sm text-zinc-500">
-                Nessun giocatore in campagna.
-              </p>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {players.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setSelectedPlayer(p)}
-                    className={cn(
-                      "flex items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm transition-colors",
-                      selectedPlayer?.id === p.id
-                        ? "border-amber-500 bg-amber-500/20 text-amber-100"
-                        : "border-amber-600/30 bg-zinc-900/80 text-zinc-300 hover:bg-amber-600/10"
-                    )}
-                  >
-                    <div className="h-8 w-8 shrink-0 overflow-hidden rounded-full bg-zinc-700">
-                      {p.avatar_url ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={p.avatar_url}
-                          alt=""
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <span className="flex h-full w-full items-center justify-center text-xs font-medium text-amber-400">
-                          {p.label.slice(0, 1).toUpperCase()}
-                        </span>
+          {!selectedPlayer && (
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+              <label className="block space-y-1.5 text-sm text-zinc-300">
+                <span>Sessione</span>
+                <select value={selectedSessionId ?? ""} onChange={(event) => {
+                  setSessionChoice({ gmSessionId: sessionId, id: event.target.value || null });
+                  setSearch("");
+                }} className="block min-h-11 w-full rounded-md border border-amber-600/30 bg-zinc-900 px-3 text-zinc-100">
+                  <option value="">Nessuna sessione</option>
+                  {sessions.map((session) => (
+                    <option key={session.id} value={session.id}>
+                      {[session.title || "Sessione", format(new Date(session.scheduled_at), "d MMM, HH:mm", { locale: it }), session.party_name].filter(Boolean).join(" · ")}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {directoryError ? (
+                <Button variant="outline" onClick={() => setDirectoryRevision((revision) => revision + 1)}>
+                  Elenco non disponibile. Riprova
+                </Button>
+              ) : !directoryData ? (
+                <p className="flex items-center gap-2 text-sm text-zinc-400" role="status">
+                  <Loader2 className="h-4 w-4 animate-spin" /> Caricamento giocatori
+                </p>
+              ) : (
+                <>
+                  {selectedSessionId && (
+                    <section className="space-y-2" aria-labelledby="whisper-table-players">
+                      <h3 className="text-sm font-semibold text-amber-200" id="whisper-table-players">
+                        {directoryData.attendanceRecorded ? "Giocatori del tavolo" : "Iscritti confermati"}
+                      </h3>
+                      {!directoryData.sessionRosterAvailable ? (
+                        <Button variant="outline" onClick={() => setDirectoryRevision((revision) => revision + 1)}>
+                          Elenco del tavolo non disponibile. Riprova
+                        </Button>
+                      ) : tablePlayers.length > 0 ? tablePlayers.map(renderPlayer) : (
+                        <p className="text-sm text-zinc-400">Nessun giocatore al tavolo.</p>
                       )}
-                    </div>
-                    <span className="max-w-[120px] truncate">{p.label}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+                    </section>
+                  )}
+                  <section className="space-y-2">
+                    {selectedSessionId ? (
+                      <button type="button" onClick={() => setOutsideOpen((value) => !value)}
+                        aria-expanded={outsideOpen} className="flex min-h-11 w-full items-center justify-between rounded-md border border-amber-600/30 px-3 text-sm text-zinc-200">
+                        Fuori sessione {outsideUnread > 0 && <span className="text-amber-200">{outsideUnread} non letti</span>}
+                      </button>
+                    ) : <h3 className="text-sm font-semibold text-amber-200">Fuori sessione</h3>}
+                    {(!selectedSessionId || outsideOpen) && (
+                      <>
+                        <Input value={search} onChange={(event) => setSearch(event.target.value)}
+                          aria-label="Cerca giocatore" placeholder="Cerca per nome o personaggio" />
+                        {matchingPlayers.length > 0 ? matchingPlayers.map(renderPlayer) : (
+                          <p className="text-sm text-zinc-400">Nessun giocatore trovato.</p>
+                        )}
+                      </>
+                    )}
+                  </section>
+                </>
+              )}
+            </div>
+          )}
 
           {/* Area chat */}
-          {selectedPlayer ? (
+          {selectedPlayer && (
             <>
+              <div className="flex shrink-0 items-center gap-2 border-b border-amber-600/20 px-3 py-2">
+                <Button type="button" variant="ghost" size="icon" aria-label="Torna ai giocatori"
+                  disabled={sending || uploadingImage} onClick={() => openConversation(null)}>
+                  <ChevronLeft size={18} />
+                </Button>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-amber-100">{selectedPlayer.label}</p>
+                  {selectedPlayer.characterName && selectedPlayer.characterName !== selectedPlayer.label && (
+                    <p className="truncate text-xs text-zinc-400">{selectedPlayer.characterName}</p>
+                  )}
+                </div>
+              </div>
               <div
                 ref={scrollRef}
                 className="min-h-0 flex-1 overflow-y-auto px-3 py-4"
@@ -371,10 +489,6 @@ export function SecretWhispersSheet({
                 </div>
               </div>
             </>
-          ) : (
-            <div className="flex flex-1 items-center justify-center p-6 text-center text-sm text-zinc-500">
-              Seleziona un giocatore per iniziare la conversazione.
-            </div>
           )}
         </div>
       </SheetContent>

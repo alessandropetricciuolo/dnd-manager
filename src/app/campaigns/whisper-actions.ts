@@ -6,6 +6,8 @@ import { accountSafetyClient } from "@/utils/supabase/account-safety";
 import { isSafeTelegramProxyPath } from "@/lib/security/url";
 import { syncSecretWhisperToCampaignMemory } from "@/lib/campaign-memory-indexer";
 import { WHISPER_RULES_REQUIRED } from "../../../mobile/src/lib/whisper-rules";
+import { getWhisperSessionRoster } from "../../../mobile/src/lib/whisper-session-roster";
+import { readSessionXpDraft } from "@/lib/gm/session-xp-draft-server";
 
 type WhisperResult<T = void> =
   | { success: true; data?: T }
@@ -15,12 +17,21 @@ export type WhisperPlayer = {
   id: string;
   label: string;
   avatar_url: string | null;
+  characterName?: string;
 };
 
-/** Lista giocatori della campagna (per Sussurri: GM vede giocatori con cui chattare). Stessa logica di eligible players + avatar. */
+export type WhisperDirectory = {
+  players: WhisperPlayer[];
+  sessionPlayers: string[];
+  sessionRosterAvailable: boolean;
+  attendanceRecorded: boolean;
+  incoming: { id: string; sender_id: string }[];
+};
+
 export async function getCampaignPlayersForWhispers(
-  campaignId: string
-): Promise<WhisperResult<WhisperPlayer[]>> {
+  campaignId: string,
+  sessionId: string | null,
+): Promise<WhisperResult<WhisperDirectory>> {
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
@@ -36,49 +47,76 @@ export async function getCampaignPlayersForWhispers(
   const isGmOrAdmin = profile?.role === "gm" || profile?.role === "admin";
   if (!isGmOrAdmin) return { success: false, error: "Solo il GM può aprire i Sussurri." };
 
-  const { data: sessions } = await supabase
-    .from("sessions")
-    .select("id")
-    .eq("campaign_id", campaignId);
-  const sessionIds = (sessions ?? []).map((s) => s.id);
-  const playerIds = new Set<string>();
-  if (sessionIds.length > 0) {
-    const { data: signups } = await supabase
+  const [sessions, members, characters, threads] = await Promise.all([
+    supabase.from("sessions").select("id, status").eq("campaign_id", campaignId),
+    supabase.from("campaign_members").select("player_id").eq("campaign_id", campaignId),
+    supabase.from("campaign_characters").select("name, assigned_to")
+      .eq("campaign_id", campaignId).not("assigned_to", "is", null).order("name"),
+    supabase.from("secret_whispers").select("id, sender_id, receiver_id")
+      .eq("campaign_id", campaignId)
+      .or(`sender_id.eq.${user.id},receiver_id.eq.${user.id}`)
+      .order("created_at", { ascending: false }),
+  ]);
+  if ([sessions, members, characters, threads].some((result) => result.error)) {
+    return { success: false, error: "Elenco dei giocatori non disponibile." };
+  }
+  const sessionIds = (sessions.data ?? []).map((session) => session.id);
+  const selectedSession = sessions.data?.find((session) => session.id === sessionId && session.status !== "cancelled");
+  const [history, selectedSignups, draft] = await Promise.all([
+    sessionIds.length > 0 ? supabase
       .from("session_signups")
       .select("player_id")
       .in("session_id", sessionIds)
-      .in("status", ["approved", "attended"]);
-    (signups ?? []).forEach((s) => playerIds.add(s.player_id));
+      .in("status", ["approved", "confirmed", "attended", "absent"]) : null,
+    selectedSession ? supabase.from("session_signups").select("player_id, status")
+      .eq("session_id", selectedSession.id) : null,
+    selectedSession ? readSessionXpDraft(user.id, selectedSession.id).catch(() => undefined) : null,
+  ]);
+  const playerIds = new Set([
+    ...(history?.data ?? []).map((signup) => signup.player_id),
+    ...(selectedSignups?.data ?? []).map((signup) => signup.player_id),
+    ...(members.data ?? []).map((member) => member.player_id),
+  ]);
+  const characterNames = new Map<string, string>();
+  for (const character of characters.data ?? []) {
+    if (!character.assigned_to) continue;
+    playerIds.add(character.assigned_to);
+    const previous = characterNames.get(character.assigned_to);
+    characterNames.set(character.assigned_to, previous ? `${previous}, ${character.name}` : character.name);
   }
-  const { data: members } = await supabase
-    .from("campaign_members")
-    .select("player_id")
-    .eq("campaign_id", campaignId);
-  (members ?? []).forEach((m) => playerIds.add(m.player_id));
+  for (const thread of threads.data ?? []) {
+    playerIds.add(thread.sender_id === user.id ? thread.receiver_id : thread.sender_id);
+  }
+  playerIds.delete(user.id);
 
   const ids = Array.from(playerIds);
-  if (ids.length === 0) return { success: true, data: [] };
-
-  const { data: profiles } = await supabase
+  const profiles = ids.length > 0 ? await supabase
     .from("profiles")
     .select("id, first_name, last_name, display_name, avatar_url")
-    .in("id", ids);
-
-  const list: WhisperPlayer[] = (profiles ?? []).map(
-    (p: {
-      id: string;
-      first_name: string | null;
-      last_name: string | null;
-      display_name: string | null;
-      avatar_url: string | null;
-    }) => {
-      const full = [p.first_name, p.last_name].filter(Boolean).join(" ").trim();
-      const label = full || p.display_name?.trim() || `Utente ${p.id.slice(0, 8)}`;
-      return { id: p.id, label, avatar_url: p.avatar_url ?? null };
-    }
-  );
-  list.sort((a, b) => a.label.localeCompare(b.label));
-  return { success: true, data: list };
+    .in("id", ids) : null;
+  if (profiles?.error) return { success: false, error: "Nomi dei giocatori non disponibili." };
+  const profilesById = new Map((profiles?.data ?? []).map((p) => [p.id, p]));
+  const players = ids.map((id) => {
+    const profile = profilesById.get(id);
+    const full = [profile?.first_name, profile?.last_name].filter(Boolean).join(" ").trim();
+    const characterName = characterNames.get(id);
+    const label = full || profile?.display_name?.trim() || characterName || `Giocatore ${id.slice(0, 8)}`;
+    return { id, label, avatar_url: profile?.avatar_url ?? null, characterName };
+  }).sort((a, b) => a.label.localeCompare(b.label, "it"));
+  const sessionRosterAvailable = Boolean(selectedSession && !selectedSignups?.error && draft !== undefined);
+  const sessionPlayers = sessionRosterAvailable ? getWhisperSessionRoster(
+    selectedSignups?.data ?? [],
+    draft?.draft?.attendance,
+  ).map((signup) => signup.player_id).filter((id) => id !== user.id) : [];
+  const incoming = (threads.data ?? []).filter((row) => row.receiver_id === user.id)
+    .map(({ id, sender_id }) => ({ id, sender_id }));
+  return {
+    success: true,
+    data: {
+      players, sessionPlayers, sessionRosterAvailable, incoming,
+      attendanceRecorded: Object.keys(draft?.draft?.attendance ?? {}).length > 0,
+    },
+  };
 }
 
 export type SecretWhisperRow = {

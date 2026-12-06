@@ -610,6 +610,9 @@ function LongWorkspace({
 
         <SecretWhispersSheet
           open={whispersOpen}
+          sessions={sessions}
+          sessionId={selectedSessionId}
+          attendance={attendance}
           onOpenChange={setWhispersOpen}
           campaignId={campaignId}
           currentUserId={currentUserId}

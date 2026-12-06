@@ -233,6 +233,8 @@ export function GmScreenLegacyLayout({
 
         <SecretWhispersSheet
           open={whispersOpen}
+          sessions={sessions}
+          sessionId={selectedSessionId}
           onOpenChange={setWhispersOpen}
           campaignId={campaignId}
           currentUserId={currentUserId}

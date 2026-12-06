@@ -97,6 +97,7 @@ export type CampaignSessionOption = {
   title: string | null;
   scheduled_at: string;
   is_pre_closed?: boolean | null;
+  party_name?: string | null;
 };
 
 /** Sessioni della campagna (scheduled) per il selettore GM Screen. */
@@ -109,7 +110,7 @@ export async function getCampaignSessionsForGm(
 
   const { data, error } = await supabase
     .from("sessions")
-    .select("id, title, scheduled_at, is_pre_closed")
+    .select("id, title, scheduled_at, is_pre_closed, campaign_parties(name)")
     .eq("campaign_id", campaignId)
     .eq("status", "scheduled")
     .order("scheduled_at", { ascending: true });
@@ -118,7 +119,13 @@ export async function getCampaignSessionsForGm(
     console.error("[getCampaignSessionsForGm]", error);
     return { success: false, error: error.message ?? "Errore nel caricamento delle sessioni." };
   }
-  return { success: true, data: (data ?? []) as CampaignSessionOption[] };
+  return {
+    success: true,
+    data: (data ?? []).map(({ campaign_parties, ...session }) => ({
+      ...session,
+      party_name: (Array.isArray(campaign_parties) ? campaign_parties[0] : campaign_parties)?.name ?? null,
+    })),
+  };
 }
 
 export type PreClosedSessionRow = {
