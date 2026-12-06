@@ -50,7 +50,7 @@ import { usePlayerCharacter } from '../../hooks/usePlayerCharacter';
 import { CharacterSheetV1, CharacterSheetWeapon } from '../../lib/character-sheet';
 import { computeQuickHpOutcome } from '../../lib/character-hp';
 import { operationTouchesSessionLiveResources } from '../../lib/character-state';
-import { parseWeaponDamage } from '../../lib/weapon-damage';
+import { findSpellDiceFormulas, formatDamageFormula, getClassDamageBonus, parseWeaponDamageComponents } from '../../lib/weapon-damage';
 import {
   calculateMobileLevelProgress,
   resolveBackgroundCatalogInfo,
@@ -59,7 +59,8 @@ import {
 } from '../../lib/long-campaign-helpers';
 import { resolveImageUrl } from '../../utils/imageUrl';
 import { RichMarkdownView } from '../../components/common/RichMarkdownView';
-import { DiceRollerModal } from '../../components/player/DiceRollerModal';
+import { DamageRollModal, type DamageRollSource } from '../../components/player/DamageRollModal';
+import { DiceRollerModal, type DamageRollHistoryEntry } from '../../components/player/DiceRollerModal';
 import {
   CharacterPortraitModal,
   ClassSpellListModal,
@@ -209,6 +210,13 @@ export const CharacterSheetScreen: React.FC = () => {
   const [diceInitialCount, setDiceInitialCount] = useState<number>(1);
   const [diceInitialMod, setDiceInitialMod] = useState<number>(0);
   const [diceInitialLabel, setDiceInitialLabel] = useState<string | undefined>(undefined);
+  const [damageRoll, setDamageRoll] = useState<{
+    characterId: string;
+    attackName: string;
+    source: DamageRollSource;
+  } | null>(null);
+  const activeDamageRoll = damageRoll?.characterId === activeCharacter?.id ? damageRoll : null;
+  const [latestDamageRoll, setLatestDamageRoll] = useState<DamageRollHistoryEntry>();
 
   // Character Selector Modal state
   const [isCharSelectorOpen, setIsCharSelectorOpen] = useState<boolean>(false);
@@ -267,6 +275,7 @@ export const CharacterSheetScreen: React.FC = () => {
     const hasOpenModal =
       isCampaignModalOpen ||
       isDiceModalOpen ||
+      activeDamageRoll !== null ||
       isCharSelectorOpen ||
       isCustomHpModalOpen ||
       isTempHpModalOpen ||
@@ -289,6 +298,7 @@ export const CharacterSheetScreen: React.FC = () => {
     hasAssignedCharacter,
     isCampaignModalOpen,
     isDiceModalOpen,
+    activeDamageRoll,
     isCharSelectorOpen,
     isCustomHpModalOpen,
     isTempHpModalOpen,
@@ -499,16 +509,28 @@ export const CharacterSheetScreen: React.FC = () => {
 
   const rollWeaponDamage = (wp: WeaponAttackEntry) => {
     const abilityMods = Object.fromEntries(abilityScores.flatMap((ability) => ability.modifier === undefined ? [] : [[ability.key, ability.modifier]])) as Partial<Record<AbilityKey, number>>;
-    const roll = parseWeaponDamage(wp.damage, safeCharacter.rules_snapshot?.abilities, abilityMods);
-    if (!roll) {
+    const base = parseWeaponDamageComponents(wp.damage, wp.name, wp.damageType, safeCharacter.rules_snapshot?.abilities, abilityMods);
+    if (!base) {
       Alert.alert('Danno non calcolabile', `La formula “${wp.damage}” non è completa oppure richiede un modificatore non presente nella scheda.`);
       return;
     }
-    setDiceInitialDie(roll.die);
-    setDiceInitialCount(roll.diceCount);
-    setDiceInitialMod(roll.modifier);
-    setDiceInitialLabel(`Danni: ${wp.name} (${wp.damage} ${wp.damageType})`);
-    setIsDiceModalOpen(true);
+    setDamageRoll({
+      characterId: safeCharacter.id,
+      attackName: wp.name,
+      source: {
+        kind: 'weapon',
+        base,
+        classBonus: getClassDamageBonus(safeCharacter.character_class, safeCharacter.level, base[0]?.damageType ?? wp.damageType),
+      },
+    });
+  };
+
+  const rollSpellDice = (spell: SpellEntry) => {
+    setDamageRoll({
+      characterId: safeCharacter.id,
+      attackName: spell.name,
+      source: { kind: 'spell', suggestions: findSpellDiceFormulas(spell.summary, spell.description) },
+    });
   };
 
   const rollDeathSave = () => {
@@ -1668,6 +1690,17 @@ export const CharacterSheetScreen: React.FC = () => {
                       )}
                     </View>
                   )}
+                  <View style={styles.weaponActionButtonsRow}>
+                    <TouchableOpacity
+                      style={styles.weaponDmgBtn}
+                      onPress={() => rollSpellDice(spell)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Tira dadi per ${spell.name}`}
+                    >
+                      <Dices size={14} color={colors.brassLight} />
+                      <Text style={styles.weaponDmgBtnText}>TIRA DADI</Text>
+                    </TouchableOpacity>
+                  </View>
                   {(canEditSpell || (spell.level > 0 && spell.prepared)) && (
                     <View style={styles.spellActionsRow}>
                       {spell.level > 0 && canEditSpell ? (
@@ -1940,7 +1973,28 @@ export const CharacterSheetScreen: React.FC = () => {
         initialDiceCount={diceInitialCount}
         initialModifier={diceInitialMod}
         initialLabel={diceInitialLabel}
+        latestDamageRoll={latestDamageRoll}
       />
+      {activeDamageRoll && (
+        <DamageRollModal
+          visible
+          onClose={() => setDamageRoll(null)}
+          attackName={activeDamageRoll.attackName}
+          source={activeDamageRoll.source}
+          onRoll={(result, critical) => {
+            const now = new Date();
+            const kind = activeDamageRoll.source.kind;
+            setLatestDamageRoll({
+              id: `damage-${now.getTime()}-${Math.random().toString(36).slice(2, 8)}`,
+              label: activeDamageRoll.attackName,
+              timestamp: now.toTimeString().split(' ')[0],
+              damageFormula: formatDamageFormula(result.components, critical),
+              total: result.total,
+              kind,
+            });
+          }}
+        />
+      )}
 
       {/* Custom HP Modal */}
       <Modal visible={isCustomHpModalOpen} transparent animationType="fade" onRequestClose={() => setIsCustomHpModalOpen(false)}>

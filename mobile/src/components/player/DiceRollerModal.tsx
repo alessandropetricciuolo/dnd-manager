@@ -25,6 +25,11 @@ import {
 import { colors } from '../../theme/colors';
 import { DieType, RollMode, DiceRollResult } from '../../types';
 
+export type DamageRollHistoryEntry = Pick<DiceRollResult, 'id' | 'label' | 'timestamp' | 'total'> & {
+  damageFormula: string;
+  kind: 'weapon' | 'spell';
+};
+
 interface DiceRollerModalProps {
   visible: boolean;
   onClose: () => void;
@@ -33,6 +38,7 @@ interface DiceRollerModalProps {
   initialModifier?: number;
   initialLabel?: string;
   initialMode?: RollMode;
+  latestDamageRoll?: DamageRollHistoryEntry;
 }
 
 const DIE_MAX_MAP: Record<DieType, number> = {
@@ -63,6 +69,7 @@ export const DiceRollerModal: React.FC<DiceRollerModalProps> = ({
   initialModifier = 0,
   initialLabel,
   initialMode = 'normal',
+  latestDamageRoll,
 }) => {
   const [selectedDie, setSelectedDie] = useState<DieType>(initialDie);
   const [diceCount, setDiceCount] = useState<number>(initialDiceCount);
@@ -71,7 +78,7 @@ export const DiceRollerModal: React.FC<DiceRollerModalProps> = ({
   const [label, setLabel] = useState<string | undefined>(initialLabel);
   const [isRolling, setIsRolling] = useState<boolean>(false);
   const [currentResult, setCurrentResult] = useState<DiceRollResult | null>(null);
-  const [rollHistory, setRollHistory] = useState<DiceRollResult[]>([]);
+  const [rollHistory, setRollHistory] = useState<Array<DiceRollResult | DamageRollHistoryEntry>>([]);
   const [displayNumber, setDisplayNumber] = useState<number>(20);
 
   // Animation values
@@ -88,6 +95,12 @@ export const DiceRollerModal: React.FC<DiceRollerModalProps> = ({
       setMode(initialDiceCount > 1 ? 'normal' : initialMode);
     }
   }, [visible, initialDie, initialDiceCount, initialModifier, initialLabel, initialMode]);
+
+  useEffect(() => {
+    if (latestDamageRoll) {
+      setRollHistory((prev) => [latestDamageRoll, ...prev.slice(0, 4)]);
+    }
+  }, [latestDamageRoll]);
 
   // Roll execution
   const executeRoll = useCallback(() => {
@@ -476,7 +489,7 @@ export const DiceRollerModal: React.FC<DiceRollerModalProps> = ({
                       <View key={item.id} style={styles.historyRow}>
                         <View style={styles.historyLeft}>
                           <Text style={styles.historyDieBadge}>
-                            {item.die.toUpperCase()}
+                            {'damageFormula' in item ? (item.kind === 'spell' ? 'MAGIA' : 'DANNO') : item.die.toUpperCase()}
                           </Text>
                           <Text style={styles.historyTime}>{item.timestamp}</Text>
                           {item.label && (
@@ -486,18 +499,22 @@ export const DiceRollerModal: React.FC<DiceRollerModalProps> = ({
                           )}
                         </View>
                         <View style={styles.historyRight}>
-                          {item.isNat20 && (
-                            <Text style={styles.historyCritText}>NAT 20</Text>
+                          {'damageFormula' in item ? (
+                            <Text style={[styles.historyFormula, styles.historyDamageFormula]} numberOfLines={1}>
+                              {item.damageFormula}
+                            </Text>
+                          ) : (
+                            <>
+                              {item.isNat20 && <Text style={styles.historyCritText}>NAT 20</Text>}
+                              {item.isNat1 && <Text style={styles.historyFumbleText}>NAT 1</Text>}
+                              <Text style={styles.historyFormula}>
+                                [{item.rolls.join('/')}]
+                                {item.modifier !== 0
+                                  ? ` ${item.modifier >= 0 ? '+' : ''}${item.modifier}`
+                                  : ''}
+                              </Text>
+                            </>
                           )}
-                          {item.isNat1 && (
-                            <Text style={styles.historyFumbleText}>NAT 1</Text>
-                          )}
-                          <Text style={styles.historyFormula}>
-                            [{item.rolls.join('/')}]
-                            {item.modifier !== 0
-                              ? ` ${item.modifier >= 0 ? '+' : ''}${item.modifier}`
-                              : ''}
-                          </Text>
                           <Text style={styles.historyTotal}>{item.total}</Text>
                         </View>
                       </View>
@@ -865,6 +882,9 @@ const styles = StyleSheet.create({
   historyFormula: {
     fontSize: 10,
     color: colors.parchmentMuted,
+  },
+  historyDamageFormula: {
+    maxWidth: 105,
   },
   historyTotal: {
     fontSize: 13,
