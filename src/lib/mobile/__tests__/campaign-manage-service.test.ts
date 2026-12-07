@@ -109,6 +109,8 @@ function createFixture() {
   const signups: MobileManageSignupRow[] = [];
   const appliedContentChanges: Array<{ playerId: string; count: number }> = [];
   let memberAddedHookCalled = false;
+  const sessionCreatedHooks: Array<{ campaignId: string; scheduledAt: string }> = [];
+  let createdSessionSeq = 0;
 
   const deps: MobileCampaignManageDependencies = {
     authenticateBearer: async (token) => {
@@ -157,8 +159,9 @@ function createFixture() {
       Object.values(sessions).filter((s) => s.campaign_id === cid),
     getSession: async (sid) => sessions[sid] ?? null,
     createSessionRow: async (input) => {
+      createdSessionSeq += 1;
       const created: MobileManageSessionRow = {
-        id: "34343434-3434-4434-8434-343434343434",
+        id: `34343434-3434-4434-8434-${String(createdSessionSeq).padStart(12, "0")}`,
         status: "scheduled",
         ...input,
       };
@@ -220,13 +223,18 @@ function createFixture() {
     onMemberAddedSideEffects: async () => {
       memberAddedHookCalled = true;
     },
+    onSessionCreatedSideEffects: async (campaignId, scheduledAt) => {
+      sessionCreatedHooks.push({ campaignId, scheduledAt });
+    },
   };
 
   return {
     deps,
+    sessions,
     characters,
     signups,
     appliedContentChanges,
+    sessionCreatedHooks,
     wasMemberHookCalled: () => memberAddedHookCalled,
   };
 }
@@ -397,4 +405,82 @@ test("resolves session signups and scopes Long candidates strictly to campaign m
     fx.deps,
   );
   assert.equal(addMember.status, 200);
+});
+
+test("create_session matches web parity: title=null, Europe/Rome DST, location->notes, default max_players=6, email hook", async () => {
+  const fx = createFixture();
+
+  // 1. Legacy mobile payload with title="." and location="Taverna del Drago" + date/time in winter CET
+  const winterRes = await executeMobileCampaignManageAction(
+    LONG_CAMP_ID,
+    "gm-token",
+    {
+      action: "create_session",
+      title: ".",
+      date: "2026-12-10",
+      time: "20:00",
+      location: "Taverna del Drago",
+    },
+    fx.deps,
+  );
+  assert.equal(winterRes.status, 200);
+  const winterSess = winterRes.body.session as MobileManageSessionRow;
+  assert.equal(winterSess.title, null);
+  assert.equal(winterSess.scheduled_at, "2026-12-10T19:00:00.000Z");
+  assert.equal(winterSess.notes, "Taverna del Drago");
+  assert.equal(winterSess.location, null);
+  assert.equal(winterSess.max_players, 6);
+  assert.equal(fx.sessionCreatedHooks.length, 1);
+  assert.equal(fx.sessionCreatedHooks[0].campaignId, LONG_CAMP_ID);
+
+  // 2. Summer CEST date/time without title and empty location -> notes=null, location=null
+  const summerRes = await executeMobileCampaignManageAction(
+    LONG_CAMP_ID,
+    "gm-token",
+    {
+      action: "create_session",
+      date: "2026-07-10",
+      time: "20:00",
+      location: "   ",
+    },
+    fx.deps,
+  );
+  assert.equal(summerRes.status, 200);
+  const summerSess = summerRes.body.session as MobileManageSessionRow;
+  assert.equal(summerSess.title, null);
+  assert.equal(summerSess.scheduled_at, "2026-07-10T18:00:00.000Z");
+  assert.equal(summerSess.notes, null);
+  assert.equal(summerSess.location, null);
+  assert.equal(fx.sessionCreatedHooks.length, 2);
+
+  // 3. Review GM does NOT trigger player email broadcast
+  const reviewRes = await executeMobileCampaignManageAction(
+    DEMO_CAMP_ID,
+    "review-gm-token",
+    {
+      action: "create_session",
+      date: "2026-12-15",
+      time: "21:00",
+    },
+    fx.deps,
+  );
+  assert.equal(reviewRes.status, 200);
+  assert.equal(fx.sessionCreatedHooks.length, 2);
+
+  // 4. update_session allows clearing legacy title to null and updating date/time in Europe/Rome
+  const updRes = await executeMobileCampaignManageAction(
+    LONG_CAMP_ID,
+    "gm-token",
+    {
+      action: "update_session",
+      sessionId: SESSION_1_ID,
+      title: "",
+      date: "2026-12-11",
+      time: "20:00",
+    },
+    fx.deps,
+  );
+  assert.equal(updRes.status, 200);
+  assert.equal(fx.sessions[SESSION_1_ID].title, null);
+  assert.equal(fx.sessions[SESSION_1_ID].scheduled_at, "2026-12-11T19:00:00.000Z");
 });

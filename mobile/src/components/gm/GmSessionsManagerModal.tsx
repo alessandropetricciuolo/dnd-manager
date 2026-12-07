@@ -25,6 +25,10 @@ import {
 import { colors } from '../../theme/colors';
 import { useCampaign } from '../../contexts/CampaignContext';
 import { useGmCampaigns } from '../../hooks/useGmCampaigns';
+import {
+  resolveSessionDisplayTitle,
+  resolveSessionLocation,
+} from '../../lib/session-booking';
 import { Session } from '../../types';
 import { GmCreateSessionModal } from './GmCreateSessionModal';
 import { GmSessionSignupsModal } from './GmSessionSignupsModal';
@@ -158,20 +162,27 @@ export const GmSessionsManagerModal: React.FC<GmSessionsManagerModalProps> = ({
                           <View style={styles.cardHeaderRow}>
                             <View style={{ flex: 1 }}>
                               <Text style={styles.cardSessionTitle} numberOfLines={1}>
-                                {s.title || 'Sessione da definire'}
+                                {resolveSessionDisplayTitle(
+                                  s,
+                                  campaignTitle || activeCampaign?.name,
+                                  'Sessione da definire',
+                                )}
                               </Text>
                               <View style={styles.cardMetaRow}>
                                 <Calendar size={12} color={colors.brassLight} />
                                 <Text style={styles.cardMetaText}>{formatDateTime(s.scheduled_at)}</Text>
                               </View>
-                              {s.location ? (
-                                <View style={styles.cardMetaRow}>
-                                  <MapPin size={12} color={colors.parchmentMuted} />
-                                  <Text style={styles.cardMetaText} numberOfLines={1}>
-                                    {s.location}
-                                  </Text>
-                                </View>
-                              ) : null}
+                              {(() => {
+                                const loc = resolveSessionLocation(s);
+                                return loc ? (
+                                  <View style={styles.cardMetaRow}>
+                                    <MapPin size={12} color={colors.parchmentMuted} />
+                                    <Text style={styles.cardMetaText} numberOfLines={1}>
+                                      {loc}
+                                    </Text>
+                                  </View>
+                                ) : null;
+                              })()}
                             </View>
 
                             {isActive && (
@@ -225,7 +236,11 @@ export const GmSessionsManagerModal: React.FC<GmSessionsManagerModalProps> = ({
                         <View style={styles.cardHeaderRow}>
                           <View style={{ flex: 1 }}>
                             <Text style={styles.cardSessionTitle} numberOfLines={1}>
-                              {s.title || 'Sessione Conclusa'}
+                              {resolveSessionDisplayTitle(
+                                s,
+                                campaignTitle || activeCampaign?.name,
+                                'Sessione Conclusa',
+                              )}
                             </Text>
                             <Text style={styles.cardMetaText}>{formatDateTime(s.scheduled_at)}</Text>
                           </View>
@@ -236,7 +251,7 @@ export const GmSessionsManagerModal: React.FC<GmSessionsManagerModalProps> = ({
                         </View>
 
                         <View style={styles.cardFooterRow}>
-                          <Text style={styles.maxPlayersText}>{s.location || 'Tavolo gilda'}</Text>
+                          <Text style={styles.maxPlayersText}>{resolveSessionLocation(s) || 'Tavolo gilda'}</Text>
                           <TouchableOpacity
                             style={styles.pastSignupsBtn}
                             onPress={() => setSelectedSessionForSignups(s)}
@@ -260,7 +275,11 @@ export const GmSessionsManagerModal: React.FC<GmSessionsManagerModalProps> = ({
                         <View style={styles.cardHeaderRow}>
                           <View style={{ flex: 1 }}>
                             <Text style={[styles.cardSessionTitle, { textDecorationLine: 'line-through' }]} numberOfLines={1}>
-                              {s.title || 'Sessione Annullata'}
+                              {resolveSessionDisplayTitle(
+                                s,
+                                campaignTitle || activeCampaign?.name,
+                                'Sessione Annullata',
+                              )}
                             </Text>
                             <Text style={styles.cardMetaText}>{formatDateTime(s.scheduled_at)}</Text>
                           </View>

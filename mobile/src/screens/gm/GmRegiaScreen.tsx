@@ -62,6 +62,7 @@ import {
   resolveCharacterMaxHp,
   resolveEffectiveCharacterFields,
 } from '../../lib/character-sheet';
+import { resolveSessionLocation } from '../../lib/session-booking';
 import type { Character } from '../../types';
 
 type RegiaSubMode = 'combat' | 'table';
@@ -795,7 +796,7 @@ export const GmRegiaScreen: React.FC = () => {
                   <View style={styles.sessionMetaItem}>
                     <MapPin size={13} color={colors.brassLight} />
                     <Text style={styles.sessionMetaText}>
-                      {liveSession.location || 'Barber & Dragons · Tavolo Taverna'}
+                      {resolveSessionLocation(liveSession) || 'Barber & Dragons · Tavolo Taverna'}
                     </Text>
                   </View>
                   <View style={styles.sessionMetaItem}>

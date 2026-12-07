@@ -599,6 +599,25 @@ export function createSupabaseMobileCampaignManageDependencies(): MobileCampaign
       }
     },
 
+    onSessionCreatedSideEffects: async (_campaignId, scheduledAt) => {
+      try {
+        const playerEmails = await getPlayerEmails();
+        if (playerEmails.length > 0) {
+          const dateLabel = formatSessionInRome(scheduledAt, "EEEE d MMMM yyyy, HH:mm", { locale: it });
+          void sendEmail({
+            to: process.env.GMAIL_USER ?? "",
+            bcc: playerEmails,
+            subject: `Nuova Sessione in Calendario per ${dateLabel}`,
+            html: wrapInTemplate(
+              `<p>È stata inserita una nuova sessione in calendario per il <strong>${escapeHtml(dateLabel)}</strong>.</p><p>Accedi al sito per iscriverti.</p>`,
+            ),
+          });
+        }
+      } catch (err) {
+        console.error("[mobile/manage] session created email failed", err);
+      }
+    },
+
     revalidateCampaign: (campaignId: string) => {
       try {
         revalidatePath(`/campaigns/${campaignId}`);

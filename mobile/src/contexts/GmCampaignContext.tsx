@@ -391,23 +391,22 @@ export const GmCampaignProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       input: CreateSessionInput,
     ): Promise<{ success: boolean; session?: Session; message?: string; error?: string }> => {
       try {
-        if (!input.title?.trim()) {
-          return { success: false, error: 'Il titolo della sessione è obbligatorio.' };
-        }
         if (!input.campaign_id) {
           return { success: false, error: 'ID campagna mancante.' };
         }
+
+        const resolvedNotes = input.notes ?? input.location ?? null;
 
         if (input.campaign_id.startsWith('demo-')) {
           const newSession: Session = {
             id: `demo-session-${Date.now()}`,
             campaign_id: input.campaign_id,
-            title: input.title.trim(),
+            title: null,
             scheduled_at: input.scheduled_at,
             status: 'scheduled',
             max_players: input.max_players || 6,
-            notes: input.notes || null,
-            location: input.location || 'Tavolo 1 - Taverna del Barbiere',
+            notes: resolvedNotes,
+            location: null,
             dm_id: input.dm_id || user?.id || 'gm-demo-user',
             party_id: input.party_id || null,
             chapter_title: input.chapter_title || null,
@@ -421,7 +420,7 @@ export const GmCampaignProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           setSessions((prev) => [newSession, ...prev]);
           setActiveSession(newSession);
           setDemoSignupsMap((prev) => ({ ...prev, [newSession.id]: [] }));
-          return { success: true, session: newSession, message: 'Sessione creata.' };
+          return { success: true, session: newSession, message: 'Sessione creata!' };
         }
 
         const res = await postMobileCampaignManageAction<{
@@ -430,11 +429,13 @@ export const GmCampaignProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           message?: string;
         }>(input.campaign_id, {
           action: 'create_session',
-          title: input.title.trim(),
+          title: null,
+          date: input.date,
+          time: input.time,
           scheduled_at: input.scheduled_at,
           max_players: input.max_players || 6,
-          location: input.location ?? null,
-          notes: input.notes ?? null,
+          location: null,
+          notes: resolvedNotes,
           gm_private_notes: input.gm_private_notes ?? null,
           dm_id: input.dm_id ?? user?.id ?? null,
           party_id: input.party_id ?? null,

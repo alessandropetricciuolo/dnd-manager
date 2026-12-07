@@ -34,7 +34,11 @@ import { CampaignSelectorModal } from '../../components/common/CampaignSelectorM
 import { PlayerSessionDetailModal } from '../../components/player/PlayerSessionDetailModal';
 import { SessionFeedbackModal } from '../../components/player/SessionFeedbackModal';
 import { RichMarkdownView } from '../../components/common/RichMarkdownView';
-import { normalizeSessionPartyBadge } from '../../lib/session-booking';
+import {
+  normalizeSessionPartyBadge,
+  resolveSessionDisplayTitle,
+  resolveSessionLocation,
+} from '../../lib/session-booking';
 import { PlayerSession } from '../../types';
 
 type FilterType = 'all' | 'mine' | 'available' | 'completed';
@@ -194,11 +198,12 @@ export const SessionsCalendarScreen: React.FC = () => {
 
   // Handle Signup Confirmation
   const handleSignUpPrompt = (session: PlayerSession) => {
+    const sessionLabel = resolveSessionDisplayTitle(session, undefined, 'la sessione');
     const isFull = (session.confirmedCount ?? 0) >= (session.max_players ?? 6);
     const titleText = isFull ? 'Lista d’Attesa Tavolo' : 'Conferma Iscrizione';
     const messageText = isFull
-      ? `Il tavolo per "${session.title}" è attualmente al completo (${session.confirmedCount}/${session.max_players}). Desideri iscriverti alla Lista d'Attesa della Taverna? Sarai avvisato se si libera un posto.`
-      : `Vuoi confermare la tua presenza alla sessione "${session.title}"? Il tuo posto al tavolo della taverna sarà riservato.`;
+      ? `Il tavolo per "${sessionLabel}" è attualmente al completo (${session.confirmedCount}/${session.max_players}). Desideri iscriverti alla Lista d'Attesa della Taverna? Sarai avvisato se si libera un posto.`
+      : `Vuoi confermare la tua presenza alla sessione "${sessionLabel}"? Il tuo posto al tavolo della taverna sarà riservato.`;
 
     Alert.alert(titleText, messageText, [
       { text: 'Annulla', style: 'cancel' },
@@ -213,9 +218,10 @@ export const SessionsCalendarScreen: React.FC = () => {
 
   // Handle Cancellation Prompt
   const handleCancelPrompt = (session: PlayerSession) => {
+    const sessionLabel = resolveSessionDisplayTitle(session, undefined, 'la sessione');
     Alert.alert(
       'Disdetta Presenza',
-      `Sei sicuro di voler annullare l'iscrizione a "${session.title}"? Il tuo posto tornerà immediatamente disponibile ad altri avventurieri della Gilda.`,
+      `Sei sicuro di voler annullare l'iscrizione a "${sessionLabel}"? Il tuo posto tornerà immediatamente disponibile ad altri avventurieri della Gilda.`,
       [
         { text: 'Rimani Iscritto', style: 'cancel' },
         {
@@ -333,7 +339,7 @@ export const SessionsCalendarScreen: React.FC = () => {
                   : `${pendingFeedbackSessions.length} sessioni giocate attendono il tuo feedback`}
               </Text>
               <Text style={styles.feedbackPromptSub} numberOfLines={1}>
-                Tocca per valutare «{pendingFeedbackSessions[0].title || 'Sessione'}»
+                Tocca per valutare «{resolveSessionDisplayTitle(pendingFeedbackSessions[0], undefined, 'Sessione')}»
               </Text>
             </View>
             <Text style={styles.feedbackPromptCta}>Valuta ›</Text>
@@ -576,12 +582,15 @@ export const SessionsCalendarScreen: React.FC = () => {
                   </View>
                 ) : null}
                 <Text style={styles.sessionTitle}>
-                  {session.title || 'Sessione Ufficiale'}
+                  {resolveSessionDisplayTitle(session, undefined, 'Sessione Ufficiale')}
                 </Text>
               </TouchableOpacity>
 
               {/* Scheduled Notes */}
-              {!isCompleted && session.notes ? (
+              {!isCompleted &&
+              session.location?.trim() &&
+              session.notes?.trim() &&
+              session.location.trim() !== session.notes.trim() ? (
                 <Text style={styles.sessionNotes} numberOfLines={2}>
                   {session.notes}
                 </Text>
@@ -634,7 +643,7 @@ export const SessionsCalendarScreen: React.FC = () => {
                 <View style={styles.detailItem}>
                   <MapPin size={14} color={colors.brassLight} />
                   <Text style={styles.detailText}>
-                    {session.location || 'Taverna Barber & Dragons'}
+                    {resolveSessionLocation(session) || 'Taverna Barber & Dragons'}
                   </Text>
                 </View>
 

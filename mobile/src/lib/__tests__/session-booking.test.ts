@@ -4,7 +4,10 @@ import {
   canPlayerSeeCompletedSession,
   countConfirmedSignups,
   enrichPlayerSession,
+  formatSessionRomeDateAndTime,
   normalizeSessionPartyBadge,
+  resolveSessionDisplayTitle,
+  resolveSessionLocation,
   resolveSignupTargetStatus,
   validateSessionFeedbackPayload,
 } from '../session-booking';
@@ -103,4 +106,40 @@ test('normalizeSessionPartyBadge and validateSessionFeedbackPayload handle input
     validateSessionFeedbackPayload({ sessionRating: 0, campaignRating: 4 }).valid,
     false
   );
+});
+
+test('formatSessionRomeDateAndTime converts UTC ISO into Europe/Rome date and time across CET and CEST', () => {
+  assert.deepEqual(formatSessionRomeDateAndTime('2026-12-10T19:00:00.000Z'), {
+    date: '2026-12-10',
+    time: '20:00',
+  });
+  assert.deepEqual(formatSessionRomeDateAndTime('2026-07-10T18:00:00.000Z'), {
+    date: '2026-07-10',
+    time: '20:00',
+  });
+  assert.equal(formatSessionRomeDateAndTime('invalid'), null);
+});
+
+test('resolveSessionDisplayTitle and resolveSessionLocation fall back cleanly when title or location are null', () => {
+  assert.equal(
+    resolveSessionDisplayTitle({ title: null, campaigns: { name: 'Le cronache Di Eldaria' } }),
+    'Le cronache Di Eldaria',
+  );
+  assert.equal(
+    resolveSessionDisplayTitle({ title: '  ', campaigns: null }, 'Campagna FallBack'),
+    'Campagna FallBack',
+  );
+  assert.equal(
+    resolveSessionDisplayTitle({ title: 'Capitolo Speciale', campaigns: { name: 'Eldaria' } }),
+    'Capitolo Speciale',
+  );
+  assert.equal(
+    resolveSessionLocation({ location: null, notes: 'Taverna del Drago' }),
+    'Taverna del Drago',
+  );
+  assert.equal(
+    resolveSessionLocation({ location: 'Sala Est', notes: 'Note diverse' }),
+    'Sala Est',
+  );
+  assert.equal(resolveSessionLocation({ location: '  ', notes: null }), null);
 });

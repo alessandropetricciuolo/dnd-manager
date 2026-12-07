@@ -28,7 +28,11 @@ import {
 import { colors } from '../../theme/colors';
 import { CAMPAIGN_TYPE_BADGES, useCampaign } from '../../contexts/CampaignContext';
 import { CampaignType, PlayerSession, SessionFeedbackEntry } from '../../types';
-import { normalizeSessionPartyBadge } from '../../lib/session-booking';
+import {
+  normalizeSessionPartyBadge,
+  resolveSessionDisplayTitle,
+  resolveSessionLocation,
+} from '../../lib/session-booking';
 import { RichMarkdownView } from '../common/RichMarkdownView';
 
 interface PlayerSessionDetailModalProps {
@@ -188,7 +192,7 @@ export const PlayerSessionDetailModal: React.FC<PlayerSessionDetailModalProps> =
 
             {/* Session Title */}
             <Text style={styles.sessionTitle}>
-              {session.title || 'Sessione Ufficiale al Tavolo'}
+              {resolveSessionDisplayTitle(session, undefined, 'Sessione Ufficiale al Tavolo')}
             </Text>
 
             {/* Status Banner */}
@@ -289,7 +293,7 @@ export const PlayerSessionDetailModal: React.FC<PlayerSessionDetailModalProps> =
                 <View style={{ flex: 1 }}>
                   <Text style={styles.infoLabel}>LUOGO DI RITROVO</Text>
                   <Text style={styles.infoValue}>
-                    {session.location || 'Barber & Dragons · Tavolo Taverna'}
+                    {resolveSessionLocation(session) || 'Barber & Dragons · Tavolo Taverna'}
                   </Text>
                 </View>
               </View>
@@ -317,10 +321,21 @@ export const PlayerSessionDetailModal: React.FC<PlayerSessionDetailModalProps> =
             </View>
 
             {/* Quest Notes */}
-            {(session.notes || session.description) ? (
+            {(session.description ||
+              (session.location?.trim() &&
+                session.notes?.trim() &&
+                session.location.trim() !== session.notes.trim())) ? (
               <View style={styles.descriptionSection}>
                 <Text style={styles.sectionSubtitle}>NOTE DELLA MISSIONE</Text>
-                <RichMarkdownView markdown={session.notes || session.description || ''} />
+                <RichMarkdownView
+                  markdown={
+                    (session.location?.trim() &&
+                    session.notes?.trim() &&
+                    session.location.trim() !== session.notes.trim()
+                      ? session.notes
+                      : session.description) || ''
+                  }
+                />
               </View>
             ) : null}
 

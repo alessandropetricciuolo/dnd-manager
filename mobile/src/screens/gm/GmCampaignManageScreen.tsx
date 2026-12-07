@@ -64,6 +64,10 @@ import {
   resolveEffectiveCharacterFields,
 } from '../../lib/character-sheet';
 import {
+  resolveSessionDisplayTitle,
+  resolveSessionLocation,
+} from '../../lib/session-booking';
+import {
   calculateMobileLevelProgress,
   ELDARIA_CAMPAIGN_ID,
 } from '../../lib/long-campaign-helpers';
@@ -1162,19 +1166,22 @@ export const GmCampaignManageScreen: React.FC = () => {
                     </View>
 
                     <Text style={styles.sessionTitleText}>
-                      {sess.title || 'Sessione senza titolo'}
+                      {resolveSessionDisplayTitle(sess, activeCampaign?.name, 'Sessione')}
                     </Text>
                     {sess.chapter_title ? (
                       <Text style={styles.chapterSubText}>{sess.chapter_title}</Text>
                     ) : null}
 
                     <View style={styles.sessionInfoRow}>
-                      {sess.location ? (
-                        <View style={styles.sessionInfoItem}>
-                          <MapPin size={12} color={colors.parchmentMuted} />
-                          <Text style={styles.sessionInfoText}>{sess.location}</Text>
-                        </View>
-                      ) : null}
+                      {(() => {
+                        const loc = resolveSessionLocation(sess);
+                        return loc ? (
+                          <View style={styles.sessionInfoItem}>
+                            <MapPin size={12} color={colors.parchmentMuted} />
+                            <Text style={styles.sessionInfoText}>{loc}</Text>
+                          </View>
+                        ) : null;
+                      })()}
                       {dmLabel ? (
                         <View style={styles.sessionInfoItem}>
                           <Crown size={12} color={colors.brassBase} />

@@ -24,13 +24,13 @@ import {
   Minus,
   Swords,
   Crown,
-  BookOpen,
   Flag,
 } from 'lucide-react-native';
 import { colors } from '../../theme/colors';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCampaign } from '../../contexts/CampaignContext';
 import { useGmCampaigns } from '../../hooks/useGmCampaigns';
+import { formatSessionRomeDateAndTime } from '../../lib/session-booking';
 import { CampaignSelectorModal } from '../common/CampaignSelectorModal';
 import type { Session } from '../../types';
 
@@ -51,17 +51,7 @@ const LOCATION_PRESETS = [
   'Online Discord',
 ];
 
-const TIME_PRESETS = ['15:00', '18:00', '20:30', '21:00', '21:30'];
-
-const TITLE_SUGGESTIONS = [
-  'Capitolo 1: La Notte dei Presagi',
-  'Capitolo 2: Il Labirinto di Pietra',
-  'Capitolo 3: L’Abominio Sommerso',
-  'Capitolo 4: Il Sigillo Spezzato',
-  'Sessione Straordinaria: Assalto Notturno',
-  'Infiltrazione nei Sotterranei',
-  'Boss Fight: Il Risveglio dell’Antico',
-];
+const TIME_PRESETS = ['15:00', '18:00', '20:00', '20:30', '21:00', '21:30'];
 
 export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
   visible,
@@ -95,12 +85,11 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
   const [title, setTitle] = useState('');
   const [chapterTitle, setChapterTitle] = useState('');
   const [date, setDate] = useState('');
-  const [time, setTime] = useState('21:00');
-  const [location, setLocation] = useState(LOCATION_PRESETS[0]);
-  const [maxPlayers, setMaxPlayers] = useState(5);
+  const [time, setTime] = useState('20:00');
+  const [location, setLocation] = useState('');
+  const [maxPlayers, setMaxPlayers] = useState(6);
   const [partyId, setPartyId] = useState<string | null>(null);
   const [dmId, setDmId] = useState<string | null>(user?.id ?? null);
-  const [notes, setNotes] = useState('');
   const [gmPrivateNotes, setGmPrivateNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [campaignModalVisible, setCampaignModalVisible] = useState(false);
@@ -127,46 +116,45 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
   };
 
   useEffect(() => {
+    if (!isEditing) {
+      setPartyId(null);
+    }
+  }, [targetCampaignId, isEditing]);
+
+  useEffect(() => {
     if (!visible) return;
     if (editingSession) {
       setTitle(editingSession.title || '');
       setChapterTitle(editingSession.chapter_title || '');
-      const parsed = editingSession.scheduled_at ? new Date(editingSession.scheduled_at) : null;
-      if (parsed && !isNaN(parsed.getTime())) {
-        const yyyy = parsed.getFullYear();
-        const mm = String(parsed.getMonth() + 1).padStart(2, '0');
-        const dd = String(parsed.getDate()).padStart(2, '0');
-        const hh = String(parsed.getHours()).padStart(2, '0');
-        const mi = String(parsed.getMinutes()).padStart(2, '0');
-        setDate(`${yyyy}-${mm}-${dd}`);
-        setTime(`${hh}:${mi}`);
+      const rome = formatSessionRomeDateAndTime(editingSession.scheduled_at);
+      if (rome) {
+        setDate(rome.date);
+        setTime(rome.time);
       } else {
         setDate(getFormattedDate(1));
-        setTime('21:00');
+        setTime('20:00');
       }
-      setLocation(editingSession.location || '');
+      setLocation(editingSession.notes || editingSession.location || '');
       setMaxPlayers(editingSession.max_players || 6);
       setPartyId(editingSession.party_id ?? null);
       setDmId(editingSession.dm_id ?? user?.id ?? null);
-      setNotes(editingSession.notes || '');
       setGmPrivateNotes(editingSession.gm_private_notes || '');
     } else {
       setTitle('');
       setChapterTitle('');
       setDate(getFormattedDate(1));
-      setTime('21:00');
-      setLocation(LOCATION_PRESETS[0]);
-      setMaxPlayers(5);
+      setTime('20:00');
+      setLocation('');
+      setMaxPlayers(6);
       setPartyId(null);
       setDmId(user?.id ?? null);
-      setNotes('');
       setGmPrivateNotes('');
     }
   }, [visible, editingSession, user?.id]);
 
   const handleSubmit = async () => {
-    if (!title.trim()) {
-      Alert.alert('Titolo Obbligatorio', 'Inserisci un titolo o nome capitolo per la sessione.');
+    if (!targetCampaignId) {
+      Alert.alert('Campagna mancante', 'Seleziona una campagna.');
       return;
     }
 
@@ -176,26 +164,29 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
     }
 
     if (!time.trim() || !/^\d{1,2}:\d{2}$/.test(time.trim())) {
-      Alert.alert('Orario non valido', 'Inserisci l’orario nel formato HH:MM (es. 21:00).');
+      Alert.alert('Orario non valido', 'Inserisci l’orario nel formato HH:MM (es. 20:00).');
       return;
     }
 
-    const campaignId = targetCampaignId || 'demo-campaign-quest';
+    const normalizedTime = time.trim().padStart(5, '0');
+    const resolvedNotes = location.trim() || null;
 
     try {
       setIsSubmitting(true);
-      const scheduledIso = new Date(
-        `${date.trim()}T${time.trim().padStart(5, '0')}:00`,
-      ).toISOString();
+      const scheduledIso = new Date(`${date.trim()}T${normalizedTime}:00`).toISOString();
 
       if (isEditing && editingSession) {
         const result = await updateSession(editingSession.id, {
-          title: title.trim(),
+          ...(editingSession.title?.trim() ? { title: title.trim() || null } : {}),
+          date: date.trim(),
+          time: normalizedTime,
           scheduled_at: scheduledIso,
           max_players: maxPlayers,
-          location: location.trim() || null,
-          notes: notes.trim() || null,
-          gm_private_notes: gmPrivateNotes.trim() || null,
+          location: null,
+          notes: resolvedNotes,
+          ...(editingSession.gm_private_notes?.trim()
+            ? { gm_private_notes: gmPrivateNotes.trim() || null }
+            : {}),
           dm_id: dmId || null,
           ...(isLongCampaign
             ? {
@@ -216,13 +207,14 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
       }
 
       const result = await createSession({
-        campaign_id: campaignId,
-        title: title.trim(),
+        campaign_id: targetCampaignId,
+        title: null,
+        date: date.trim(),
+        time: normalizedTime,
         scheduled_at: scheduledIso,
         max_players: maxPlayers,
-        location: location.trim() || null,
-        notes: notes.trim() || null,
-        gm_private_notes: gmPrivateNotes.trim() || null,
+        location: null,
+        notes: resolvedNotes,
         dm_id: dmId || user?.id || null,
         party_id: isLongCampaign ? partyId : null,
         chapter_title: isLongCampaign ? chapterTitle.trim() || null : null,
@@ -231,8 +223,7 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
       if (result.success && result.session) {
         Alert.alert(
           'Tavolo Convocato!',
-          result.message ||
-            `La sessione "${title.trim()}" è stata inserita nel calendario della campagna.`,
+          result.message || 'La sessione è stata inserita nel calendario della campagna.',
         );
         onClose();
         onSessionCreated?.(result.session.id);
@@ -359,7 +350,7 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
             )}
 
             {/* DM Selector (Guild Masters) */}
-            {gmAdminOptions.length > 1 && (
+            {gmAdminOptions.length > 0 && (
               <View style={styles.fieldGroup}>
                 <View style={styles.labelWithIconRow}>
                   <Crown size={14} color={colors.brassLight} />
@@ -394,36 +385,22 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
               </View>
             )}
 
-            {/* Session Title */}
-            <View style={styles.fieldGroup}>
-              <Text style={styles.inputLabel}>TITOLO DELLA SESSIONE *</Text>
-              <TextInput
-                style={styles.textInput}
-                placeholder="es. Capitolo 5: L’Antro del Tiranno Occhiuto"
-                placeholderTextColor={colors.parchmentMuted}
-                value={title}
-                onChangeText={setTitle}
-              />
-
-              {!isEditing && (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.suggestionsScroll}
-                >
-                  {TITLE_SUGGESTIONS.map((sugg, i) => (
-                    <TouchableOpacity
-                      key={i}
-                      style={styles.suggChip}
-                      onPress={() => setTitle(sugg)}
-                      activeOpacity={0.7}
-                    >
-                      <Text style={styles.suggChipText}>{sugg}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
-              )}
-            </View>
+            {/* Legacy Title Cleanup (only when editing an existing session that already has a title) */}
+            {isEditing && Boolean(editingSession?.title?.trim()) && (
+              <View style={styles.fieldGroup}>
+                <Text style={styles.inputLabel}>TITOLO (OPZIONALE)</Text>
+                <TextInput
+                  style={styles.textInput}
+                  placeholder="Lascia vuoto per mostrare il nome della campagna"
+                  placeholderTextColor={colors.parchmentMuted}
+                  value={title}
+                  onChangeText={setTitle}
+                />
+                <Text style={styles.helperNote}>
+                  Lascia vuoto per mostrare il nome della campagna in calendario (come dal sito).
+                </Text>
+              </View>
+            )}
 
             {/* Optional Chapter Label for Long Campaigns */}
             {isLongCampaign && (
@@ -431,7 +408,7 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
                 <Text style={styles.inputLabel}>ARCO NARRATIVO / CAPITOLO (OPZIONALE)</Text>
                 <TextInput
                   style={styles.textInput}
-                  placeholder="es. Atto II · Le Ceneri del Nord"
+                  placeholder="Es. Il Ritorno del Re"
                   placeholderTextColor={colors.parchmentMuted}
                   value={chapterTitle}
                   onChangeText={setChapterTitle}
@@ -506,7 +483,7 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
                 </View>
                 <TextInput
                   style={styles.textInput}
-                  placeholder="21:00"
+                  placeholder="20:00"
                   placeholderTextColor={colors.parchmentMuted}
                   value={time}
                   onChangeText={setTime}
@@ -538,6 +515,7 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
                 </View>
               </View>
             </View>
+            <Text style={styles.helperNote}>Orario italiano (Europe/Rome)</Text>
 
             {/* Time Presets Strip */}
             <View style={styles.timePresetsRow}>
@@ -557,11 +535,11 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
             <View style={styles.fieldGroup}>
               <View style={styles.labelWithIconRow}>
                 <MapPin size={14} color={colors.brassLight} />
-                <Text style={styles.inputLabel}>LUOGO / TAVOLO ASSEGNATO</Text>
+                <Text style={styles.inputLabel}>LUOGO (OPZIONALE)</Text>
               </View>
               <TextInput
                 style={styles.textInput}
-                placeholder="es. Tavolo 1 - Taverna del Barbiere"
+                placeholder="Es. Taverna del Drago, Discord..."
                 placeholderTextColor={colors.parchmentMuted}
                 value={location}
                 onChangeText={setLocation}
@@ -575,7 +553,7 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
                   <TouchableOpacity
                     key={loc}
                     style={[styles.suggChip, location === loc && styles.suggChipActive]}
-                    onPress={() => setLocation(loc)}
+                    onPress={() => setLocation(location === loc ? '' : loc)}
                     activeOpacity={0.7}
                   >
                     <Text style={[styles.suggChipText, location === loc && styles.suggChipTextActive]}>
@@ -586,41 +564,26 @@ export const GmCreateSessionModal: React.FC<GmCreateSessionModalProps> = ({
               </ScrollView>
             </View>
 
-            {/* Public Notes / Synopsis */}
-            <View style={styles.fieldGroup}>
-              <View style={styles.labelWithIconRow}>
-                <BookOpen size={14} color={colors.parchmentMuted} />
-                <Text style={styles.inputLabel}>NOTE PUBBLICHE (SINOSSI PER I GIOCATORI)</Text>
+            {/* GM Private Notes (only preserve/edit if already present on an existing session) */}
+            {isEditing && Boolean(editingSession?.gm_private_notes?.trim()) && (
+              <View style={styles.fieldGroup}>
+                <View style={styles.labelWithIconRow}>
+                  <Lock size={14} color={colors.brassBase} />
+                  <Text style={[styles.inputLabel, { color: colors.brassLight }]}>
+                    NOTE SEGRETE DEL MASTER (SOLO GM)
+                  </Text>
+                </View>
+                <TextInput
+                  style={[styles.textInput, styles.textArea, styles.gmNotesArea]}
+                  placeholder="Canovaccio segreto, CD dei salvataggi, tesori celati, trappole o colpi di scena..."
+                  placeholderTextColor={colors.parchmentMuted}
+                  value={gmPrivateNotes}
+                  onChangeText={setGmPrivateNotes}
+                  multiline
+                  numberOfLines={3}
+                />
               </View>
-              <TextInput
-                style={[styles.textInput, styles.textArea]}
-                placeholder="Descrivi cosa attende gli avventurieri (requisiti di livello, atmosfera, preparazione)..."
-                placeholderTextColor={colors.parchmentMuted}
-                value={notes}
-                onChangeText={setNotes}
-                multiline
-                numberOfLines={3}
-              />
-            </View>
-
-            {/* GM Private Notes */}
-            <View style={styles.fieldGroup}>
-              <View style={styles.labelWithIconRow}>
-                <Lock size={14} color={colors.brassBase} />
-                <Text style={[styles.inputLabel, { color: colors.brassLight }]}>
-                  NOTE SEGRETE DEL MASTER (SOLO GM)
-                </Text>
-              </View>
-              <TextInput
-                style={[styles.textInput, styles.textArea, styles.gmNotesArea]}
-                placeholder="Canovaccio segreto, CD dei salvataggi, tesori celati, trappole o colpi di scena..."
-                placeholderTextColor={colors.parchmentMuted}
-                value={gmPrivateNotes}
-                onChangeText={setGmPrivateNotes}
-                multiline
-                numberOfLines={3}
-              />
-            </View>
+            )}
           </ScrollView>
 
           {/* Footer Actions */}
@@ -825,6 +788,11 @@ const styles = StyleSheet.create({
     color: colors.emerald,
     marginTop: 4,
     lineHeight: 15,
+  },
+  helperNote: {
+    fontSize: 11,
+    color: colors.parchmentMuted,
+    marginTop: -6,
   },
   presetsRow: {
     flexDirection: 'row',

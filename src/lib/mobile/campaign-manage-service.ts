@@ -1,4 +1,5 @@
 import { ELDARIA_CAMPAIGN_ID } from "@/lib/eldaria-welcome";
+import { sessionFormLocalToUtcIso } from "@/lib/session-datetime";
 import {
   getReviewCampaignId,
   isReviewCampaignOwner,
@@ -227,6 +228,10 @@ export interface MobileCampaignManageDependencies {
     playerId: string,
     prevStatus: string,
     nextStatus: string,
+  ) => Promise<void>;
+  onSessionCreatedSideEffects?: (
+    campaignId: string,
+    scheduledAt: string,
   ) => Promise<void>;
   revalidateCampaign?: (campaignId: string) => void;
 }
@@ -766,26 +771,37 @@ export async function executeMobileCampaignManageAction(
     }
 
     case "create_session": {
-      const title =
-        typeof payload?.title === "string" && payload.title.trim() ? payload.title.trim() : null;
-      const scheduledAt =
-        typeof payload?.scheduled_at === "string" ? payload.scheduled_at.trim() : "";
-      if (!title) {
-        return { status: 400, body: { error: "missing_title", message: "Il titolo della sessione è obbligatorio." } };
-      }
-      if (!scheduledAt || Number.isNaN(Date.parse(scheduledAt))) {
-        return { status: 400, body: { error: "invalid_date", message: "Data o orario non validi." } };
+      const dateRaw = typeof payload?.date === "string" ? payload.date.trim() : "";
+      const timeRaw = typeof payload?.time === "string" && payload.time.trim() ? payload.time.trim() : "20:00";
+      let scheduledAtIso: string;
+      if (dateRaw) {
+        try {
+          scheduledAtIso = sessionFormLocalToUtcIso(
+            dateRaw,
+            timeRaw.includes(":") ? timeRaw : `${timeRaw}:00`,
+          );
+        } catch {
+          return { status: 400, body: { error: "invalid_date", message: "Data o orario non validi." } };
+        }
+      } else {
+        const scheduledAt =
+          typeof payload?.scheduled_at === "string" ? payload.scheduled_at.trim() : "";
+        if (!scheduledAt || Number.isNaN(Date.parse(scheduledAt))) {
+          return { status: 400, body: { error: "invalid_date", message: "Data o orario non validi." } };
+        }
+        scheduledAtIso = new Date(scheduledAt).toISOString();
       }
       const maxPlayersRaw = Number(payload?.max_players ?? 6);
       const maxPlayers = Number.isFinite(maxPlayersRaw)
         ? Math.max(1, Math.min(20, Math.round(maxPlayersRaw)))
         : 6;
-      const location =
+      const rawLocation =
         typeof payload?.location === "string" && payload.location.trim()
           ? payload.location.trim()
           : null;
-      const notes =
+      const rawNotes =
         typeof payload?.notes === "string" && payload.notes.trim() ? payload.notes.trim() : null;
+      const notes = rawNotes ?? rawLocation ?? null;
       const gmPrivateNotes =
         typeof payload?.gm_private_notes === "string" && payload.gm_private_notes.trim()
           ? payload.gm_private_notes.trim()
@@ -822,10 +838,10 @@ export async function executeMobileCampaignManageAction(
 
       const created = await deps.createSessionRow({
         campaign_id: campaign.id,
-        title,
-        scheduled_at: new Date(scheduledAt).toISOString(),
+        title: null,
+        scheduled_at: scheduledAtIso,
         max_players: maxPlayers,
-        location,
+        location: null,
         notes,
         gm_private_notes: gmPrivateNotes,
         dm_id: dmId,
@@ -855,6 +871,10 @@ export async function executeMobileCampaignManageAction(
         }
       }
 
+      if (!actor.isReviewGm && deps.onSessionCreatedSideEffects) {
+        await deps.onSessionCreatedSideEffects(campaign.id, created.scheduled_at);
+      }
+
       deps.revalidateCampaign?.(campaign.id);
       return {
         status: 200,
@@ -864,8 +884,8 @@ export async function executeMobileCampaignManageAction(
           participantsAutoAdded,
           message:
             participantsAutoAdded > 0
-              ? `Sessione creata con ${participantsAutoAdded} membri del gruppo già convocati.`
-              : "Sessione creata.",
+              ? `Sessione creata! Partecipanti del gruppo aggiunti automaticamente (${participantsAutoAdded}).`
+              : "Sessione creata!",
         },
       };
     }
@@ -892,14 +912,23 @@ export async function executeMobileCampaignManageAction(
       }
 
       const patch: Record<string, unknown> = {};
-      if (typeof payload?.title === "string") {
-        const t = payload.title.trim();
-        if (!t) {
-          return { status: 400, body: { error: "missing_title", message: "Il titolo della sessione è obbligatorio." } };
-        }
-        patch.title = t;
+      if (payload?.title !== undefined) {
+        patch.title =
+          typeof payload.title === "string" && payload.title.trim() ? payload.title.trim() : null;
       }
-      if (typeof payload?.scheduled_at === "string") {
+      const updDateRaw = typeof payload?.date === "string" ? payload.date.trim() : "";
+      if (updDateRaw) {
+        const updTimeRaw =
+          typeof payload?.time === "string" && payload.time.trim() ? payload.time.trim() : "20:00";
+        try {
+          patch.scheduled_at = sessionFormLocalToUtcIso(
+            updDateRaw,
+            updTimeRaw.includes(":") ? updTimeRaw : `${updTimeRaw}:00`,
+          );
+        } catch {
+          return { status: 400, body: { error: "invalid_date", message: "Data o orario non validi." } };
+        }
+      } else if (typeof payload?.scheduled_at === "string") {
         if (Number.isNaN(Date.parse(payload.scheduled_at))) {
           return { status: 400, body: { error: "invalid_date", message: "Data o orario non validi." } };
         }

@@ -43,6 +43,10 @@ import { DiceRollerModal } from '../../components/player/DiceRollerModal';
 import { CampaignSelectorModal } from '../../components/common/CampaignSelectorModal';
 import { GridCalendar } from '../../components/common/GridCalendar';
 import { ExpandableCampaignCard } from '../../components/common/ExpandableCampaignCard';
+import {
+  resolveSessionDisplayTitle,
+  resolveSessionLocation,
+} from '../../lib/session-booking';
 import { RoleModeSwitcher } from '../../components/common/RoleModeSwitcher';
 import { PlayerSessionDetailModal } from '../../components/player/PlayerSessionDetailModal';
 import { CampaignGuideModal } from '../../components/player/CampaignGuideModal';
@@ -575,13 +579,15 @@ export const PlayerHomeScreen: React.FC = () => {
               )}
             </View>
 
-            <Text style={styles.sessionTitle}>{targetSession.title || 'Sessione Ufficiale al Tavolo'}</Text>
+            <Text style={styles.sessionTitle}>
+              {resolveSessionDisplayTitle(targetSession, undefined, 'Sessione Ufficiale al Tavolo')}
+            </Text>
 
             <View style={styles.sessionDetailsRow}>
               <View style={styles.sessionDetailItem}>
                 <MapPin size={13} color={colors.brassLight} />
                 <Text style={styles.sessionInfoText}>
-                  {targetSession.location || 'Barber & Dragons · Tavolo Taverna'}
+                  {resolveSessionLocation(targetSession) || 'Barber & Dragons · Tavolo Taverna'}
                 </Text>
               </View>
 

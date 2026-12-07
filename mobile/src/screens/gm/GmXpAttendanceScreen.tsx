@@ -29,6 +29,7 @@ import {
 } from 'lucide-react-native';
 import { colors } from '../../theme/colors';
 import { useGmCampaigns } from '../../hooks/useGmCampaigns';
+import { resolveSessionDisplayTitle } from '../../lib/session-booking';
 import { CampaignSelectorModal } from '../../components/common/CampaignSelectorModal';
 import { GmCreateSessionModal } from '../../components/gm/GmCreateSessionModal';
 import { GmSessionSignupsModal } from '../../components/gm/GmSessionSignupsModal';
@@ -382,8 +383,10 @@ export const GmXpAttendanceScreen: React.FC = () => {
               <View style={styles.sessionDropdownContent}>
                 <Calendar size={14} color={colors.brassLight} />
                 <Text style={styles.dropdownBtnText} numberOfLines={1}>
-                  {activeSession?.title || 'Nessuna sessione'} (
-                  {formatSessionDate(activeSession?.scheduled_at)})
+                  {activeSession
+                    ? resolveSessionDisplayTitle(activeSession, activeCampaign?.name, 'Sessione')
+                    : 'Nessuna sessione'}{' '}
+                  ({formatSessionDate(activeSession?.scheduled_at)})
                 </Text>
               </View>
               <ChevronDown size={16} color={colors.brassLight} />
@@ -715,7 +718,7 @@ export const GmXpAttendanceScreen: React.FC = () => {
                           isSelected && styles.modalOptionTextActive,
                         ]}
                       >
-                        {s.title || 'Sessione senza titolo'}
+                        {resolveSessionDisplayTitle(s, activeCampaign?.name, 'Sessione')}
                       </Text>
                       <Text style={styles.modalOptionSub}>
                         {formatSessionDate(s.scheduled_at)} •{' '}

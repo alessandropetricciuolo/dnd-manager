@@ -335,7 +335,9 @@ export interface SessionSignupDetail extends SessionSignup {
 
 export interface CreateSessionInput {
   campaign_id: string;
-  title: string;
+  title?: string | null;
+  date?: string;
+  time?: string;
   scheduled_at: string;
   max_players: number;
   location?: string | null;
@@ -348,6 +350,8 @@ export interface CreateSessionInput {
 
 export interface UpdateSessionInput {
   title?: string | null;
+  date?: string;
+  time?: string;
   scheduled_at?: string;
   status?: SessionStatus;
   max_players?: number;

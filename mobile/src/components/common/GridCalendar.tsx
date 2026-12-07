@@ -29,6 +29,7 @@ import {
 } from 'lucide-react-native';
 import { colors } from '../../theme/colors';
 import { CAMPAIGN_TYPE_BADGES, CAMPAIGN_TYPE_LABELS } from '../../contexts/CampaignContext';
+import { resolveSessionLocation } from '../../lib/session-booking';
 import { CampaignType, PlayerSession, Session } from '../../types';
 
 interface GridCalendarProps {
@@ -798,7 +799,7 @@ const GoogleCalendarSessionCard: React.FC<GoogleCalendarSessionCardProps> = ({
           <View style={styles.metaItem}>
             <MapPin size={12} color={colors.parchmentMuted} />
             <Text style={styles.metaText} numberOfLines={1}>
-              {s.location || 'Barber & Dragons'}
+              {resolveSessionLocation(s) || 'Barber & Dragons'}
             </Text>
           </View>
 

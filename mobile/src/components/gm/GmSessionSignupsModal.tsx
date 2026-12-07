@@ -34,6 +34,10 @@ import {
 import { useNavigation } from '@react-navigation/native';
 import { colors } from '../../theme/colors';
 import { useGmCampaigns } from '../../hooks/useGmCampaigns';
+import {
+  resolveSessionDisplayTitle,
+  resolveSessionLocation,
+} from '../../lib/session-booking';
 import { GmCreateSessionModal } from './GmCreateSessionModal';
 import {
   Session,
@@ -61,6 +65,7 @@ export const GmSessionSignupsModal: React.FC<GmSessionSignupsModalProps> = ({
 }) => {
   const navigation = useNavigation<any>();
   const {
+    activeCampaign,
     fetchSessionSignups,
     updateSignupStatus,
     removeSignup,
@@ -348,7 +353,7 @@ export const GmSessionSignupsModal: React.FC<GmSessionSignupsModalProps> = ({
               </View>
 
               <Text style={styles.sessionTitle} numberOfLines={2}>
-                {session.title || 'Sessione Senza Titolo'}
+                {resolveSessionDisplayTitle(session, activeCampaign?.name, 'Sessione')}
               </Text>
 
               {/* Date & Location */}
@@ -357,14 +362,17 @@ export const GmSessionSignupsModal: React.FC<GmSessionSignupsModalProps> = ({
                   <Calendar size={12} color={colors.brassLight} />
                   <Text style={styles.metaText}>{formatDateTime(session.scheduled_at)}</Text>
                 </View>
-                {session.location ? (
-                  <View style={styles.metaItem}>
-                    <MapPin size={12} color={colors.parchmentMuted} />
-                    <Text style={styles.metaText} numberOfLines={1}>
-                      {session.location}
-                    </Text>
-                  </View>
-                ) : null}
+                {(() => {
+                  const loc = resolveSessionLocation(session);
+                  return loc ? (
+                    <View style={styles.metaItem}>
+                      <MapPin size={12} color={colors.parchmentMuted} />
+                      <Text style={styles.metaText} numberOfLines={1}>
+                        {loc}
+                      </Text>
+                    </View>
+                  ) : null;
+                })()}
               </View>
             </View>
 
