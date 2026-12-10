@@ -4,7 +4,7 @@ import Link from "next/link";
 import styles from "./page.module.css";
 
 const appStoreUrl = "https://apps.apple.com/it/app/barber-dragons/id6839249536";
-const androidApkUrl = "https://expo.dev/artifacts/eas/jcMu8e8cPL0gX49kYHPYD4cO8hWSKUV6NTi0CTIefUA.apk";
+const androidApkUrl = "https://github.com/alessandropetricciuolo/dnd-manager/releases/download/android-v1.0.2-15/Barber-and-Dragons-Android-1.0.2-15.apk";
 
 export const metadata: Metadata = {
   title: "L’app per iPhone e Android",
