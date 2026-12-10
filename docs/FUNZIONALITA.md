@@ -37,6 +37,14 @@ L'ultima richiesta successiva vista in Expo è Android **1.0.2 (14)**, preview a
 
 La [configurazione sorgente](../mobile/app.json) di questo censimento riporta versione **1.0.0**, build iOS **8** e codice Android **12**. Per associare una funzione a una versione in uso occorrono il canale osservato e il commit della build o del deploy.
 
+### Candidata store 1.0.2 del 10 dicembre 2026
+
+Il 10 dicembre Alessandro ha chiesto di preparare le build per gli store. Il sorgente candidato è `632f4cc8`, con soli aggiornamenti ai numeri di build e alla selezione della firma EAS nel commit di preparazione. Destinazioni previste: iOS App Store **1.0.2 (13)** e Android Google Play **1.0.2 (15)**.
+
+- Perimetro mobile della build 12 confermato nel sorgente: `TAV-01`–`TAV-06`, `ACC-03`, `ACC-06`, `SES-06`, oltre alla correzione roster `SES-03`. La Taverna e il tutorial mantengono le limitazioni per ruolo e formato già documentate.
+- Delta rispetto a TestFlight 12: `PG-09` (tiri composti), `SES-01` e `SES-03` (creazione tavoli e calendario). Nessuna esclusione mobile indicata nella richiesta. `PG-03`, `PG-06`, `PG-07`, `SES-05` sono cambiamenti Web e restano fuori dal pacchetto nativo.
+- Il dominio di produzione è sul [deploy da `632f4cc8`](https://vercel.com/alessandropetricciuolos-projects/barberanddragons.com/AT7GWv35xjdkzHqpsmpJNrTmZDAa). Nessuna nuova migrazione rispetto alla build TestFlight 12. TypeScript, 181 test mobile e verifica locale migrazioni passati. Collaudo dei binari su dispositivi fisici da eseguire.
+
 ### Prossima decisione mobile
 
 | ID | Stato del lavoro | Decisione di Alessandro | Verifica per candidarla |
