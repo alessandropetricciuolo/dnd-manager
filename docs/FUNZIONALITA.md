@@ -24,6 +24,10 @@ Inventario dei comportamenti individuabili nel repository. Cerca il nome, i sino
 | Android APK · download pubblico | **1.0.2 (15)** da `f9848430`, compilata in locale con il profilo EAS `preview`. [APK firmato](https://github.com/alessandropetricciuolo/dnd-manager/releases/download/android-v1.0.2-15/Barber-and-Dragons-Android-1.0.2-15.apk) collegato dalla [pagina di download](../src/app/app-mobile/page.tsx). Il vecchio [artefatto Expo 1.0.0 (11)](https://expo.dev/accounts/alexiit33/projects/barber-and-dragons-mobile/builds/a354572b-4a97-4d37-9a0d-49d8e8d5978f) da `4e24bfcc` restituiva 404 il 10 dicembre. | Inclusi `TAV-01`–`TAV-06`, `ACC-03`, `ACC-06`, `SES-01`, `SES-03`, `SES-06` e `PG-09`. Firma verificata con `apksigner`; certificato uguale all’APK 1.0.1 (13) e all’AAB 1.0.2 (15). Il controllo del download in produzione si registra dopo il deploy. |
 | Android Google Play Italia · produzione e test | La [scheda pubblica italiana](https://play.google.com/store/apps/details?id=com.barberanddragons.mobile&hl=it&gl=IT) ha restituito HTTP 404 il 10 dicembre. | Lo stato dei track e la build distribuita vanno verificati in Play Console. |
 
+### Candidata Web Eldaria per Muse del 14 dicembre 2026
+
+Alessandro ha autorizzato il deploy Web di produzione. La candidata parte dalla build Web attiva da `528a04b1` e include il connettore OAuth di Eldaria, la ricerca nella memoria condivisa, i resoconti di sessione in lettura e le sintesi salvate come bozze Wiki (`INT-01`, `AI-05`, `SES-04`, `LOR-03`). Il perimetro funzionale è stato verificato sul ramo `codex/eldaria-muse` fino a `65bf9e9`. Verifiche locali: 53 test, TypeScript e build Next.js con backend simulato. Grant per il master e collaudo su iPhone restano da eseguire.
+
 ### Build Expo di riferimento
 
 Nella consultazione EAS del 5 dicembre queste build risultavano completate. Gli ID indicano i cambi di prodotto riscontrati nei sorgenti associati. Gli esiti sugli store e il collaudo si registrano per canale.
