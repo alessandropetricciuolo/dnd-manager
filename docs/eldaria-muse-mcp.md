@@ -1,8 +1,8 @@
 # Connettore Eldaria per Muse
 
-**Stato: in review.** Configurazione di produzione, concessione individuale e collaudo iPhone in attesa dell’approvazione di Alessandro. Registro [INT-01, AI-05, SES-04 e LOR-03](FUNZIONALITA.md).
+**Stato: endpoint in produzione dal 14 dicembre 2026.** Il [deploy da `a8d21a3`](https://vercel.com/alessandropetricciuolos-projects/barberanddragons.com/8htH4gLs66kGEKQqLJ3MZ5HXJEYR) usa la migrazione Supabase `20261214154018`. Concessione individuale e collaudo iPhone da eseguire. Registro [INT-01, AI-05, SES-04 e LOR-03](FUNZIONALITA.md).
 
-## Configurazione da approvare
+## Configurazione in produzione
 
 | Voce | Valore |
 | --- | --- |
@@ -67,6 +67,10 @@ npx tsc --noEmit --incremental false
 ```
 
 I test del connettore usano richieste modellate sul comportamento pubblicamente osservato di Muse, un’identità simulata e dati sintetici. Il test della migrazione esegue le query reali in PostgreSQL locale tramite PGlite e verifica anche i privilegi di `anon` e `authenticated`.
+
+## Verifica HTTPS in produzione
+
+Il 14 dicembre 2026 il dominio di produzione ha risposto con il challenge `401`, entrambi i documenti di discovery, una registrazione client riuscita e il redirect al login B&D. Verificati anche il rifiuto del callback alternativo, il blocco del consenso da un altro origin e il challenge del connettore Admin. Su Supabase il registro dei grant era vuoto.
 
 ## Collaudo su iPhone
 
