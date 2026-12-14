@@ -43,7 +43,7 @@ test("session close contract separates preparation from explicit token-bound con
   assert.throws(() => validate({ operation: "close_session", args: { ...prepared, confirm_close: false, proposal_token: "a".repeat(64) } }), ApiError);
 });
 
-test("session pre-close returns a signed proposal; close rejects stale input and reads back XP and hours", async () => {
+test("session close replays a committed receipt after a lost response and rejects different proposals", async () => {
   const playerId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
   const characterId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
   const actorId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -53,7 +53,7 @@ test("session pre-close returns a signed proposal; close rejects stale input and
     session: { id: entityId, campaign_id: campaign, title: "Sessione 1", scheduled_at: "2026-09-20T18:00:00Z", status: "scheduled", session_summary: null, gm_private_notes: null, is_pre_closed: false, updated_at: "2026-09-20T18:00:00Z" },
     signups: [{ player_id: playerId, status: "confirmed" }],
     character: { id: characterId, name: "Eroe", assigned_to: playerId, current_xp: 100, time_offset_hours: 10, calendar_anchor_date: null, calendar_anchor_hours: null },
-    ledger: [], hourLedger: [], closeCalls: 0, failAtomicClose: false,
+    ledger: [], hourLedger: [], closeCalls: 0, appliedCloses: 0, failAtomicClose: false, loseCloseReply: false, receipt: null, requestId: null,
   };
   const makeDb = (isAdminDb: boolean): any => ({
     from(table: string) {
@@ -83,15 +83,25 @@ test("session pre-close returns a signed proposal; close rejects stale input and
       return q;
     },
     async rpc(name: string, args: any) {
-      if (name === "save_session_preclose") {
-        state.session = { ...state.session, is_pre_closed: true, pre_closed_xp_gained: args.p_xp_gained, pre_closed_xp_awards: args.p_per_player_xp_awards, updated_at: "2026-09-25T10:00:00Z" };
-        state.signups = state.signups.map((row: any) => ({ ...row, status: args.p_attendance[row.player_id] }));
-        return { data: true, error: null };
+      if (name === "save_session_xp_draft") {
+        state.session = { ...state.session, xp_draft_revision: 1, is_pre_closed: true, pre_closed_xp_gained: args.p_draft.xpGained, pre_closed_xp_awards: args.p_draft.perPlayerXpAwards, updated_at: "2026-09-25T10:00:00.123456+00:00" };
+        return { data: 1, error: null };
       }
-      if (name === "close_session_with_xp_and_hours") {
+      if (name === "close_session_from_mcp") {
         state.closeCalls++;
+        if (state.session.status === "completed") {
+          return args.p_request_id === state.requestId
+            ? { data: { replayed: true, receipt: state.receipt }, error: null }
+            : { data: null, error: { message: "mcp_session_close_conflict" } };
+        }
+        if (args.p_expected_updated_at !== state.session.updated_at.replace(/\+00:00$/, "Z")) {
+          return { data: null, error: { message: "mcp_session_close_stale" } };
+        }
         if (state.failAtomicClose) return { data: null, error: { message: "session_character_hours_changed" } };
+        state.appliedCloses++;
+        state.requestId = args.p_request_id;
         state.session = { ...state.session, status: "completed", session_summary: args.p_summary, gm_private_notes: args.p_gm_private_notes, elapsed_hours: args.p_elapsed_hours };
+        state.signups = state.signups.map((row: any) => ({ ...row, status: args.p_attendance[row.player_id] }));
         state.ledger = [{ campaign_id: campaign, player_id: playerId, character_id: characterId, xp_awarded: args.p_per_player_xp_awards[0].xp, xp_after: 175 }];
         state.character.current_xp = 175;
         state.hourLedger = args.p_hour_updates.map((update: any) => ({
@@ -102,7 +112,10 @@ test("session pre-close returns a signed proposal; close rejects stale input and
           calendar_date_after: update.calendar_current_date,
         }));
         state.character.time_offset_hours = args.p_hour_updates[0].next_hours;
-        return { data: [{ applied_awards: 1, skipped_awards: 0 }], error: null };
+        state.receipt = { success: true, session: { ...state.session }, xp_ledger: state.ledger, hours: { characters: state.hourLedger } };
+        return state.loseCloseReply
+          ? { data: null, error: { message: "response lost" } }
+          : { data: { replayed: false, receipt: state.receipt }, error: null };
       }
       return { data: null, error: { message: "unexpected rpc" } };
     },
@@ -115,6 +128,8 @@ test("session pre-close returns a signed proposal; close rejects stale input and
   const prepared: any = await executeContent(auth as any, { operation: "prepare_session_close", args: draftArgs } as any, { uploadImage: async () => "", createAdmin: () => adminDb });
   assert.equal(prepared.ready_to_close, true);
   assert.equal(prepared.draft_persisted.is_pre_closed, true);
+  assert.equal(state.signups[0].status, "confirmed");
+  assert.equal(prepared.proposal.proposal_updated_at, "2026-09-25T10:00:00.123456Z");
   const proposal = prepared.proposal;
   const closeArgs = { ...draftArgs, ...proposal, confirm_close: true };
   await assert.rejects(executeContent(auth as any, { operation: "close_session", args: { ...closeArgs, summary: "Testo cambiato" } } as any, { uploadImage: async () => "", createAdmin: () => adminDb }), (error: any) => error.status === 409);
@@ -125,13 +140,34 @@ test("session pre-close returns a signed proposal; close rejects stale input and
   assert.equal(state.ledger.length, 0);
   assert.equal(state.hourLedger.length, 0);
   state.failAtomicClose = false;
-  const closed: any = await executeContent(auth as any, { operation: "close_session", args: closeArgs } as any, { uploadImage: async () => "", createAdmin: () => adminDb });
-  assert.equal(closed.success, true);
-  assert.equal(closed.session.status, "completed");
-  assert.equal(closed.session.elapsed_hours, 3);
-  assert.equal(closed.xp_ledger[0].xp_awarded, 75);
-  assert.equal(closed.hours.characters[0].hours_after, 13);
-  assert.equal(state.closeCalls, 2);
+  const close = (args = closeArgs) => executeContent(auth as any, { operation: "close_session", args }, { createAdmin: () => adminDb });
+  const preparedAt = state.session.updated_at;
+  state.session.updated_at = "2026-09-25T10:02:00.123456+00:00";
+  await assert.rejects(close(), (error: any) => error.status === 409);
+  assert.equal(state.appliedCloses, 0);
+  state.session.updated_at = preparedAt;
+
+  state.loseCloseReply = true;
+  await assert.rejects(close(), (error: any) => error.status === 503);
+  assert.equal(state.session.status, "completed");
+  state.session.session_summary = "Modificato successivamente";
+
+  const [closed, replay] = await Promise.all([close(), close()]);
+  assert.deepEqual(closed, replay);
+  assert.deepEqual(closed, state.receipt);
+  assert.equal(state.receipt.success, true);
+  assert.equal(state.receipt.session.session_summary, draftArgs.summary);
+  assert.equal(state.receipt.session.elapsed_hours, 3);
+  assert.equal(state.receipt.xp_ledger[0].xp_awarded, 75);
+  assert.equal(state.receipt.hours.characters[0].hours_after, 13);
+  assert.equal(state.appliedCloses, 1);
+  assert.equal(state.character.current_xp, 175);
+  assert.equal(state.character.time_offset_hours, 13);
+  await assert.rejects(close({ ...closeArgs, summary: "Testo cambiato" }), (error: any) => error.status === 409);
+  await assert.rejects(close({ ...closeArgs, proposal_token: "0".repeat(64) }), (error: any) => error.status === 409);
+
+  state.requestId = null; // Session closed by the site or before receipts existed.
+  await assert.rejects(close(), (error: any) => error.status === 409);
 });
 
 test("item and monster creation contracts mirror the manual Wiki persistence fields", async () => {

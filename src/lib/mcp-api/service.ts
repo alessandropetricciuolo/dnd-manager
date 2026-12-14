@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ApiError, validate, type EntityEnvelope } from "./contracts";
 import type { McpAuthContext } from "./auth";
-import { createHmac, timingSafeEqual, randomUUID } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual, randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { uploadImageToTelegram } from "@/lib/telegram-storage";
 import { executeMissionOperation, isMissionOperation } from "./missions";
@@ -52,7 +52,8 @@ function sessionClosePayload(a: Record<string, any>) {
     campaign_id: a.campaign_id, session_id: a.session_id,
     attendance: Object.fromEntries(Object.entries(a.attendance).sort(([left], [right]) => left.localeCompare(right))),
     xp_gained: a.xp_gained,
-    per_player_xp_awards: [...(a.per_player_xp_awards ?? [])].sort((left: any, right: any) => left.playerId.localeCompare(right.playerId)),
+    per_player_xp_awards: [...(a.per_player_xp_awards ?? [])].sort((left: any, right: any) => left.playerId.localeCompare(right.playerId))
+      .map(({ playerId, xp }) => ({ playerId, xp })),
     elapsed_hours: a.elapsed_hours, summary: a.summary.trim(), gm_private_notes: a.gm_private_notes?.trim() || null,
   };
 }
@@ -63,49 +64,105 @@ function makeSessionCloseToken(payload: unknown, updatedAt: string) {
   return createHmac("sha256", secret).update(JSON.stringify({ payload, updatedAt })).digest("hex");
 }
 
+async function closeSessionFromChat(
+  auth: McpAuthContext,
+  admin: ReturnType<typeof createSupabaseAdminClient>,
+  a: Record<string, any>,
+  completed: boolean,
+) {
+  const payload = sessionClosePayload(a);
+  const updatedAt = a.proposal_updated_at;
+  const token = a.proposal_token;
+  if (!completed) {
+    const expectedToken = makeSessionCloseToken(payload, updatedAt);
+    if (!timingSafeEqual(Buffer.from(expectedToken, "hex"), Buffer.from(token, "hex"))) {
+      throw new ApiError(409, "This close request does not match the reviewed proposal; prepare it again");
+    }
+  }
+  // An exact replay proves possession of the original signed request even after key rotation.
+  const requestId = createHash("sha256")
+    .update(JSON.stringify({ actor: auth.userId, payload, updatedAt, token }))
+    .digest("hex");
+  let hourPlan: Awaited<ReturnType<typeof buildSessionHourPlan>> = {
+    updates: [], calendarConfig: null, calendarBaseDate: null,
+  };
+  if (!completed) {
+    try {
+      hourPlan = await buildSessionHourPlan(admin, a.campaign_id, a.attendance, a.elapsed_hours);
+    } catch (error) {
+      throw new ApiError(503, error instanceof Error ? error.message : "Session hour plan failed");
+    }
+  }
+
+  const { data, error } = await admin.rpc("close_session_from_mcp" as never, {
+    p_session_id: a.session_id, p_campaign_id: a.campaign_id, p_actor_id: auth.userId,
+    p_request_id: requestId, p_expected_updated_at: completed ? null : updatedAt,
+    p_attendance: payload.attendance, p_xp_gained: payload.xp_gained,
+    p_per_player_xp_awards: payload.per_player_xp_awards,
+    p_summary: payload.summary, p_gm_private_notes: payload.gm_private_notes,
+    p_elapsed_hours: payload.elapsed_hours, p_hour_updates: hourPlan.updates,
+    p_calendar_config: hourPlan.calendarConfig, p_calendar_base_date: hourPlan.calendarBaseDate,
+  } as never);
+  if (error?.message === "session_close_not_authorized") throw notFound();
+  if (error?.message === "mcp_session_close_conflict") {
+    throw new ApiError(409, "Session was already closed by a different request; read the saved session with list_sessions");
+  }
+  if (error?.message === "mcp_session_close_stale") {
+    throw new ApiError(409, "Reviewed proposal is stale; prepare it again");
+  }
+  if (error?.message === "mcp_session_close_attendance_changed") {
+    throw new ApiError(409, "Session signups changed; review attendance and prepare it again");
+  }
+  const result = data as { replayed: boolean; receipt: Record<string, unknown> } | null;
+  if (error || !result?.receipt) throw new ApiError(503, "Session close result unavailable; retry the same confirmed proposal");
+
+  if (!result.replayed) {
+    try { await syncSessionToCampaignMemory(admin, a.session_id, { campaignId: a.campaign_id }); } catch { /* Indexing is best effort. */ }
+    void sendFeedbackRequestEmailsForSession(admin, a.campaign_id, a.session_id);
+    try {
+      revalidatePath(`/campaigns/${a.campaign_id}`);
+      revalidatePath("/dashboard");
+    } catch { /* The API can run outside a Next request cache context. */ }
+  }
+  return result.receipt;
+}
+
 async function executeSessionOperation(auth: McpAuthContext, operation: string, a: Record<string, any>, createAdmin = createSupabaseAdminClient) {
-  const campaign = await authorizeSessionMcp(auth, a.campaign_id);
+  await authorizeSessionMcp(auth, a.campaign_id);
   const admin: any = createAdmin();
   if (operation === "list_sessions" && !a.session_id) {
     const { data, error } = await admin.from("sessions").select("id,campaign_id,title,scheduled_at,status,session_summary,gm_private_notes,elapsed_hours,is_pre_closed,pre_closed_xp_gained,pre_closed_xp_awards").eq("campaign_id", a.campaign_id).order("scheduled_at", { ascending: false }).range(a.offset ?? 0, (a.offset ?? 0) + (a.limit ?? 20) - 1);
     if (error) throw new ApiError(503, "Session list lookup failed");
     return { sessions: data ?? [] };
   }
-  const sessionQuery = admin.from("sessions").select("id,campaign_id,title,scheduled_at,status,location,session_summary,gm_private_notes,elapsed_hours,is_pre_closed,pre_closed_xp_gained,pre_closed_xp_awards,updated_at").eq("campaign_id", a.campaign_id);
+  const sessionQuery = admin.from("sessions").select("id,campaign_id,title,scheduled_at,status,location,session_summary,gm_private_notes,elapsed_hours,is_pre_closed,pre_closed_xp_gained,pre_closed_xp_awards,updated_at,xp_draft_revision").eq("campaign_id", a.campaign_id);
   const { data: session, error: sessionError } = await sessionQuery.eq("id", a.session_id).maybeSingle();
   if (sessionError) throw new ApiError(503, "Session lookup failed");
   if (!session) throw notFound();
+  if (operation === "close_session") {
+    return closeSessionFromChat(auth, admin, a, session.status === "completed");
+  }
   const signupResult = await admin.from("session_signups").select("player_id,status").eq("session_id", a.session_id).order("signed_up_at");
   if (signupResult.error) throw new ApiError(503, "Session signup lookup failed");
   const signups = (signupResult.data ?? []).filter((row: any) => eligibleSignup(row.status));
   const playerIds: string[] = signups.map((row: any) => String(row.player_id));
-  const [profilesResult, charactersResult] = await Promise.all([
-    playerIds.length ? admin.from("profiles").select("id,display_name,first_name,last_name").in("id", playerIds) : Promise.resolve({ data: [], error: null }),
-    playerIds.length ? admin.from("campaign_characters").select("id,name,assigned_to,current_xp,time_offset_hours").eq("campaign_id", a.campaign_id).in("assigned_to", playerIds) : Promise.resolve({ data: [], error: null }),
-  ]);
-  if (profilesResult.error || charactersResult.error) throw new ApiError(503, "Session participant lookup failed");
-  const profileMap = new Map((profilesResult.data ?? []).map((row: any) => [row.id, row]));
-  const charactersByPlayer = new Map<string, any[]>();
-  for (const character of charactersResult.data ?? []) charactersByPlayer.set(character.assigned_to, [...(charactersByPlayer.get(character.assigned_to) ?? []), character]);
-  const participants = signups.map((row: any) => {
-    const profile: any = profileMap.get(row.player_id);
-    return { player_id: row.player_id, status: row.status, name: [profile?.first_name, profile?.last_name].filter(Boolean).join(" ").trim() || profile?.display_name || row.player_id, characters: charactersByPlayer.get(row.player_id) ?? [] };
-  });
-  if (operation === "list_sessions") return { session, participants };
-  if (operation === "close_session" && session.status === "completed") {
-    const [ledger, hourRows] = await Promise.all([
-      admin.from("session_xp_awards").select("campaign_id,player_id,character_id,xp_awarded,xp_after").eq("session_id", a.session_id).order("created_at"),
-      admin.from("session_hour_awards").select("character_id,hours_awarded,hours_before,hours_after,calendar_date_after").eq("session_id", a.session_id),
+  if (operation === "list_sessions") {
+    const [profilesResult, charactersResult] = await Promise.all([
+      playerIds.length ? admin.from("profiles").select("id,display_name,first_name,last_name").in("id", playerIds) : Promise.resolve({ data: [], error: null }),
+      playerIds.length ? admin.from("campaign_characters").select("id,name,assigned_to,current_xp,time_offset_hours").eq("campaign_id", a.campaign_id).in("assigned_to", playerIds) : Promise.resolve({ data: [], error: null }),
     ]);
-    if (ledger.error || hourRows.error) throw new ApiError(503, "Completed session readback failed");
-    return { success: true, already_closed: true, session, xp_ledger: ledger.data ?? [], hours: { characters: hourRows.data ?? [], reapplied: false } };
+    if (profilesResult.error || charactersResult.error) throw new ApiError(503, "Session participant lookup failed");
+    const profileMap = new Map((profilesResult.data ?? []).map((row: any) => [row.id, row]));
+    const charactersByPlayer = new Map<string, any[]>();
+    for (const character of charactersResult.data ?? []) charactersByPlayer.set(character.assigned_to, [...(charactersByPlayer.get(character.assigned_to) ?? []), character]);
+    const participants = signups.map((row: any) => {
+      const profile: any = profileMap.get(row.player_id);
+      return { player_id: row.player_id, status: row.status, name: [profile?.first_name, profile?.last_name].filter(Boolean).join(" ").trim() || profile?.display_name || row.player_id, characters: charactersByPlayer.get(row.player_id) ?? [] };
+    });
+    const { xp_draft_revision: _revision, ...listedSession } = session;
+    return { session: listedSession, participants };
   }
   if (session.status !== "scheduled") throw new ApiError(409, "Session is not scheduled; no changes applied");
-  if (operation === "close_session") {
-    const expectedToken = makeSessionCloseToken(sessionClosePayload(a), a.proposal_updated_at);
-    const suppliedToken = Buffer.from(a.proposal_token, "hex");
-    if (session.updated_at !== a.proposal_updated_at || suppliedToken.length !== 32 || !timingSafeEqual(Buffer.from(expectedToken, "hex"), suppliedToken)) throw new ApiError(409, "Reviewed proposal is stale or does not match this close request; prepare it again");
-  }
 
   const candidateIds = new Set(playerIds);
   const attendanceEntries = Object.entries(a.attendance) as [string, string][];
@@ -113,68 +170,27 @@ async function executeSessionOperation(auth: McpAuthContext, operation: string, 
   const perPlayerAwards = a.per_player_xp_awards ?? [];
   if (perPlayerAwards.some((award: any) => !candidateIds.has(award.playerId) || a.attendance[award.playerId] !== "attended")) throw new ApiError(400, "Per-player XP awards must target attending signups");
 
-  if (operation === "prepare_session_close") {
-    const { error } = await admin.rpc("save_session_preclose" as never, {
-      p_session_id: a.session_id, p_actor_id: auth.userId, p_attendance: a.attendance,
-      p_xp_gained: a.xp_gained, p_per_player_xp_awards: perPlayerAwards,
-    } as never);
-    if (error) throw new ApiError(503, "Session pre-close draft could not be saved");
-    const { data: draft } = await admin.from("sessions").select("id,status,is_pre_closed,pre_closed_xp_gained,pre_closed_xp_awards,updated_at").eq("id", a.session_id).maybeSingle();
-    if (!draft?.is_pre_closed) throw new ApiError(503, "Session pre-close draft readback failed");
-    const payload = sessionClosePayload(a);
-    const proposalToken = makeSessionCloseToken(payload, draft.updated_at);
-    return { proposal: { ...payload, proposal_token: proposalToken, proposal_updated_at: draft.updated_at }, draft_persisted: { is_pre_closed: draft.is_pre_closed, xp_gained: draft.pre_closed_xp_gained, per_player_xp_awards: draft.pre_closed_xp_awards }, ready_to_close: true };
-  }
-
-
-  const hours = Math.max(0, Math.floor(a.elapsed_hours));
-  let hourPlan: Awaited<ReturnType<typeof buildSessionHourPlan>>;
-  try {
-    hourPlan = await buildSessionHourPlan(admin, a.campaign_id, a.attendance, hours);
-  } catch (error) {
-    throw new ApiError(503, error instanceof Error ? error.message : "Session hour plan failed");
-  }
-
-  const { error: closeError } = await admin.rpc("close_session_with_xp_and_hours" as never, {
-    p_session_id: a.session_id, p_actor_id: auth.userId, p_attendance: a.attendance, p_xp_gained: a.xp_gained,
-    p_per_player_xp_awards: perPlayerAwards, p_summary: a.summary.trim(), p_gm_private_notes: a.gm_private_notes?.trim() || null,
-    p_elapsed_hours: hours, p_hour_updates: hourPlan.updates,
-    p_calendar_config: hourPlan.calendarConfig, p_calendar_base_date: hourPlan.calendarBaseDate,
+  const { data: revision, error } = await admin.rpc("save_session_xp_draft" as never, {
+    p_session_id: a.session_id,
+    p_actor_id: auth.userId,
+    p_draft: { attendance: a.attendance, xpGained: a.xp_gained, perPlayerXpAwards: perPlayerAwards },
+    p_expected_revision: session.xp_draft_revision,
   } as never);
-  if (closeError) throw new ApiError(503, "Session close failed");
-
-  const [sessionRead, awardsRead, hoursRead] = await Promise.all([
-    admin.from("sessions").select("id,campaign_id,status,session_summary,gm_private_notes,elapsed_hours,is_pre_closed").eq("id", a.session_id).maybeSingle(),
-    admin.from("session_xp_awards").select("campaign_id,player_id,character_id,xp_awarded,xp_after").eq("session_id", a.session_id).order("created_at"),
-    admin.from("session_hour_awards").select("character_id,hours_awarded,hours_before,hours_after,calendar_date_after").eq("session_id", a.session_id),
-  ]);
-  if (sessionRead.error || awardsRead.error || hoursRead.error || sessionRead.data?.campaign_id !== a.campaign_id || sessionRead.data?.status !== "completed" || sessionRead.data?.session_summary !== a.summary.trim() || sessionRead.data?.elapsed_hours !== hours || (sessionRead.data?.gm_private_notes ?? null) !== (a.gm_private_notes?.trim() || null)) throw new ApiError(503, "Session closed, but readback failed");
-  const expectedXp = new Map(perPlayerAwards.map((award: any) => [award.playerId, award.xp]));
-  const expectedPlayers = attendanceEntries.filter(([, status]) => status === "attended").map(([playerId]) => playerId);
-  const ledgerByPlayer = new Map((awardsRead.data ?? []).map((award: any) => [award.player_id, award]));
-  const xpLedgerVerified = ledgerByPlayer.size === expectedPlayers.length && expectedPlayers.every((playerId) => {
-    const award: any = ledgerByPlayer.get(playerId);
-    return !!award && award.campaign_id === a.campaign_id && award.xp_awarded === (expectedXp.has(playerId) ? expectedXp.get(playerId) : a.xp_gained);
-  });
-  if (!xpLedgerVerified) throw new ApiError(503, "Session closed, but XP ledger does not match the approved awards");
-  const hourLedger = (hoursRead.data ?? []) as any[];
-  const hourByCharacter = new Map(hourLedger.map((row) => [row.character_id, row]));
-  const hoursVerified = hourByCharacter.size === hourPlan.updates.length && hourPlan.updates.every((update) => {
-    const row = hourByCharacter.get(update.character_id);
-    return row && row.hours_awarded === hours && row.hours_before === update.expected_hours
-      && row.hours_after === update.next_hours
-      && Number(row.calendar_date_after?.year) === Number((update.calendar_current_date as any).year)
-      && Number(row.calendar_date_after?.month) === Number((update.calendar_current_date as any).month)
-      && Number(row.calendar_date_after?.day) === Number((update.calendar_current_date as any).day);
-  });
-  if (!hoursVerified) throw new ApiError(503, "Session closed, but hour ledger does not match the approved plan");
-  try { await syncSessionToCampaignMemory(admin, a.session_id, { campaignId: a.campaign_id }); } catch { /* Closure is already persisted; memory indexing is best effort. */ }
-  void sendFeedbackRequestEmailsForSession(admin, a.campaign_id, a.session_id);
-  try {
-    revalidatePath(`/campaigns/${a.campaign_id}`);
-    revalidatePath("/dashboard");
-  } catch { /* The API can run outside a Next request cache context. */ }
-  return { success: true, session: sessionRead.data, xp_ledger: awardsRead.data ?? [], hours: { requested: hours, characters: hourLedger, verified: true }, message: "Session, XP and character hours closed atomically and verified." };
+  if (error?.message === "xp_draft_conflict" || error?.message === "session_already_closed") {
+    throw new ApiError(409, "The session draft changed; read it and prepare the proposal again");
+  }
+  if (error) throw new ApiError(503, "Session pre-close draft could not be saved");
+  const { data: draft, error: draftError } = await admin.from("sessions")
+    .select("id,status,is_pre_closed,pre_closed_xp_gained,pre_closed_xp_awards,updated_at")
+    .eq("id", a.session_id).eq("xp_draft_revision", revision).maybeSingle();
+  if (draftError) throw new ApiError(503, "Session pre-close draft readback failed");
+  if (draft?.status !== "scheduled" || !draft.is_pre_closed) {
+    throw new ApiError(409, "The session draft changed; read it and prepare the proposal again");
+  }
+  const payload = sessionClosePayload(a);
+  const updatedAt = draft.updated_at.replace(/\+00:00$/, "Z");
+  const proposalToken = makeSessionCloseToken(payload, updatedAt);
+  return { proposal: { ...payload, proposal_token: proposalToken, proposal_updated_at: updatedAt }, draft_persisted: { is_pre_closed: draft.is_pre_closed, xp_gained: draft.pre_closed_xp_gained, per_player_xp_awards: draft.pre_closed_xp_awards }, ready_to_close: true };
 }
 
 async function getAccessibleCampaign(db: SupabaseClient, campaignId: string): Promise<{ id: string; type: string }> {

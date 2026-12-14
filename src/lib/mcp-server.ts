@@ -232,7 +232,7 @@ export function createBdMcpServer(auth: McpAuthContext) {
   };
   register("list_sessions", "List scheduled and completed sessions in the configured campaign, or read one session with its signups and stored close state.", { campaign_id: campaignId, session_id: entityId.optional(), limit: z.number().int().min(1).max(50).optional(), offset: z.number().int().min(0).max(10000).optional() }, true);
   register("prepare_session_close", "Save attendance and XP as a recoverable pre-close draft, and return a reviewable proposal. Public summary and GM notes are supplied by the caller; no text is generated here.", closeFields, false);
-  register("close_session", "Close a scheduled session using the token and timestamp returned for the exact reviewed proposal. Applies attendance, XP, public summary, private GM notes, and elapsed hours, then reads persisted state back.", { ...closeFields, confirm_close: z.literal(true), proposal_token: z.string().regex(/^[a-f0-9]{64}$/), proposal_updated_at: z.string().datetime() }, false);
+  register("close_session", "Close a scheduled session using the token and timestamp returned for the exact reviewed proposal. Applies attendance, XP, public summary, private GM notes, and elapsed hours. Retry the identical confirmed proposal to retrieve the stored receipt.", { ...closeFields, confirm_close: z.literal(true), proposal_token: z.string().regex(/^[a-f0-9]{64}$/), proposal_updated_at: z.string().datetime() }, false);
 
   return server;
 }
