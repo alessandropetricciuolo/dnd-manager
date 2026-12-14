@@ -3,7 +3,7 @@ import { z } from "zod";
 
 export const origin = "https://barberanddragons.com";
 export const resource = `${origin}/mcp/eldaria`;
-export const scope = "eldaria:wiki";
+export const scope = "eldaria:memory";
 export const metadataUrl = `${origin}/.well-known/oauth-protected-resource/mcp/eldaria`;
 export const museCallback = "https://agent.meta.ai/api/hatch/oauth/callback";
 export const noStore = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };

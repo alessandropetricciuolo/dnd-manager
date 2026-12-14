@@ -123,7 +123,10 @@ test("Muse-shaped OAuth discovery, registration, consent and Streamable HTTP", a
   assert.equal((await request(initialize)).status, 200);
   assert.equal((await handleEldariaMcp(mcpRequest(initialize, tokens.access_token, "https://example.test"), execute)).status, 403);
   const tools = await (await request({ method: "tools/list" })).json();
-  assert.deepEqual(tools.result.tools.map((tool: { name: string }) => tool.name), ["search_lore", "get_entity", "update_draft_line"]);
+  assert.deepEqual(tools.result.tools.map((tool: { name: string }) => tool.name), [
+    "search_memory", "get_session_summary", "create_memory_summary", "update_memory_summary",
+    "search_lore", "get_entity", "update_draft_line",
+  ]);
   const call = (name: string, args: object) => request({ method: "tools/call", params: { name, arguments: args } });
   const search = await (await call("search_lore", { query: "prova" })).json();
   assert.equal(search.result.structuredContent.entities[0].name, "Voce di prova");
@@ -135,7 +138,8 @@ test("Muse-shaped OAuth discovery, registration, consent and Streamable HTTP", a
     const rejected = await (await call(name, args)).json();
     assert.ok(rejected.error || rejected.result?.isError);
   }
-  assert.deepEqual(operations.filter((operation) => operation !== "authorize_transport"), ["search_lore"]);
+  await call("search_memory", {});
+  assert.deepEqual(operations.filter((operation) => operation !== "authorize_transport"), ["search_lore", "search_memory"]);
   revoked = true;
   assert.equal((await call("search_lore", { query: "prova" })).status, 401);
 });

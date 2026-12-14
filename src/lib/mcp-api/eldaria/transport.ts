@@ -7,7 +7,9 @@ import { enabled, hashCredential, isResourceHost, json, metadataUrl, origin, sco
 import { executeEldaria } from "@/lib/mcp-api/eldaria/service";
 
 export function createEldariaServer(tokenHash: string, execute = executeEldaria) {
-  const server = new McpServer({ name: "barber-and-dragons-eldaria", version: "1.0.0" });
+  const server = new McpServer({ name: "barber-and-dragons-eldaria", version: "1.0.0" }, {
+    instructions: "Per riassumere Eldaria, cerca nella memoria e leggi le fonti originali. Distingui i fatti giocati, le voci canoniche e le bozze. Cita le fonti leggibili e segnala le lacune. Salva le nuove sintesi solo come bozze riservate ai master.",
+  });
   const register = (name: string, description: string, schema: z.ZodRawShape, readOnly: boolean) => {
     server.registerTool(name, {
       description,
@@ -25,17 +27,35 @@ export function createEldariaServer(tokenHash: string, execute = executeEldaria)
     });
   };
 
-  register("search_lore", "Cerca voci Wiki di Eldaria per titolo o testo. Restituisce titoli e ID.", {
+  const pagination = {
     query: z.string().trim().min(1).max(200),
     limit: z.number().int().min(1).max(50).default(20),
     offset: z.number().int().min(0).max(10_000).default(0),
+  };
+  const id = z.string().uuid();
+  const revision = z.number().int().min(1).max(2_147_483_647);
+  const summary = {
+    title: z.string().trim().min(1).max(200),
+    body: z.string().min(1).max(30_000).regex(/^[^\u0000]+$/),
+    sources: z.array(z.object({ kind: z.enum(["wiki", "session_summary"]), id }).strict()).min(1).max(20),
+  };
+
+  register("search_memory", "Cerca insieme nella Wiki condivisa, nei resoconti delle sessioni concluse e nelle sintesi già salvate. Senza query, elenca le fonti aggiornate più di recente.", {
+    ...pagination, query: z.string().trim().max(200).default(""),
   }, true);
+  register("get_session_summary", "Legge il resoconto salvato alla chiusura di una sessione Eldaria.", { session_id: id }, true);
+  register("create_memory_summary", "Salva una nuova sintesi come bozza Wiki riservata ai master. Indica le voci Wiki originali e i resoconti di sessione effettivamente consultati.", summary, false);
+  register("update_memory_summary", "Aggiorna una bozza di sintesi creata dal tuo account. Usa la revisione corrente, conserva i riferimenti già registrati e aggiungi le nuove fonti originali consultate.", {
+    ...summary, entity_id: id, revision,
+  }, false);
+
+  register("search_lore", "Cerca voci Wiki di Eldaria per titolo o testo. Restituisce titoli e ID.", pagination, true);
   register("get_entity", "Legge il testo di una voce Wiki di Eldaria e la sua revisione corrente.", {
-    entity_id: z.string().uuid(),
+    entity_id: id,
   }, true);
   register("update_draft_line", "Sostituisce una sola riga della bozza riservata autorizzata. Usa la revisione restituita da get_entity. La prima riga è 1.", {
-    entity_id: z.string().uuid(),
-    revision: z.number().int().min(1).max(2_147_483_647),
+    entity_id: id,
+    revision,
     line_number: z.number().int().min(1).max(2_147_483_647),
     replacement: z.string().max(4000).regex(/^[^\r\n\u0000]*$/),
   }, false);

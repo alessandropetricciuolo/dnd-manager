@@ -71,6 +71,9 @@ const operationErrors = {
   unauthorized: [401, "Accesso MCP scaduto o revocato"],
   not_found: [404, "Voce non disponibile per questa operazione"],
   revision_conflict: [409, "Revisione cambiata. Rileggi la voce prima di modificare la bozza."],
+  invalid_summary: [400, "Titolo, corpo e fonti originali sono obbligatori."],
+  missing_previous_sources: [400, "Conserva i riferimenti già registrati nella bozza e aggiungi le eventuali nuove fonti."],
+  unavailable_sources: [404, "Una o più fonti non sono disponibili per questa sintesi."],
   invalid_line: [400, "Indica una riga esistente e un testo su una sola riga."],
 } as const;
 

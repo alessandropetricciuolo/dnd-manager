@@ -20,7 +20,7 @@ export default async function EldariaAuthorizationPage({ searchParams }: {
 
   return (
     <Consent message={account.grantId
-      ? "Muse potrà cercare e leggere la Wiki di Eldaria e modificare una sola riga alla volta della bozza autorizzata."
+      ? "Muse potrà leggere la Wiki condivisa e i resoconti delle sessioni di Eldaria, salvare e aggiornare le sue sintesi riservate ai master e correggere la bozza autorizzata."
       : "Questo account B&D non ha un accesso individuale al connettore Eldaria."}>
       {account.email && <p className="text-sm">Account B&D <strong>{account.email}</strong></p>}
       <form className="flex flex-wrap gap-3" action="/mcp/eldaria/decision" method="post">
