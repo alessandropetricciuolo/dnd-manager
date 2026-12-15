@@ -61,6 +61,7 @@ test("database enforces the GM grant, Wiki boundaries, revision and OAuth token 
   `);
   await db.exec(await readFile("supabase/migrations/20260910140000_mcp_admin_only.sql", "utf8"));
   await db.exec(await readFile(migration, "utf8"));
+  await db.exec(await readFile("supabase/migrations/20261215064137_eldaria_mcp_optional_draft.sql", "utf8"));
 
   const original = { body: "prima\r\nRiga prova\r\ndopo\r\n", description: "Preservare" };
   for (const [kind, id] of Object.entries(entries)) {
@@ -179,10 +180,14 @@ test("database enforces the GM grant, Wiki boundaries, revision and OAuth token 
   assert.equal((await wiki("update_memory_summary", { ...changed, sources: [sources[1]] })).error, "missing_previous_sources");
   assert.equal((await wiki("update_memory_summary", changed)).entity.revision, 2);
   assert.equal((await wiki("update_memory_summary", changed)).error, "revision_conflict");
-  await db.query("INSERT INTO eldaria_mcp_grants (user_id,draft_id) VALUES ($1,$2)", [secondGm, entries.draft]);
+  await db.query("INSERT INTO eldaria_mcp_grants (user_id) VALUES ($1)", [secondGm]);
   await createSession(secondGm, "another-code");
   assert.equal(await exchange("authorization_code", "another-code", "another-access", "another-refresh"), true);
   assert.equal((await wiki("get_entity", { entity_id: created.id }, "another-access")).entity.body, changed.body);
+  assert.equal((await wiki("get_entity", { entity_id: entries.draft }, "another-access")).entity.id, entries.draft);
+  assert.equal((await wiki("update_draft_line",
+    { entity_id: entries.draft, revision: 3, line_number: 2, replacement: "Tentativo" }, "another-access")).error, "not_found");
+  assert.equal((await wiki("get_entity", { entity_id: entries.admin }, "another-access")).error, "not_found");
   assert.equal((await wiki("update_memory_summary", { ...changed, revision: 2 }, "another-access")).error, "not_found");
   await db.exec("RESET ROLE");
   await db.query("INSERT INTO campaign_memory_chunks VALUES ($1, 'wiki', $2, false)", [ELDARIA_CAMPAIGN_ID, created.id]);

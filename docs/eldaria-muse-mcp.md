@@ -1,6 +1,6 @@
 # Connettore Eldaria per Muse
 
-**Stato: endpoint in produzione dal 14 dicembre 2026.** Il [deploy da `a8d21a3`](https://vercel.com/alessandropetricciuolos-projects/barberanddragons.com/8htH4gLs66kGEKQqLJ3MZ5HXJEYR) usa la migrazione Supabase `20261214154018`. Concessione individuale e collaudo iPhone da eseguire. Registro [INT-01, AI-05, SES-04 e LOR-03](FUNZIONALITA.md).
+**Stato: endpoint in produzione dal 14 dicembre 2026.** Il [deploy da `a8d21a3`](https://vercel.com/alessandropetricciuolos-projects/barberanddragons.com/8htH4gLs66kGEKQqLJ3MZ5HXJEYR) usa la migrazione Supabase `20261214154018`. Prima concessione individuale attiva dal 15 dicembre 2026 con migrazione `20261215064203`. Collaudo iPhone da eseguire. Registro [INT-01, AI-05, SES-04 e LOR-03](FUNZIONALITA.md).
 
 ## Configurazione in produzione
 
@@ -31,7 +31,17 @@ La migrazione crea le tabelle senza grant. L’endpoint resta disabilitato finch
 
 ### Concessione e revoca dopo l’approvazione
 
-Individuare in B&D l’UUID del profilo GM e quello di una bozza di collaudo riservata ai master. Verificare che il contenuto sia una bozza effettiva. Alcune voci già consolidate possono avere lo stato tecnico `draft`. Applicare la migrazione prima di configurare l’endpoint e concedere l’accesso. Con un operatore autorizzato, sostituire i segnaposto nel comando seguente. Il risultato deve contenere esattamente il profilo GM e la bozza approvati.
+Il grant può essere concesso senza assegnare una bozza. In quel caso rimangono disponibili la lettura della memoria e il flusso delle sintesi. La modifica diretta di una voce Wiki esistente richiede una bozza assegnata al profilo.
+
+```sql
+INSERT INTO public.eldaria_mcp_grants (user_id)
+SELECT id
+FROM public.profiles
+WHERE id = '<UUID_MASTER>'::uuid AND role = 'gm'
+RETURNING user_id, draft_id;
+```
+
+Per concedere anche la modifica di una riga di una bozza di collaudo, individuare in B&D l’UUID del profilo GM e quello della bozza riservata ai master. Verificare che il contenuto sia una bozza effettiva. Alcune voci già consolidate possono avere lo stato tecnico `draft`. Applicare la migrazione prima di configurare l’endpoint e concedere l’accesso. Con un operatore autorizzato, sostituire i segnaposto nel comando seguente. Il risultato deve contenere esattamente il profilo GM e la bozza approvati.
 
 ```sql
 INSERT INTO public.eldaria_mcp_grants (user_id, draft_id)
@@ -76,7 +86,7 @@ Il 14 dicembre 2026 il dominio di produzione ha risposto con il challenge `401`,
 
 1. Prima della concessione, verificare via HTTPS il `401` e la discovery OAuth. Dopo la concessione, chiedere a Muse dall’iPhone di creare il connettore personalizzato con l’URL della risorsa, OAuth e Streamable HTTP. Aprire il login nel browser e autorizzare con l’account B&D del master. Password ed eventuali verifiche si completano nel login B&D.
 2. In Muse cercare una voce Eldaria già leggibile dal master. Aprirla via `get_entity` e confrontarla con la pagina B&D. Conservare come evidenza operazione ed esito, senza riportare il contenuto riservato.
-3. Dal sito salvare il testo iniziale e la revisione della sola bozza di collaudo, poi leggerla da Muse. Chiedere di sostituire una riga indicata con un testo concordato. Dal sito ricaricare la Wiki, confrontare il testo con la copia iniziale e accertare che il diff contenga una sola riga. Verificare che la revisione sia salita di uno e che l’audit riporti il profilo GM. Usare esclusivamente la bozza di collaudo per le scritture.
-4. Provare letture dirette per UUID di una voce Solo Admin, un documento di campagna e una voce di un’altra campagna. Usare gli ID verificati da Alessandro senza condividere titoli o testo riservati. Verificare che la ricerca di controllo ometta le voci escluse. Cercare anche un resoconto di sessione conclusa e confrontarlo con lo storico B&D. Verificare che Muse esponga soltanto i sette strumenti di lettura e scrittura previsti. Provare sulla bozza di collaudo una chiamata di modifica con la revisione precedente e verificare che rimanga identica.
+3. Se al profilo è stata assegnata una bozza di collaudo, dal sito salvare il testo iniziale e la revisione della sola bozza di collaudo, poi leggerla da Muse. Chiedere di sostituire una riga indicata con un testo concordato. Dal sito ricaricare la Wiki, confrontare il testo con la copia iniziale e accertare che il diff contenga una sola riga. Verificare che la revisione sia salita di uno e che l’audit riporti il profilo GM. Usare esclusivamente la bozza di collaudo per le scritture.
+4. Provare letture dirette per UUID di una voce Solo Admin, un documento di campagna e una voce di un’altra campagna. Usare gli ID verificati da Alessandro senza condividere titoli o testo riservati. Verificare che la ricerca di controllo ometta le voci escluse. Cercare anche un resoconto di sessione conclusa e confrontarlo con lo storico B&D. Verificare che Muse esponga soltanto i sette strumenti di lettura e scrittura previsti. Se è stata assegnata una bozza di collaudo, provare una modifica con la revisione precedente e verificare che rimanga identica.
 5. Creare da Muse una sintesi di collaudo a partire dalla voce condivisa e dal resoconto. Dal sito verificare testo, visibilità Master, stato bozza e assenza di modifiche al resoconto originale. Per il controllo di accesso tentare di citare una fonte Solo Admin e verificare che la sintesi non venga salvata. Provare la riclassificazione esclusivamente su una fonte sintetica di collaudo.
 6. Revocare il grant e ripetere una ricerca dalla stessa connessione Muse. Registrare il rifiuto della chiamata successiva e del rinnovo o nuovo consenso. Verificare che il master acceda ancora normalmente alla Wiki dal sito. Lasciare revocato l’accesso al termine del collaudo finché Alessandro decide di riattivarlo.
