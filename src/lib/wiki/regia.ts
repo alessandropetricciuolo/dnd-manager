@@ -209,7 +209,7 @@ export function buildCatalog(data: RegiaData) {
     cached.set(id, result);
     return result;
   }
-  return { entries, media, all, related, territories: groupCities(index) };
+  return { entries, media, all, related, index, territories: groupCities(index) };
 }
 export function searchEntries(all: Entry[], query: string) {
   const words = clean(query).split(" ").filter(Boolean);

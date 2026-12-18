@@ -905,3 +905,62 @@
 .regia-v2 .tile-copy .context-note {
   margin: -4px 9px 9px;
 }
+
+.regia-v2 .extra-ui {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.regia-v2 .extra-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.regia-v2 .extra-ui :is(select, input, textarea) {
+  font: inherit;
+  color: #eee7dc;
+  width: 100%;
+  min-width: 0;
+  background: #141315;
+  padding: 9px;
+  border: 1px solid #494043;
+  border-radius: 5px;
+  outline-color: var(--gold);
+}
+.regia-v2 .extra-ui textarea {
+  resize: vertical;
+  line-height: 1.45;
+}
+.regia-v2 .extra-tools :is(select, input) {
+  flex: 1 1 145px;
+}
+.regia-v2 .extra-form,
+.regia-v2 .extra-form label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.regia-v2 .extra-form label {
+  font-size: 13px;
+  color: var(--gold);
+}
+.regia-v2 .extra-form {
+  gap: 14px;
+  border-block: 1px solid var(--line);
+  padding: 14px 0;
+}
+.regia-v2 .extra-history {
+  display: grid;
+  gap: 10px;
+  font-size: 13px;
+}
+.regia-v2 .extra-history p {
+  margin-bottom: 5px;
+  color: var(--muted);
+}
+.regia-v2 .extra-ui [role="alert"] {
+  color: #f7bba4;
+}

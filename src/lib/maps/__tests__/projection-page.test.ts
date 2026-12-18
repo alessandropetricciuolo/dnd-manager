@@ -11,6 +11,7 @@ import * as videos from "../../wiki/videos";
 const id = (n: number) =>
   "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
 const keys = [
+  "extra-" + id(10),
   "map-" + id(1),
   id(2),
   "pg-" + id(3),
@@ -19,6 +20,7 @@ const keys = [
   "map-" + id(6),
   id(7),
   id(8),
+  "extra-" + id(11),
 ];
 async function project(role: string) {
   const base = {
@@ -28,6 +30,10 @@ async function project(role: string) {
   };
   const wiki = { ...base, is_campaign_document: false, archived_at: null };
   const rows: Record<string, Record<string, unknown>[]> = {
+    regia_extras: [
+      { ...base, id: id(10), name: "Elio", notes: "GM ONLY" },
+      { ...base, id: id(11), campaign_id: "B" },
+    ],
     profiles: [{ id: "user", role }],
     maps: [
       { ...base, id: id(1) },
@@ -116,8 +122,9 @@ async function project(role: string) {
 test("external display preserves order and filters private, archived and cross-campaign media", async () => {
   for (const role of ["gm", "admin"]) {
     const result = await project(role);
+    assert.ok(!JSON.stringify(result).includes("GM ONLY"));
     const [presence, grid] = result.props.children;
-    const allowed = keys.slice(0, role === "admin" ? 5 : 4);
+    const allowed = keys.slice(0, role === "admin" ? 6 : 5);
     assert.deepEqual(Array.from(presence.props.itemIds), allowed);
     assert.deepEqual(
       Array.from(grid.props.children, (e: { key: string }) => e.key),

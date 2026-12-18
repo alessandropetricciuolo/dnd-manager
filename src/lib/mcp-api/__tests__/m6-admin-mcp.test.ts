@@ -439,3 +439,27 @@ test("session access requires campaign ownership or Admin, not a global GM role"
   const result: any = await executeContent(owner, { operation: "list_sessions", args: { campaign_id: campaign } }, { createAdmin: () => owner.db });
   assert.deepEqual(result.sessions, []);
 });
+
+test("private extras require Admin, a real portrait and a city, with no Wiki writes", async () => {
+  const args = { campaign_id: campaign, city_id: entityId, name: "Elio", filename: "portrait.png", mime_type: "image/png", data_base64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9WQAAAAASUVORK5CYII=" };
+  const request = { operation: "create_extra", args };
+  for (const patch of [{ name: "" }, { venue_id: "bad" }, { city_id: undefined }, { data_base64: "dGVzdA==" }, { notes: "private" }]) {
+    assert.throws(() => validate({ ...request, args: { ...args, ...patch } }), ApiError);
+  }
+  await assert.rejects(executeContent(nonAdmin(fakeDb([]).db), request), ApiError);
+  const city = { id: entityId };
+  const existing = fakeDb([{ id: campaign }, city, [], [{ id: entityId }], []]);
+  let uploads = 0;
+  const deps = { uploadImage: async () => { uploads++; return "portrait"; } };
+  await assert.rejects(executeContent(admin(existing.db), request, deps), (e: ApiError) => e.status === 409);
+  assert.equal(uploads, 0);
+  const created = { id: entityId, name: "Elio", city_id: entityId };
+  const fresh = fakeDb([{ id: campaign }, city, [], [], [], created]);
+  assert.deepEqual(await executeContent(admin(fresh.db), request, deps), { extra: created });
+  assert.equal(uploads, 1);
+  assert.equal(fresh.calls.filter(c=>c[0]==="insert").length, 1);
+  assert.equal(fresh.calls.filter(c=>c[0]==="from").at(-1)?.[1], "regia_extras");
+  const list = fakeDb([{ id: campaign }, [created]]);
+  assert.deepEqual(await executeContent(admin(list.db), {operation:"list_extras",args:{campaign_id:campaign,limit:1}}), {extras:[created],next_offset:1});
+  assert.ok(!JSON.stringify(list.calls).includes("notes"));
+});

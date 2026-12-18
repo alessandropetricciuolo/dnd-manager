@@ -1,3 +1,4 @@
+import { ProjectedPortrait } from "@/components/gm/projected-portrait";
 import { getWikiImages, parseWikiImageKey } from "@/lib/wiki/images";
 import { getWikiVideos, parseWikiVideoKey } from "@/lib/wiki/videos";
 import { ProjectedVideo } from "@/components/gm/projected-video";
@@ -63,6 +64,7 @@ export default async function MultiImageProjectionPage({
         parseWikiImageKey(s) !== null ||
         parseWikiVideoKey(s) !== null ||
         parseMapProjectionKey(s) !== null ||
+        (s.startsWith("extra-") && UUID_REGEX.test(s.slice(6))) ||
         (s.startsWith("pg-") && UUID_REGEX.test(s.slice(3))),
     );
 
@@ -78,6 +80,9 @@ export default async function MultiImageProjectionPage({
     .filter((s) => s.startsWith("pg-"))
     .map((s) => s.slice(3));
 
+  const session = typeof sp.session === "string" && UUID_REGEX.test(sp.session) ? sp.session : "";
+  const extraIds = orderedIds.filter(s => s.startsWith("extra-")).map(s => s.slice(6));
+  const portraitIds = [...extraIds, ...(session ? wikiIds : [])];
   let wikiQuery =
     wikiIds.length > 0
       ? supabase
@@ -95,7 +100,7 @@ export default async function MultiImageProjectionPage({
         .eq("campaign_id", campaignId).in("id", mapIds)
     : null;
   if (mapQuery && profile?.role !== "admin") mapQuery = mapQuery.eq("admin_only", false);
-  const [wikiRes, charRes, mapRes] = await Promise.all([
+  const [wikiRes, charRes, mapRes, portraitRes] = await Promise.all([
     wikiQuery ?? Promise.resolve({ data: [] }),
     characterIds.length > 0
       ? supabase
@@ -105,8 +110,11 @@ export default async function MultiImageProjectionPage({
           .in("id", characterIds)
       : Promise.resolve({ data: [] }),
     mapQuery ?? Promise.resolve({ data: [] }),
+    portraitIds.length ? supabase.from("regia_extras").select("id,name,image_url")
+      .eq("campaign_id",campaignId).in("id",portraitIds) : Promise.resolve({data:[]}),
   ]);
 
+  const portraits = new Map((portraitRes.data ?? []).map(row => [row.id,row]));
   const wikiById = new Map(
     (
       (wikiRes.data ?? []) as {
@@ -136,7 +144,11 @@ export default async function MultiImageProjectionPage({
   const images: ProjectedImage[] = [];
   for (const rawId of orderedIds) {
     const mapId = parseMapProjectionKey(rawId);
-    if (mapId) {
+    if (rawId.startsWith("extra-")) {
+      const row = portraits.get(rawId.slice(6));
+      const imageUrl = mapProjectionImageUrl(row?.image_url ?? null);
+      if (row && imageUrl) images.push({key:rawId,name:row.name,image_url:imageUrl,telegram_fallback_id:null});
+    } else if (mapId) {
       const row = mapById.get(mapId);
       const imageUrl = mapProjectionImageUrl(row?.image_url ?? null);
       if (row && imageUrl) {
@@ -203,7 +215,9 @@ export default async function MultiImageProjectionPage({
             key={img.key}
             className="relative flex min-h-0 min-w-0 items-center justify-center overflow-hidden"
           >
-            {img.video_url ? <ProjectedVideo src={img.video_url} title={img.name} /> : <DualSourceImage
+            {img.video_url ? <ProjectedVideo src={img.video_url} title={img.name} /> : session && img.image_url && portraits.has(img.key.replace(/^extra-/, "")) ?
+              <ProjectedPortrait key={session + img.key} campaign={campaignId} session={session}
+                id={img.key.replace(/^extra-/, "")} name={img.name} url={img.image_url} /> : <DualSourceImage
               driveUrl={img.image_url ?? undefined}
               telegramFallbackId={img.telegram_fallback_id ?? undefined}
               alt={img.name}

@@ -1,6 +1,6 @@
 export const entityKinds = ["campaign", "npc", "location", "faction", "quest", "item", "event", "session", "lore", "player_character", "monster"] as const;
 export const statuses = ["draft", "proposed", "canonical", "deprecated"] as const;
-export const operations = ["search_lore", "get_entity", "read_entity_images", "read_map_image", "list_wiki_relationships", "upsert_wiki_relationship", "search_maps", "get_map", "create_lore", "create_npc", "create_location", "create_item", "create_monster", "update_entity", "upload_asset", "attach_asset", "upload_entity_image", "upload_map", "upload_map_image", "set_status",
+export const operations = ["list_extras", "create_extra", "search_lore", "get_entity", "read_entity_images", "read_map_image", "list_wiki_relationships", "upsert_wiki_relationship", "search_maps", "get_map", "create_lore", "create_npc", "create_location", "create_item", "create_monster", "update_entity", "upload_asset", "attach_asset", "upload_entity_image", "upload_map", "upload_map_image", "set_status",
   "search_missions", "get_mission", "create_mission", "update_mission", "set_mission_status", "complete_mission", "reopen_mission", "delete_mission",
   "list_mission_encounters", "create_mission_encounter", "update_mission_encounter", "delete_mission_encounter", "replace_encounter_monsters", "link_mission_resource", "list_mission_resources",
   "list_sessions", "prepare_session_close", "close_session"] as const;
@@ -31,6 +31,8 @@ export class ApiError extends Error {
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const fields: Record<Operation, string[]> = {
+  list_extras: ["city_id", "limit", "offset"],
+  create_extra: ["name", "city_id", "venue_id", "filename", "mime_type", "data_base64"],
   search_lore: ["query", "limit", "offset", "admin_only", "collection"],
   get_entity: ["entity_id", "admin_only"],
   read_entity_images: ["entity_id", "admin_only", "offset", "limit"],
@@ -74,7 +76,7 @@ export function validate(raw: unknown): { operation: Operation; args: Record<str
   if (!args || typeof args !== "object" || Array.isArray(args) || typeof args.campaign_id !== "string" || !uuid.test(args.campaign_id)) return fail();
   const operation = r.operation as Operation;
   if (Object.keys(args).some((key) => key !== "campaign_id" && !fields[operation].includes(key))) return fail();
-  for (const key of ["entity_id", "asset_id", "map_id", "source_id", "target_id", "target_map_id", "mission_id", "guild_id", "encounter_id", "resource_id"]) if (args[key] !== undefined && (typeof args[key] !== "string" || !uuid.test(args[key]))) return fail();
+  for (const key of ["city_id", "venue_id", "entity_id", "asset_id", "map_id", "source_id", "target_id", "target_map_id", "mission_id", "guild_id", "encounter_id", "resource_id"]) if (args[key] !== undefined && (typeof args[key] !== "string" || !uuid.test(args[key]))) return fail();
   if (["prepare_session_close", "close_session"].includes(operation) && (typeof args.session_id !== "string" || !uuid.test(args.session_id))) return fail();
   if (operation === "list_sessions" && args.session_id !== undefined && (typeof args.session_id !== "string" || !uuid.test(args.session_id))) return fail();
   if (operation === "list_sessions" && ((args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 50)) || (args.offset !== undefined && (!Number.isInteger(args.offset) || args.offset < 0 || args.offset > 10000)))) return fail();
@@ -110,7 +112,8 @@ export function validate(raw: unknown): { operation: Operation; args: Record<str
     if (args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 50)) return fail();
     if (args.offset !== undefined && (!Number.isInteger(args.offset) || args.offset < 0 || args.offset > 10000)) return fail();
   }
-  if (operation === "list_wiki_relationships") {
+  if (operation === "create_extra" && (!args.city_id || !args.name || args.name.length > 120)) return fail();
+  if (operation === "list_extras" || operation === "list_wiki_relationships") {
     if (args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 100)) return fail();
     if (args.offset !== undefined && (!Number.isInteger(args.offset) || args.offset < 0 || args.offset > 10000)) return fail();
   }
@@ -180,7 +183,7 @@ export function validate(raw: unknown): { operation: Operation; args: Record<str
   if (operation === "upload_map_image") {
     if (args.map_id === undefined || typeof args.expected_updated_at !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(args.expected_updated_at) || !Number.isFinite(Date.parse(args.expected_updated_at))) return fail();
   }
-  if (operation === "upload_entity_image" || operation === "upload_map_image") {
+  if (operation === "upload_entity_image" || operation === "upload_map_image" || operation === "create_extra") {
     if (args.mode !== undefined && !["primary", "gallery"].includes(args.mode)) return fail();
     if (args.title !== undefined && (typeof args.title !== "string" || args.title.length > 200)) return fail();
     if (typeof args.filename !== "string" || args.filename.length > 120 || !/^[\w .-]+$/.test(args.filename) || args.filename.includes("..")) return fail();

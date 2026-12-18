@@ -52,9 +52,12 @@ import { DualSourceImage } from "@/components/dual-source-image";
 import { DownloadAllImagesButton } from "@/components/media/download-all-images-button";
 import { DownloadImageButton } from "@/components/media/download-image-button";
 import { useProjectedImageIds } from "./projection-presence";
+import { ExtraGallery, ExtraDetail, useExtras } from "./regia-extras";
+import { extraPlaces } from "@/lib/wiki/extras";
 import "./regia-v2.css";
 
 type Props = {
+  sessionId: string | null;
   campaignId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -134,6 +137,7 @@ const label = (e: Entry) =>
     map: "Mappa",
     location: "Luogo",
     npc: "PNG",
+    extra: "Comparsa",
     pg: "PG",
     monster: "Mostro",
     item: "Oggetto",
@@ -186,6 +190,7 @@ function RegiaLoader(props: Props) {
         {data ? (
           <Workspace
             key={data.viewerId}
+            sessionId={props.sessionId}
             data={data}
             campaignId={campaignId}
             busy={busy}
@@ -218,7 +223,9 @@ function Workspace({
   busy,
   error,
   long,
+  sessionId,
 }: {
+  sessionId: string | null;
   campaignId: string;
   data: RegiaData;
   reload: () => void;
@@ -241,7 +248,16 @@ function Workspace({
   const [full, setFull] = useState(false);
   const live = useProjectedImageIds(campaignId);
   const catalog = useMemo(() => buildCatalog(data), [data]);
-  const { entries, media, all, related } = catalog;
+  const { entries, all, related } = catalog;
+  const archive = useExtras(campaignId, sessionId, data);
+  const showingExtras = v.filter === "extras";
+  const places = useMemo(() => extraPlaces(data.geo, catalog.index), [data, catalog]);
+  const place = places.context(v.context);
+  const media = useMemo(() => {
+    const merged = new Map(catalog.media);
+    for (const entry of archive.entries.values()) merged.set(entry.id, entry.media[0]);
+    return merged;
+  }, [catalog, archive.entries]);
   const selection = staged.filter((id) => media.has(id));
   const context = entries.get(v.context);
   const list = useMemo(() => {
@@ -259,10 +275,13 @@ function Workspace({
       : base;
   }, [v.context, v.query, v.mission, v.filter, all, related]);
   const items = v.filter ? list.filter((e) => e.type === v.filter) : list;
-  const current =
+  const selectedExtra = archive.entries.get(v.selected);
+  const current = showingExtras ? selectedExtra :
     entries.get(v.selected) ??
     (v.query || v.filter || v.mission ? items[0] : (context ?? items[0]));
-  const currentNote = list.find(entry => entry.id === current?.id)?.contextNote;
+  const record = current && archive.data.extras.find(x =>
+    current.type === "extra" ? "extra-" + x.id === current.id : x.promoted_id === current.id);
+  const currentNote = showingExtras ? selectedExtra?.contextNote : list.find(entry => entry.id === current?.id)?.contextNote;
   const image =
     current?.media.find((m) => m.id === v.mediaId) ?? current?.media[0];
   const contextImage = context?.media[0];
@@ -392,8 +411,8 @@ function Workspace({
   function select(e: Entry) {
     setMobile("detail");
 
-    edit({ selected: e.id, mediaId: "" }, false, {
-      recent: [e.id, ...recent.filter((id) => id !== e.id)].slice(0, 10),
+    edit({ ...(showingExtras && e.type !== "extra" ? {filter:""} : {}), selected: e.id, mediaId: "" }, false, {
+      recent: e.type === "extra" ? recent : [e.id, ...recent.filter((id) => id !== e.id)].slice(0, 10),
     });
   }
   function toggle(id: string) {
@@ -408,7 +427,7 @@ function Workspace({
         "/campaigns/" +
           campaignId +
           "/gm-only/regia-immagini/proiezione?items=" +
-          valid.join(","),
+          valid.join(",") + (archive.active ? "&session=" + encodeURIComponent(archive.active.id) : ""),
         "PlayerScreenWindow",
       );
       if (!popup) {
@@ -430,12 +449,12 @@ function Workspace({
           className={"card " + (e.id === current?.id ? "chosen" : "")}
           title={e.name + " · " + label(e)}
           onClick={() => select(e)}
-          onDoubleClick={() => go(e.id)}
+          onDoubleClick={() => e.type !== "extra" && go(e.id)}
           onMouseDown={(ev) => {
             if (ev.button === 1) ev.preventDefault();
           }}
           onAuxClick={(ev) => {
-            if (ev.button === 1) addTab(e.id);
+            if (ev.button === 1 && e.type !== "extra") addTab(e.id);
           }}
         >
           <Pic item={item} />
@@ -686,7 +705,7 @@ function Workspace({
               <div className="fill">
                 <small>{label(context)}</small>
                 <h1>{context.name}</h1>
-                <span className="muted">{list.length} voci collegate</span>
+                {!showingExtras && <span className="muted">{list.length} voci collegate</span>}
               </div>
               <Tool
                 label={"Consulta " + context.name}
@@ -704,6 +723,10 @@ function Workspace({
             >
               Tutte
             </button>
+            <button className={showingExtras ? "on" : ""} onClick={() => {
+              resetPanel();
+              edit({filter:"extras", query:"", mission:"", selected:""});
+            }}>Comparse</button>
             {groups.map((g) => (
               <button
                 key={g.id}
@@ -721,7 +744,10 @@ function Workspace({
               {v.compact ? <LayoutGrid /> : <List />}
             </Tool>
           </div>
-          {!items.length ? (
+          {showingExtras ? (
+            <ExtraGallery key={JSON.stringify([active,v.context,sessionId])} archive={archive} places={places}
+              city={place.city} venue={place.venue} select={select} tile={tile} />
+          ) : !items.length ? (
             <p className="empty">
               Nessuna voce in questa selezione. Cerca in tutta la campagna.
             </p>
@@ -750,8 +776,8 @@ function Workspace({
         <article className={mobile === "detail" ? "show" : ""}>
           <div className="pinned">
             <div className="row">
-              <small className="fill">Scheda Wiki</small>
-              {current && (
+              <small className="fill">{showingExtras ? "Comparsa" : "Scheda Wiki"}</small>
+              {current && !showingExtras && (
                 <Tool
                   label="Apri in nuova scheda"
                   run={() => addTab(current.id)}
@@ -800,7 +826,7 @@ function Workspace({
                   {current.admin ? " · Solo Admin" : ""}
                 </small>
                 <h2>{current.name}</h2>
-                {currentNote && <span className="context-note">{currentNote} · {context?.name}</span>}
+                {currentNote && <span className="context-note">{currentNote} · {showingExtras ? archive.active?.party ?? "Sessione" : context?.name}</span>}
                 {current.media.length > 1 && (
                   <div className="tray">
                     {current.media.map((m) => (
@@ -839,14 +865,14 @@ function Workspace({
                       )}
                     </Tool>
                   )}
-                  <Tool
+                  {!showingExtras && <Tool
                     label="Esplora collegamenti"
                     style="frame fill"
                     run={() => go(current.id)}
                   >
                     <Compass />
                     Esplora
-                  </Tool>
+                  </Tool>}
                 </div>
                 {image && (
                   <div className="row direct">
@@ -872,6 +898,12 @@ function Workspace({
                     )}
                   </div>
                 )}
+                {record && <ExtraDetail key={record.id + "-" + record.revision} archive={archive} x={record} places={places}
+                  promoted={(id) => {
+                    edit({selected:id,filter:"",query:"",mission:""});
+                    reload();
+                  }}
+                />}
                 {current.body.length > 250 ? (
                   <details>
                     <summary>Leggi la scheda completa</summary>

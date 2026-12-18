@@ -57,6 +57,8 @@ export function createBdMcpServer(auth: McpAuthContext) {
     });
   };
 
+  register("list_extras", "List campaign extras, including promoted identities, without GM notes or session history.", { campaign_id: campaignId, city_id: entityId.optional(), limit: z.number().int().min(1).max(100).optional(), offset: z.number().int().min(0).max(10000).optional() }, true);
+  register("create_extra", "Create one unique campaign extra with a portrait, city map ID and optional Wiki location ID. PNG, JPEG or WebP up to 3 MiB. No Wiki entry.", { campaign_id: campaignId, city_id: entityId, venue_id: entityId.optional(), name: z.string().trim().min(1).max(120), filename: z.string().min(1).max(120), mime_type: z.enum(["image/png","image/jpeg","image/webp"]), data_base64: z.string().min(1).max(4194304) }, false);
   register("search_lore", "Search campaign content. Defaults to Wiki; collection=documents reads Admin-only campaign documents; collection=all includes both. Protected rows require admin_only=true.", {
     campaign_id: campaignId,
     query: z.string().min(1).max(200),

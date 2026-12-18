@@ -320,7 +320,7 @@ function LegacyWorkspace({
           campaignId={campaignId}
           currentUserId={currentUserId}
         />
-        <RegiaSheet open={galleryOpen} onOpenChange={setGalleryOpen} campaignId={campaignId} campaignType={campaignType} />
+        <RegiaSheet sessionId={selectedSessionId ?? null} open={galleryOpen} onOpenChange={setGalleryOpen} campaignId={campaignId} campaignType={campaignType} />
         <GmAudioForgeSheet
           open={audioForgeOpen}
           onOpenChange={setAudioForgeOpen}

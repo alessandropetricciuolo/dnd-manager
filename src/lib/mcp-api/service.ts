@@ -1,3 +1,4 @@
+import { createExtra, extraColumns } from "@/lib/wiki/extra-store";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ApiError, validate, type EntityEnvelope } from "./contracts";
 import type { McpAuthContext } from "./auth";
@@ -213,6 +214,18 @@ export async function executeContent(
   assertMcpScope(auth);
   const campaign = await getAccessibleCampaign(auth.db, a.campaign_id);
   const adminOnlyRequested = a.admin_only === true;
+
+  if (operation === "list_extras") {
+    const offset = a.offset ?? 0, limit = a.limit ?? 100;
+    let query = auth.db.from("regia_extras").select(extraColumns).eq("campaign_id", a.campaign_id);
+    if (a.city_id) query = query.eq("city_id", a.city_id);
+    const extras = checked(await query.order("id").range(offset, offset + limit - 1)) ?? [];
+    return { extras, next_offset: extras.length === limit ? offset + limit : null };
+  }
+  if (operation === "create_extra") {
+    const file = new File([Buffer.from(a.data_base64, "base64")], a.filename, { type: a.mime_type });
+    return { extra: await createExtra(auth.db, a.campaign_id, a.name, a.city_id, a.venue_id ?? null, file, auth.isAdmin, uploadImage) };
+  }
 
   if (isMissionOperation(operation)) return executeMissionOperation(auth.db, operation, a);
 

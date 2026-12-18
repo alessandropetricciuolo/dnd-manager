@@ -231,7 +231,7 @@ function placesEntity(kind: RelationKind) {
 
 // Placement follows saved spatial edges only. Intermediate Wiki nodes must be
 // physical places; a person's home or an organisation's activity is not a container.
-function geographicPlacements(data: WikiGeographyData, index: GeographyIndex) {
+export function geographicPlacements(data: WikiGeographyData, index: GeographyIndex) {
   type Step = { target: GeographySelection; label: string; structural: boolean };
   const outgoing = new Map<string, Step[]>();
   const add = (id: string, step: Step) => {

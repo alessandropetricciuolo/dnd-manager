@@ -617,7 +617,7 @@ function LongWorkspace({
           campaignId={campaignId}
           currentUserId={currentUserId}
         />
-        <RegiaSheet open={galleryOpen} onOpenChange={setGalleryOpen} campaignId={campaignId} campaignType="long" />
+        <RegiaSheet sessionId={selectedSessionId ?? null} open={galleryOpen} onOpenChange={setGalleryOpen} campaignId={campaignId} campaignType="long" />
         <GmAudioForgeSheet
           open={audioForgeOpen}
           onOpenChange={setAudioForgeOpen}
