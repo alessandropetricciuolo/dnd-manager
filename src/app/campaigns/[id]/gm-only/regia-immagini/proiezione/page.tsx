@@ -5,6 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/utils/supabase/server";
 import { DualSourceImage } from "@/components/dual-source-image";
 import { ProjectionPresence } from "@/components/gm/projection-presence";
+import { mapProjectionImageUrl, parseMapProjectionKey } from "@/lib/maps/projection";
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -25,7 +26,7 @@ const UUID_REGEX =
 /**
  * Proiezione multipla per il secondo schermo: mostra in un'unica finestra
  * tutte le immagini selezionate nella Regia Immagini (?items=id1,id2,...).
- * Gli id sono UUID wiki oppure pg-{uuid} per i personaggi.
+ * Gli id comprendono UUID Wiki, pg-{uuid}, map-{uuid} e chiavi video.
  */
 export default async function MultiImageProjectionPage({
   params,
@@ -61,10 +62,18 @@ export default async function MultiImageProjectionPage({
       (s) =>
         parseWikiImageKey(s) !== null ||
         parseWikiVideoKey(s) !== null ||
+        parseMapProjectionKey(s) !== null ||
         (s.startsWith("pg-") && UUID_REGEX.test(s.slice(3))),
     );
 
-  const wikiIds = [...new Set(orderedIds.filter((s) => !s.startsWith("pg-")).map(s => (parseWikiImageKey(s) ?? parseWikiVideoKey(s))!.entityId))];
+  const wikiIds = [...new Set(orderedIds.flatMap(s => {
+    const parsed = parseWikiImageKey(s) ?? parseWikiVideoKey(s);
+    return parsed ? [parsed.entityId] : [];
+  }))];
+  const mapIds = [...new Set(orderedIds.flatMap(s => {
+    const id = parseMapProjectionKey(s);
+    return id ? [id] : [];
+  }))];
   const characterIds = orderedIds
     .filter((s) => s.startsWith("pg-"))
     .map((s) => s.slice(3));
@@ -75,11 +84,18 @@ export default async function MultiImageProjectionPage({
           .from("wiki_entities")
           .select("id, name, image_url, attributes, telegram_fallback_id")
           .eq("campaign_id", campaignId)
+          .eq("is_campaign_document", false)
+          .is("archived_at", null)
           .in("id", wikiIds)
       : null;
   if (wikiQuery && profile?.role !== "admin")
     wikiQuery = wikiQuery.eq("admin_only", false);
-  const [wikiRes, charRes] = await Promise.all([
+  let mapQuery = mapIds.length > 0
+    ? supabase.from("maps").select("id, name, image_url")
+        .eq("campaign_id", campaignId).in("id", mapIds)
+    : null;
+  if (mapQuery && profile?.role !== "admin") mapQuery = mapQuery.eq("admin_only", false);
+  const [wikiRes, charRes, mapRes] = await Promise.all([
     wikiQuery ?? Promise.resolve({ data: [] }),
     characterIds.length > 0
       ? supabase
@@ -88,6 +104,7 @@ export default async function MultiImageProjectionPage({
           .eq("campaign_id", campaignId)
           .in("id", characterIds)
       : Promise.resolve({ data: [] }),
+    mapQuery ?? Promise.resolve({ data: [] }),
   ]);
 
   const wikiById = new Map(
@@ -110,11 +127,22 @@ export default async function MultiImageProjectionPage({
       }[]
     ).map((r) => [r.id, r]),
   );
+  const mapById = new Map(
+    ((mapRes.data ?? []) as { id: string; name: string; image_url: string | null }[])
+      .map(row => [row.id, row]),
+  );
 
   // Mantiene l'ordine di selezione della regia.
   const images: ProjectedImage[] = [];
   for (const rawId of orderedIds) {
-    if (rawId.startsWith("pg-")) {
+    const mapId = parseMapProjectionKey(rawId);
+    if (mapId) {
+      const row = mapById.get(mapId);
+      const imageUrl = mapProjectionImageUrl(row?.image_url ?? null);
+      if (row && imageUrl) {
+        images.push({ key: rawId, name: row.name, image_url: imageUrl, telegram_fallback_id: null });
+      }
+    } else if (rawId.startsWith("pg-")) {
       const row = charById.get(rawId.slice(3));
       if (row && row.image_url) {
         images.push({

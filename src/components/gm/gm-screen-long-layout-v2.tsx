@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Calendar, Dices, Flag, Headphones, Images, LayoutGrid, MessageCircle, ScrollText, Swords, Users } from "lucide-react";
 import { GmScreenMapRegia } from "./gm-screen-map-regia";
 import { SecretWhispersSheet } from "./secret-whispers-sheet";
-import { GmGallerySheet } from "./gm-gallery-sheet";
+import { RegiaSheet } from "./regia-sheet";
 import { GmAudioForgeSheet } from "./gm-audio-forge-sheet";
 import { GmRemoteIntegration } from "./gm-remote-integration";
 import { GmScreenLongStateProvider, useGmScreenLongState } from "./gm-screen-long-state";
@@ -617,7 +617,7 @@ function LongWorkspace({
           campaignId={campaignId}
           currentUserId={currentUserId}
         />
-        <GmGallerySheet open={galleryOpen} onOpenChange={setGalleryOpen} campaignId={campaignId} campaignType="long" />
+        <RegiaSheet open={galleryOpen} onOpenChange={setGalleryOpen} campaignId={campaignId} campaignType="long" />
         <GmAudioForgeSheet
           open={audioForgeOpen}
           onOpenChange={setAudioForgeOpen}
