@@ -275,3 +275,36 @@ test("city venue groups contain objects and inverse staff roles with exact saved
   assert.equal(groups[0].members.find(member => member.entry.id === "worker")!.relations[0].direction, "out");
   assert.equal(remaining.length, 0);
 });
+
+test("explicit kinds override wording in city placement and groups without rewriting labels", () => {
+  const input = data([{ ...entity("forge"), type: "location" }, entity("smith"), entity("visitor"), entity("owner")], [map("city")], [
+    { ...edge("place", "forge", "Sul fiume", "city"), kind: "location" },
+    { ...edge("work", "forge", "Al mantice", null, "smith"), kind: "staff" },
+    { ...edge("visit", "visitor", "Lavora presso", null, "forge"), kind: "temporary" },
+    { ...edge("own", "owner", "Risiede presso", null, "forge"), kind: "reference" },
+  ]);
+  const index = buildGeographyIndex(input);
+  const local = getGeographyContext(input, index, "city").local;
+  assert.deepEqual(local.map(e => e.id), ["forge", "smith"]);
+  assert.deepEqual(local[1].labels, ["Al mantice · tramite forge"]);
+  assert.deepEqual(getGeographyCityGroups(input, index, "city").groups[0].members.map(m => m.entry.id), ["smith"]);
+});
+
+test("origin, membership and history stay references and hidden venues never anchor residents", () => {
+  const input = data([entity("person")], [map("city")], [
+    ...(["origin", "membership", "historical"] as const).map(kind => ({ ...edge(kind, "person", "Vive a", "city"), kind })),
+    { ...edge("home", "person", "Casa", null, "missing"), kind: "residence" },
+  ]);
+  const index = buildGeographyIndex(input);
+  assert.deepEqual(getGeographyContext(input, index, "city").local, []);
+  assert.deepEqual(getUnplacedGeography(input, index).map(e => e.id), ["person"]);
+});
+
+test("legacy named links must match their destination and support inverse employment", () => {
+  const input = data([{ ...entity("forge"), type: "location" }, entity("smith"), entity("other")], [map("city")], [
+    edge("place", "forge", "Si trova a City", "city"),
+    edge("work", "forge", "Luogo di lavoro di", null, "smith"),
+    edge("wrong", "other", "Opera a Portico", "city"),
+  ]);
+  assert.deepEqual(getGeographyContext(input, buildGeographyIndex(input), "city").local.map(e => e.id), ["forge", "smith"]);
+});

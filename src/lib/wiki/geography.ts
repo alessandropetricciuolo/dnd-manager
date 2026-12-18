@@ -1,3 +1,4 @@
+import type { RelationKind } from "./relation-kind";
 /** Read-only interpretation of the Atlas hierarchy and real Wiki relationships. */
 export type GeographyEntity = {
   id: string;
@@ -20,6 +21,7 @@ export type GeographyMap = {
 };
 
 export type GeographyRelationship = {
+  kind?: RelationKind | null;
   id: string;
   sourceId: string;
   targetId: string | null;
@@ -56,7 +58,7 @@ const LOCATION_LABELS = new Set([
   "lavora a", "lavora presso", "lavora qui", "lavora nella bottega", "opera a",
   "ha sede a", "sede cittadina", "sede principale", "sede continentale", "sede operativa",
   "portale cittadino", "bancarella al mercato", "distretto cittadino", "distretto portuale",
-  "si trova ad altaguardia", "vive e lavora ad altaguardia", "opera a portico", "opera a squashburri",
+  "si trova nella", "risiede in", "luogo di lavoro di",
   "risiede presso", "vive nella casa famiglia", "opera nel catino",
   "sede operativa al civico 30", "ufficio distaccato", "mercato cittadino",
   "cameriera", "cameriere", "capocuoca", "capocuoco", "locandiere", "dirige la locanda",
@@ -95,7 +97,7 @@ export function buildGeographyIndex(data: WikiGeographyData) {
     return current;
   };
   for (const relationship of data.relationships) {
-    if (!relationship.targetId || !isPlaceAlias(relationship.label)) continue;
+    if (relationship.kind || !relationship.targetId || !isPlaceAlias(relationship.label)) continue;
     const source = entities.get(relationship.sourceId), target = entities.get(relationship.targetId);
     // An explicit place alias never merges people, missing or hidden endpoints.
     if (!source || !target || !["location", "lore"].includes(source.type) || !["location", "lore"].includes(target.type)) continue;
@@ -125,7 +127,7 @@ export function buildGeographyIndex(data: WikiGeographyData) {
     }
   }
   for (const relationship of data.relationships) {
-    if (!relationship.targetMapId || !maps.has(relationship.targetMapId) || !entities.has(relationship.sourceId) || !isGeographyIdentity(relationship.label)) continue;
+    if (relationship.kind || !relationship.targetMapId || !maps.has(relationship.targetMapId) || !entities.has(relationship.sourceId) || !isGeographyIdentity(relationship.label)) continue;
     addCandidate(relationship.sourceId, relationship.targetMapId);
   }
   const wikiToMap = new Map<string, string>();
@@ -179,6 +181,46 @@ function targetMap(index: GeographyIndex, relationship: GeographyRelationship): 
   return relationship.targetMapId ?? (relationship.targetId ? index.wikiToMap.get(relationship.targetId) : undefined);
 }
 
+/** Resolve only directed, accessible endpoints. Preserve the editorial label for readers. */
+export function relationshipKind(index: GeographyIndex, r: GeographyRelationship): RelationKind {
+  const source = index.entities.get(r.sourceId);
+  const target = r.targetId ? index.entities.get(r.targetId) : undefined;
+  const mapId = targetMap(index, r);
+  const destination = mapId ? index.maps.get(mapId) : undefined;
+  const label = normalizeGeographyLabel(r.label);
+  if (!source || (!target && !destination)) return "reference";
+  if (r.kind) return r.kind;
+  if (target && CONTAINMENT_LABELS.has(label)) return "contains";
+  if (target?.type === "npc" && source.type === "location" &&
+      (STAFF_LABELS.has(label) || label === "luogo di lavoro di")) return "staff";
+  if (label === "luogo di lavoro di") return "reference";
+  if (/^(originari[oa] di|luogo di nascita|continente di origine|proviene da)( |$)/.test(label)) return "origin";
+  if (/^(membro|appartiene|collega nel triumvirato)( |$)/.test(label)) return "membership";
+  if (/^(di passaggio|visitatore temporaneo|presenza temporanea|viaggiatore di passaggio)( |$)/.test(label) || label.includes("situazione iniziale preparata")) return "temporary";
+  if (/^(ultima residenza nota|ha studiato|ha insegnato|ex residente)( |$)/.test(label)) return "historical";
+
+  const named = /^(si trova|vive e lavora|vive|risiede|lavora|opera) (?:a|ad|in|presso) (.+)$/.exec(label);
+  if (named && [destination?.name, target?.name].some(name => name && normalizeGeographyLabel(name) === named[2])) {
+    if (named[1] === "si trova") return "location";
+    return ["vive", "risiede", "vive e lavora"].includes(named[1]) ? "residence" : "workplace";
+  }
+  if (target?.type === "location") {
+    const place = normalizeGeographyLabel(target.name);
+    if (label === "parte dei " + place || (label === "ala amministrativa del palazzo" && place.startsWith("palazzo "))) return "location";
+    if (source.type === "npc" && (label === "titolare della sartoria" ||
+      (label === "lavora per l'autorita portuale" && place.startsWith("sede dell'autorita portuale")) ||
+      (label === "si occupa di" && place.startsWith("casa di ") && normalizeGeographyLabel(source.name).includes("maggiordomo")))) return "workplace";
+  }
+  if (!LOCATION_LABELS.has(label)) return "reference";
+  if (/^(vive|risiede) /.test(label)) return "residence";
+  if (/^(lavora|opera|dirige) /.test(label) || STAFF_LABELS.has(label)) return "workplace";
+  return "location";
+}
+
+function placesEntity(kind: RelationKind) {
+  return kind === "location" || kind === "residence" || kind === "workplace";
+}
+
 // Placement follows saved spatial edges only. Intermediate Wiki nodes must be
 // physical places; a person's home or an organisation's activity is not a container.
 function geographicPlacements(data: WikiGeographyData, index: GeographyIndex) {
@@ -192,20 +234,16 @@ function geographicPlacements(data: WikiGeographyData, index: GeographyIndex) {
   };
   for (const r of data.relationships) {
     if (!index.entities.has(r.sourceId)) continue;
-    const label = normalizeGeographyLabel(r.label);
-    const source = index.entities.get(r.sourceId)!;
-    const targetEntity = r.targetId ? index.entities.get(r.targetId) : undefined;
-    if (STAFF_LABELS.has(label) && source.type === 'location' && targetEntity?.type === 'npc') {
-      // Legacy staff links are stored in both directions. Preserve their stored
-      // direction in the relationship tree, but place the worker at the venue.
-      add(targetEntity.id, { target: { kind: 'wiki', id: source.id }, label: r.label, structural: false });
-    } else if (r.targetId && index.entities.has(r.targetId) && CONTAINMENT_LABELS.has(label)) {
-      add(r.targetId, { target: { kind: 'wiki', id: r.sourceId }, label: r.label, structural: true });
-    } else if (isGeographicRelationship(r.label)) {
+    const kind = relationshipKind(index, r);
+    if (kind === "contains" || kind === "staff") {
+      if (r.targetId && index.entities.has(r.targetId)) {
+        add(r.targetId, { target: { kind: "wiki", id: r.sourceId }, label: r.label, structural: kind === "contains" });
+      }
+    } else if (placesEntity(kind)) {
       const target: GeographySelection | null = r.targetMapId && index.maps.has(r.targetMapId)
-        ? { kind: 'map', id: r.targetMapId }
-        : r.targetId && index.entities.has(r.targetId) ? { kind: 'wiki', id: r.targetId } : null;
-      if (target) add(r.sourceId, { target, label: r.label, structural: label.startsWith('si trova ') || label.startsWith('distretto ') || label === 'mercato cittadino' });
+        ? { kind: "map", id: r.targetMapId }
+        : r.targetId && index.entities.has(r.targetId) ? { kind: "wiki", id: r.targetId } : null;
+      if (target) add(r.sourceId, { target, label: r.label, structural: kind === "location" && (r.kind === "location" || /^(si trova |distretto |parte dei |ala amministrativa |mercato cittadino$)/.test(normalizeGeographyLabel(r.label))) });
     }
   }
   const result = new Map<string, Map<string, string[]>>();
@@ -249,7 +287,7 @@ export function getGeographyContext(data: WikiGeographyData, index: GeographyInd
     if (labels) local.push({ ...getGeographyEntry(index, { kind: 'wiki', id })!, labels });
   }
   for (const r of data.relationships) {
-    if (targetMap(index, r) !== mapId || isGeographyIdentity(r.label) || isPlaceAlias(r.label) || isGeographicRelationship(r.label)) continue;
+    if (targetMap(index, r) !== mapId || (!r.kind && (isGeographyIdentity(r.label) || isPlaceAlias(r.label))) || placesEntity(relationshipKind(index, r))) continue;
     const entry = getGeographyEntry(index, { kind: 'wiki', id: index.wikiToPlace.get(r.sourceId) ?? r.sourceId });
     if (!entry) continue;
     const existing = references.get(entry.id);
@@ -305,13 +343,19 @@ export function getGeographyCityGroups(data: WikiGeographyData, index: Geography
     candidates.set(geographyIdentityKey(index, entry), entry);
   }
   const cityKey = geographyIdentityKey(index, { kind: "map", id: mapId });
+  const byId = new Map(data.relationships.map(r => [r.id, r]));
   const groups = [...candidates.values()].flatMap(entry => {
     const members = getGeographyNeighbors(data, index, entry).flatMap(neighbor => {
       if (geographyIdentityKey(index, neighbor.entry) === cityKey) return [];
-      const relations = neighbor.relations.filter(relation =>
-        (relation.direction === "in" && (GROUP_MEMBER_LABELS.has(normalizeGeographyLabel(relation.label)) || isGeographicRelationship(relation.label))) ||
-        (relation.direction === "out" && (GROUP_CONTAINS_LABELS.has(normalizeGeographyLabel(relation.label)) ||
-          (neighbor.entry.type === "npc" && STAFF_LABELS.has(normalizeGeographyLabel(relation.label))))));
+      const relations = neighbor.relations.filter(relation => {
+        const row = byId.get(relation.id);
+        if (!row) return false;
+        const kind = relationshipKind(index, row);
+        const label = normalizeGeographyLabel(row.label);
+        return relation.direction === "in"
+          ? placesEntity(kind) || kind === "membership" || (!row.kind && GROUP_MEMBER_LABELS.has(label))
+          : kind === "contains" || kind === "staff" || (!row.kind && GROUP_CONTAINS_LABELS.has(label));
+      });
       return relations.length ? [{ ...neighbor, relations }] : [];
     });
     return members.length ? [{ entry, members }] : [];

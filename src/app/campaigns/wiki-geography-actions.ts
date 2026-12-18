@@ -3,10 +3,12 @@
 import { createSupabaseServerClient } from "@/utils/supabase/server";
 import { getWikiContentBody, getWikiContentDescription } from "@/lib/wiki/content";
 import type { GmGalleryItem } from "./wiki-actions";
+import { allRows } from "@/lib/wiki/all-rows";
+import type { RelationKind } from "@/lib/wiki/relation-kind";
 import type { GeographySelection, WikiGeographyData } from "@/lib/wiki/geography";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const PAGE_SIZE = 500;
+
 
 async function authorize(campaignId: string) {
   if (!UUID.test(campaignId)) throw new Error("Campagna non valida.");
@@ -18,17 +20,6 @@ async function authorize(campaignId: string) {
   const { data: campaign } = await supabase.from("campaigns").select("id, name").eq("id", campaignId).single();
   if (!campaign) throw new Error("Campagna non accessibile.");
   return { supabase, isAdmin: profile.role === "admin", campaign, viewerId: user.id };
-}
-
-type PageResult<T> = { data: T[] | null; error: { message: string } | null };
-async function allRows<T>(load: (from: number, to: number) => PromiseLike<PageResult<T>>): Promise<T[]> {
-  const result: T[] = [];
-  for (let from = 0; ; from += PAGE_SIZE) {
-    const page = await load(from, from + PAGE_SIZE - 1);
-    if (page.error) throw new Error("Impossibile caricare tutti i collegamenti. Riprova.");
-    result.push(...(page.data ?? []));
-    if ((page.data?.length ?? 0) < PAGE_SIZE) return result;
-  }
 }
 
 type EntityRow = {
@@ -60,7 +51,7 @@ async function loadGeography(campaignId: string, access: Awaited<ReturnType<type
       if (!isAdmin) query = query.eq("admin_only", false);
       return query;
     }),
-    allRows((from, to) => supabase.from("wiki_relationships").select("id, source_id, target_id, target_map_id, label")
+    allRows((from, to) => supabase.from("wiki_relationships").select("id, source_id, target_id, target_map_id, label, relation_kind")
       .eq("campaign_id", campaignId).order("id").range(from, to)),
   ]);
   const entities = entityRows as unknown as EntityRow[];
@@ -72,7 +63,7 @@ async function loadGeography(campaignId: string, access: Awaited<ReturnType<type
     entities: entities.map(entity => ({ id: entity.id, name: entity.name, type: entity.type, imageUrl: entity.image_url, telegramFallbackId: entity.telegram_fallback_id, adminOnly: Boolean(entity.admin_only), status: entity.mcp_status ?? undefined })),
     maps: maps.map(map => ({ id: map.id, name: map.name, mapType: map.map_type, parentId: map.parent_map_id && mapIds.has(map.parent_map_id) ? map.parent_map_id : null, wikiEntityId: map.wiki_entity_id && entityIds.has(map.wiki_entity_id) ? map.wiki_entity_id : null, imageUrl: map.image_url, adminOnly: Boolean(map.admin_only) })),
     relationships: relationships.filter(relationship => entityIds.has(relationship.source_id) && (relationship.target_id ? entityIds.has(relationship.target_id) : relationship.target_map_id ? mapIds.has(relationship.target_map_id) : false))
-      .map(relationship => ({ id: relationship.id, sourceId: relationship.source_id, targetId: relationship.target_id, targetMapId: relationship.target_map_id, label: relationship.label ?? "" })),
+      .map(relationship => ({ id: relationship.id, sourceId: relationship.source_id, targetId: relationship.target_id, targetMapId: relationship.target_map_id, label: relationship.label ?? "", kind: (relationship.relation_kind ?? null) as RelationKind | null })),
   };
   return { geo, entities, maps };
 }

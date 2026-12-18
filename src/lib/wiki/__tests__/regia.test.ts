@@ -4,7 +4,6 @@ import {
   buildCatalog,
   explore,
   newTab,
-  placementData,
   searchEntries,
   toggleMedia,
   type RegiaData,
@@ -84,7 +83,7 @@ test("only matching map names establish placements, preserving original labels a
     ["oste", "porto"],
   );
   assert.equal(
-    placementData(data.geo).relationships[2].label,
+    data.geo.relationships[2].label,
     "Si trova a Città Bassa",
   );
   assert.deepEqual(catalog.entries.get("map-city")?.links.get("porto"), [

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, createContext, useContext } from "react";
+import { RELATION_KINDS, type RelationKind } from "@/lib/wiki/relation-kind";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
@@ -468,6 +469,7 @@ function EntityGraphInner({ campaignId }: EntityGraphProps) {
     sourceName: string;
     targetName: string;
   } | null>(null);
+  const [kind, setKind] = useState<RelationKind | null>(null);
   const [relationshipLabel, setRelationshipLabel] = useState("");
   const [savingRelation, setSavingRelation] = useState(false);
 
@@ -535,6 +537,7 @@ function EntityGraphInner({ campaignId }: EntityGraphProps) {
         targetName: isSourceMap ? sourceName : targetName,
       });
       setRelationshipLabel("");
+      setKind(null);
     },
     [nodes]
   );
@@ -760,7 +763,7 @@ function EntityGraphInner({ campaignId }: EntityGraphProps) {
       sourceUuid,
       targetWiki,
       targetMap,
-      relationshipLabel.trim() || "—"
+      relationshipLabel.trim() || "—", kind
     );
     setSavingRelation(false);
     if (result.success) {
@@ -770,7 +773,7 @@ function EntityGraphInner({ campaignId }: EntityGraphProps) {
     } else {
       toast.error(result.error);
     }
-  }, [campaignId, connectModal, relationshipLabel, loadData]);
+  }, [campaignId, connectModal, relationshipLabel, kind, loadData]);
 
   const onEdgeClick = useCallback(
     (_event: React.MouseEvent, edge: Edge<CustomEdgeData>) => {
@@ -791,14 +794,15 @@ function EntityGraphInner({ campaignId }: EntityGraphProps) {
         targetName,
       });
       setEditLabel(edge.data?.label ?? "");
+      setKind(relationships.find(row => row.id === edge.id)?.relation_kind ?? null);
     },
-    [nodes]
+    [nodes, relationships]
   );
 
   const handleSaveEdit = useCallback(async () => {
     if (!editModal) return;
     setSavingEdit(true);
-    const result = await updateWikiRelationship(editModal.relationshipId, campaignId, editLabel);
+    const result = await updateWikiRelationship(editModal.relationshipId, campaignId, editLabel, kind);
     setSavingEdit(false);
     if (result.success) {
       setEditModal(null);
@@ -807,7 +811,7 @@ function EntityGraphInner({ campaignId }: EntityGraphProps) {
     } else {
       toast.error(result.error);
     }
-  }, [campaignId, editModal, editLabel, loadData]);
+  }, [campaignId, editModal, editLabel, kind, loadData]);
 
   const handleDeleteRelationship = useCallback(async () => {
     if (!editModal) return;
@@ -1620,6 +1624,7 @@ function EntityGraphInner({ campaignId }: EntityGraphProps) {
                               targetName: rel.targetName,
                             });
                             setEditLabel(rel.label);
+                            setKind(relationships.find(row => row.id === rel.edgeId)?.relation_kind ?? null);
                           }}
                         >
                           <Pencil className="h-3 w-3" />
@@ -1669,6 +1674,7 @@ function EntityGraphInner({ campaignId }: EntityGraphProps) {
                               targetName: selectedNodeInfo.name,
                             });
                             setEditLabel(rel.label);
+                            setKind(relationships.find(row => row.id === rel.edgeId)?.relation_kind ?? null);
                           }}
                         >
                           <Pencil className="h-3 w-3" />
@@ -1711,6 +1717,7 @@ function EntityGraphInner({ campaignId }: EntityGraphProps) {
               className="bg-zinc-800 border-amber-600/30 text-zinc-100"
               onKeyDown={(e) => e.key === "Enter" && handleSaveRelationship()}
             />
+                <RelationKindField mapTarget={!!connectModal?.targetMapId} value={kind} onChange={setKind} />
           </div>
           <DialogFooter>
             <Button
@@ -1756,6 +1763,7 @@ function EntityGraphInner({ campaignId }: EntityGraphProps) {
                   className="bg-zinc-800 border-amber-600/30 text-zinc-100"
                   onKeyDown={(e) => e.key === "Enter" && handleSaveEdit()}
                 />
+                <RelationKindField mapTarget={!!relationships.find(row => row.id === editModal?.relationshipId)?.target_map_id} value={kind} onChange={setKind} />
               </div>
               <DialogFooter className="flex flex-col sm:flex-row gap-2">
                 <Button
@@ -1801,4 +1809,16 @@ export function EntityGraph(props: EntityGraphProps) {
       <EntityGraphInner {...props} />
     </ReactFlowProvider>
   );
+}
+
+function RelationKindField({ value, onChange, mapTarget }: { value: RelationKind | null; onChange: (kind: RelationKind | null) => void; mapTarget: boolean }) {
+  return <label className="block text-sm text-zinc-300">
+    Tipo di relazione
+    <select value={value ?? ""} onChange={e => onChange((e.target.value || null) as RelationKind | null)}
+      className="mt-1 block w-full rounded border border-amber-600/30 bg-zinc-800 p-2 text-zinc-100">
+      <option value="">Automatico dall’etichetta</option>
+      {Object.entries(RELATION_KINDS).filter(([id]) => !mapTarget || (id !== "contains" && id !== "staff")).map(([id, title]) => <option key={id} value={id}>{title}</option>)}
+    </select>
+    <span className="mt-1 block text-xs text-zinc-400">Il tipo segue la direzione della freccia. Provenienza, appartenenza e presenza temporanea non fissano una posizione.</span>
+  </label>
 }

@@ -1,5 +1,7 @@
 "use server";
 
+import { allRows } from "@/lib/wiki/all-rows";
+import { isRelationKind, type RelationKind } from "@/lib/wiki/relation-kind";
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/utils/supabase/server";
 
@@ -15,6 +17,7 @@ export type MapForGraph = {
 };
 
 export type WikiRelationshipRow = {
+  relation_kind?: RelationKind | null;
   id: string;
   source_id: string;
   target_id: string | null;
@@ -49,43 +52,32 @@ export async function getEntityGraphData(campaignId: string): Promise<GetGraphDa
     const isAdmin = profile?.role === "admin";
     if (!isGmOrAdmin) return { success: false, error: "Solo GM e Admin possono vedere il grafo." };
 
-    let entitiesQuery = supabase
-        .from("wiki_entities")
-        .select("id, name, type, admin_only")
-        .eq("campaign_id", campaignId)
-        .order("name");
-    let mapsQuery = supabase
-        .from("maps")
-        .select("id, name, admin_only")
-        .eq("campaign_id", campaignId)
-        .order("name");
-    if (!isAdmin) {
-      entitiesQuery = entitiesQuery.eq("admin_only", false);
-      mapsQuery = mapsQuery.eq("admin_only", false);
-    }
-    const [entitiesRes, mapsRes, relsRes] = await Promise.all([
-      entitiesQuery,
-      mapsQuery,
-      supabase
-        .from("wiki_relationships")
-        .select("id, source_id, target_id, target_map_id, label")
-        .eq("campaign_id", campaignId),
+    const [entities, maps, relationships] = await Promise.all([
+      allRows((from, to) => {
+        const query = supabase.from("wiki_entities").select("id, name, type, admin_only")
+          .eq("campaign_id", campaignId).order("name").order("id").range(from, to);
+        return isAdmin ? query : query.eq("admin_only", false);
+      }),
+      allRows((from, to) => {
+        const query = supabase.from("maps").select("id, name, admin_only")
+          .eq("campaign_id", campaignId).order("name").order("id").range(from, to);
+        return isAdmin ? query : query.eq("admin_only", false);
+      }),
+      allRows((from, to) => supabase.from("wiki_relationships")
+        .select("id, source_id, target_id, target_map_id, label, relation_kind")
+        .eq("campaign_id", campaignId).order("id").range(from, to)),
     ]);
 
-    if (entitiesRes.error) return { success: false, error: entitiesRes.error.message };
-    if (mapsRes.error) return { success: false, error: mapsRes.error.message };
-    if (relsRes.error) return { success: false, error: relsRes.error.message };
-
-    const allowedEntityIds = new Set((entitiesRes.data ?? []).map((row) => row.id));
-    const allowedMapIds = new Set((mapsRes.data ?? []).map((row) => row.id));
-    const safeRelationships = (relsRes.data ?? []).filter((row) =>
+    const allowedEntityIds = new Set(entities.map((row) => row.id));
+    const allowedMapIds = new Set(maps.map((row) => row.id));
+    const safeRelationships = relationships.filter((row) =>
       allowedEntityIds.has(row.source_id) &&
       (row.target_id ? allowedEntityIds.has(row.target_id) : row.target_map_id ? allowedMapIds.has(row.target_map_id) : false)
     );
     return {
       success: true,
-      entities: (entitiesRes.data ?? []) as WikiEntityForGraph[],
-      maps: (mapsRes.data ?? []) as MapForGraph[],
+      entities: entities as WikiEntityForGraph[],
+      maps: maps as MapForGraph[],
       relationships: safeRelationships as WikiRelationshipRow[],
     };
   } catch (err) {
@@ -101,7 +93,8 @@ export async function createWikiRelationship(
   sourceId: string,
   targetId: string | null,
   targetMapId: string | null,
-  label: string
+  label: string,
+  kind?: RelationKind | null
 ): Promise<CreateRelationshipResult> {
   if (!campaignId || !sourceId) return { success: false, error: "Dati mancanti." };
   // Estrai sempre UUID puri (il client può inviare node id con prefisso wiki:/map:)
@@ -120,6 +113,7 @@ export async function createWikiRelationship(
   if (!hasWiki && !hasMap) return { success: false, error: "Seleziona un bersaglio (voce wiki o mappa)." };
   if (hasWiki && hasMap) return { success: false, error: "Solo un tipo di bersaglio alla volta." };
   if (hasWiki && sourceUuid === targetWikiUuid) return { success: false, error: "Source e target devono essere diversi." };
+  if (kind != null && !isRelationKind(kind)) return { success: false, error: "Tipo di relazione non valido." };
   const trimmedLabel = (label ?? "").trim();
   try {
     const supabase = await createSupabaseServerClient();
@@ -159,10 +153,12 @@ export async function createWikiRelationship(
       source_id: string;
       target_id?: string | null;
       target_map_id?: string | null;
+      relation_kind?: RelationKind | null;
       label: string;
     } = {
       campaign_id: campaignId,
       source_id: sourceUuid,
+      relation_kind: kind ?? null,
       label: trimmedLabel || "—",
     };
     if (hasWiki) {
@@ -546,9 +542,11 @@ export type UpdateRelationshipResult = { success: boolean; error?: string };
 export async function updateWikiRelationship(
   relationshipId: string,
   campaignId: string,
-  label: string
+  label: string,
+  kind?: RelationKind | null
 ): Promise<UpdateRelationshipResult> {
   if (!relationshipId || !campaignId) return { success: false, error: "Dati mancanti." };
+  if (kind != null && !isRelationKind(kind)) return { success: false, error: "Tipo di relazione non valido." };
   const trimmedLabel = (label ?? "").trim();
   try {
     const supabase = await createSupabaseServerClient();
@@ -567,7 +565,7 @@ export async function updateWikiRelationship(
 
     const { error } = await supabase
       .from("wiki_relationships")
-      .update({ label: trimmedLabel || "—" })
+      .update({ label: trimmedLabel || "—", ...(kind === undefined ? {} : { relation_kind: kind }) })
       .eq("id", relationshipId)
       .eq("campaign_id", campaignId);
 

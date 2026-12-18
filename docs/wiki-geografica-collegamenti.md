@@ -5,9 +5,17 @@
 Percorso: `/campaigns/{campaignId}/gm-only/wiki-geografica`.
 Accesso: campagna → **Strumenti GM → Wiki geografica**. La mappa concettuale precedente resta disponibile.
 
-La pagina legge i dati correnti e non scrive nulla. Non ci sono migrazioni, modifiche alle voci o normalizzazioni automatiche. **Aggiorna** ricarica indice, relazioni e dossier, mantenendo la selezione quando ancora disponibile. Il testo completo e le immagini sono caricati alla selezione della voce. I Documenti di campagna e le voci archiviate restano fuori da questa vista Wiki; le voci Solo Admin non sono inviate ai GM.
+La pagina legge i dati correnti e non scrive nulla. **Aggiorna** ricarica indice, relazioni e dossier, mantenendo la selezione quando ancora disponibile. Il testo completo e le immagini sono caricati alla selezione della voce. I Documenti di campagna e le voci archiviate restano fuori da questa vista Wiki; le voci Solo Admin non sono inviate ai GM.
 
 La struttura geografica arriva da `maps.parent_map_id`. I collegamenti Wiki provengono da `wiki_relationships`. I dati non vengono ricostruiti dai tag o dalle citazioni nel testo. Origine, luogo di nascita, eventi passati e appartenenza a una gilda non significano presenza attuale.
+
+### Tipo di relazione e testo libero
+
+In **Mappa concettuale** crea una freccia o selezionane una esistente. **Tipo di relazione** determina la posizione in Wiki geografica e Regia 2.0. L’etichetta resta libera. Per esempio, da un fabbro alla forgia scegli **Lavora presso** e scrivi «Al mantice». Nel verso opposto scegli **È il luogo di lavoro di**. Collega poi la forgia alla città con **Si trova in**.
+
+Residenza, lavoro e ubicazione permettono di trovare la voce in città. Provenienza, appartenenza, presenza temporanea, relazione passata e altro riferimento conservano il collegamento senza fissare una posizione. Solo il contenimento fisico propaga una posizione attraverso luoghi intermedi.
+
+**Automatico dall’etichetta** conserva la compatibilità con i collegamenti esistenti e ripristina il valore nullo di `wiki_relationships.relation_kind`. Le formule con nome, come «Opera a Portico», devono corrispondere alla destinazione. Se il testo è ambiguo, imposta esplicitamente il tipo. Dopo il salvataggio aggiorna le viste già aperte.
 
 ### Collegamenti a più passaggi
 

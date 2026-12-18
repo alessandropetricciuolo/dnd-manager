@@ -32,25 +32,6 @@ export const clean = (text: string) =>
 const key = (s: GeographySelection) =>
   s.kind === "map" ? "map-" + s.id : s.id;
 
-// Match only the actual destination name. Keep the original label in the dossier.
-export function placementData(geo: WikiGeographyData) {
-  const names = new Map(
-    geo.maps.map((m) => [m.id, normalizeGeographyLabel(m.name)]),
-  );
-  return {
-    ...geo,
-    relationships: geo.relationships.map((r) => {
-      const match =
-        /^(si trova a|vive a|lavora a|opera a|risiede a) (.+)$/.exec(
-          normalizeGeographyLabel(r.label),
-        );
-      return match && r.targetMapId && names.get(r.targetMapId) === match[2]
-        ? { ...r, label: match[1] }
-        : r;
-    }),
-  };
-}
-
 export function buildCatalog(data: RegiaData) {
   const { geo, details, missions } = data;
   const entries = new Map<string, Entry>(),
@@ -129,8 +110,7 @@ export function buildCatalog(data: RegiaData) {
         ),
       ].join(" "),
     );
-  const placements = placementData(geo),
-    index = buildGeographyIndex(placements);
+  const index = buildGeographyIndex(geo);
   const all = [...entries.values()].sort((a, b) =>
     a.name.localeCompare(b.name, "it"),
   );
@@ -143,7 +123,7 @@ export function buildCatalog(data: RegiaData) {
     const mapId = e.type === "map" ? id.slice(4) : index.wikiToMap.get(id);
     const ids = new Set<string>();
     if (mapId) {
-      const ctx = getGeographyContext(placements, index, mapId);
+      const ctx = getGeographyContext(geo, index, mapId);
       for (const child of [...ctx.children, ...ctx.local]) ids.add(key(child));
     }
     if (!mapId || index.maps.get(mapId)?.mapType === "building") {

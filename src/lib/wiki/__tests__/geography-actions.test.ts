@@ -1,3 +1,4 @@
+import { allRows } from "../all-rows";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -39,6 +40,7 @@ function actions(scenario: Scenario) {
   const exports: Record<string, (...args: unknown[]) => Promise<any>> = {};
   runInNewContext(compiled, { exports, require: (id: string) => {
     if (id === "@/utils/supabase/server") return { createSupabaseServerClient: async () => supabase };
+    if (id === "@/lib/wiki/all-rows") return { allRows };
     if (id === "@/lib/wiki/images") return { getWikiImages };
     if (id === "@/lib/wiki/videos") return { getWikiVideos };
     if (id === "@/lib/wiki/content") return { getWikiContentBody, getWikiContentDescription };
