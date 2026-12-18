@@ -13,6 +13,11 @@ Inventario dei comportamenti individuabili nel repository. Cerca il nome, i sino
 
 ## Rilasci
 
+### Web · Territori nella Regia 2.0
+
+- Alessandro ha richiesto il push su `main` dalla base `b01173ac` per `GM-10`. Solo navigazione privata nel GM Screen (`GM-01`), senza modifiche alla gerarchia dell’Atlante (`LOR-05`), al display giocatori o al database.
+- Verificati 62 test Wiki e proiezioni, TypeScript ed ESLint sui file modificati. Il catalogo di Eldaria raggruppa 35 città senza duplicati in quattro continenti con città visibili.
+
 ### Web · Richiami geografici in Regia · 18 dicembre 2026
 
 - Alessandro ha autorizzato la pubblicazione su `main` da `ef1e6528` per `GM-10` e `LOR-05`. GM Screen e schede Wiki (`GM-01`, `LOR-01`) mantengono gli accessi esistenti. Nessuna modifica mobile, al display giocatori o allo schema dati.
@@ -173,7 +178,7 @@ La Taverna è un percorso app per il giocatore di una Long con PG assegnato. Il 
 | `GM-07` Economia Long, tesori e registro di campagna | Web GM. Registra operazioni economiche di campagna e consulta lo stato dal pannello dedicato. | [Pannello economia](../src/components/gm/long-economy-panel.tsx) · [Azioni](../src/lib/actions/campaign-economy-actions.ts) |
 | `GM-08` Scene tattiche, editor, dungeon casuale e import | Web GM/Admin. Modifica scene, griglia, muri e oggetti, con generazione casuale dove prevista. Perimetro degli import nel piano R6. | [Editor](../src/components/scene-editor/scene-editor-client.tsx) · [Dungeon](../src/components/scene-editor/random-dungeon-dialog.tsx) · [Test map-core](../src/lib/map-core/__tests__) · [Piano R6](R6_SCENE_MAP_FOW_REDESIGN_PLAN.md) |
 | `GM-09` Workspace scene, fog of war, Vista dall'Alto | Web GM/Admin. Gestisce la scena e rivela l'esplorazione alla proiezione. Include il percorso Vista dall'Alto. | [Workspace](../src/components/scene-runtime/scene-workspace-client.tsx) · [Vista dall'Alto](../src/components/exploration/vista-dall-alto-client.tsx) · [Test runtime](../src/lib/scene-runtime/__tests__) |
-| `GM-10` Proiezioni al tavolo, battaglia, immagini e video | Web GM e display di destinazione. Apre finestre dedicate per regia immagini, battaglia, scene e missioni. Web 2.0 · Proiezione multipla ordinata di mappe, Wiki, video e PG. Il comando a destra invia la mappa o il contesto al display senza cambiare la selezione. Ripristino della composizione precedente. Le schede in Regia distinguono visite, provenienza, passato, riferimenti astrali e immagini del luogo dalla presenza stabile. I contesti geografici usano le stesse relazioni della Wiki geografica (`LOR-05`). | [Regia immagini](../src/app/campaigns/[id]/gm-only/regia-immagini/proiezione/page.tsx) · [Battaglia](../src/app/campaigns/[id]/fight-projection/page.tsx) · [Proiezione tattica](../src/components/scene-runtime/tactical-projection-client.tsx) · [Test finestra](../src/lib/browser/__tests__/projection-window.test.ts) |
+| `GM-10` Proiezioni al tavolo, battaglia, immagini e video | Web GM e display di destinazione. Apre finestre dedicate per regia immagini, battaglia, scene e missioni. Web 2.0 · Proiezione multipla ordinata di mappe, Wiki, video e PG. Il comando a destra invia la mappa o il contesto al display senza cambiare la selezione. Ripristino della composizione precedente. Le schede in Regia distinguono visite, provenienza, passato, riferimenti astrali e immagini del luogo dalla presenza stabile. I contesti geografici usano le stesse relazioni della Wiki geografica (`LOR-05`). La barra Territori raggruppa le città per continente in sezioni richiudibili con conteggio. Le città senza continente visibile restano in «Altre città». | [Regia immagini](../src/app/campaigns/[id]/gm-only/regia-immagini/proiezione/page.tsx) · [Battaglia](../src/app/campaigns/[id]/fight-projection/page.tsx) · [Proiezione tattica](../src/components/scene-runtime/tactical-projection-client.tsx) · [Test finestra](../src/lib/browser/__tests__/projection-window.test.ts) |
 
 ## Tornei
 

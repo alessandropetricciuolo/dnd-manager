@@ -167,3 +167,25 @@ test("explicit kinds take precedence, stable placements win and unrelated mentio
   assert.equal(catalog([{ ...guest, label: "Ospite", kind: "temporary" }, { ...guest, id: "home", kind: "residence" }])[0].contextNote, undefined);
   assert.deepEqual(catalog([{ ...guest, label: "Menzionato nel testo" }]), []);
 });
+
+test("territories group visible cities by Atlas continent and keep unassigned cities reachable", () => {
+  const place = (id: string, name: string, mapType: string, parentId: string | null = null) =>
+    ({ ...data.geo.maps[0], id, name, mapType, parentId });
+  const maps = [
+    place("k", "Karandria", "continent"),
+    place("p", "Portico", "city", "k"),
+    place("s", "Snodo del Sigillo", "city", "k"),
+    place("a", "Arcipelago di Palos", "continent"),
+    place("b", "Bastione Scarlatto", "city", "k"),
+    place("porto", "Porto Burrasca", "city", "a"),
+    place("orphan", "Isolata", "city", "missing"),
+    place("empty", "Deserto", "continent"),
+    place("house", "Locanda", "building", "p"),
+  ];
+  const { territories } = buildCatalog({ ...data, geo: { ...data.geo, maps } });
+  assert.deepEqual(territories.map(g => [g.name, g.cities.map(c => c.name)]), [
+    ["Arcipelago di Palos", ["Porto Burrasca"]],
+    ["Karandria", ["Bastione Scarlatto", "Portico", "Snodo del Sigillo"]],
+    ["Altre città", ["Isolata"]],
+  ]);
+});

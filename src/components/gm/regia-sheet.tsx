@@ -472,12 +472,10 @@ function Workspace({
   if (context && context.type !== "map")
     groups.sort((a, b) => Number(b.id === "npc") - Number(a.id === "npc"));
   const titleFor = (id: string) => entries.get(id)?.name ?? "Tutte le voci";
-  const quickMaps = data.geo.maps
-    .filter((m) => m.mapType === "city")
-    .sort((a, b) => a.name.localeCompare(b.name, "it"));
   const buttonFor = (id: string) => (
     <button
       key={id}
+      aria-current={id === context?.id ? "location" : undefined}
       className={id === context?.id ? "on" : ""}
       onClick={() => go(id)}
     >
@@ -626,7 +624,18 @@ function Workspace({
             </>
           )}
           <small>Territori</small>
-          {quickMaps.map((m) => buttonFor("map-" + m.id))}
+          {catalog.territories.map(({ id, name, cities }) => (
+            <details key={id} className="territory" open>
+              <summary>
+                <ChevronRight aria-hidden="true" />
+                <span>{name}</span>
+                <span className="city-count">{cities.length}</span>
+              </summary>
+              <div className="cities">
+                {cities.map(city => buttonFor("map-" + city.id))}
+              </div>
+            </details>
+          ))}
         </aside>
         <section
           className={v.compact ? "compact" : ""}

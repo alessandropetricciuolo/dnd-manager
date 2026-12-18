@@ -5,6 +5,8 @@ import {
   buildGeographyIndex,
   getGeographyContext,
   getGeographyNeighbors,
+  getGeographyPath,
+  type GeographyMap,
   normalizeGeographyLabel,
   relationshipKind,
   type GeographyIndex,
@@ -53,6 +55,22 @@ function contextNote(index: GeographyIndex, r: GeographyRelationship) {
   if (index.entities.get(r.sourceId)?.type === "location" &&
       ["raffigura", "dettaglio della parete orientale", "schema funzionale del circuito",
        "rappresenta la sala delle colate", "mappa corrispondente nell'atlante"].includes(label)) return "Immagine del luogo";
+}
+
+function groupCities(index: GeographyIndex) {
+  const groups = new Map<string, { id: string; name: string; cities: GeographyMap[] }>();
+  const byName = (a: { name: string }, b: { name: string }) =>
+    a.name.localeCompare(b.name, "it");
+  for (const city of index.maps.values()) {
+    if (city.mapType !== "city") continue;
+    const continent = getGeographyPath(index, city.id).find(m => m.mapType === "continent");
+    const id = continent?.id ?? "";
+    const group = groups.get(id) ?? { id, name: continent?.name ?? "Altre città", cities: [] as GeographyMap[] };
+    group.cities.push(city);
+    groups.set(id, group);
+  }
+  for (const group of groups.values()) group.cities.sort(byName);
+  return [...groups.values()].sort((a, b) => Number(!a.id) - Number(!b.id) || byName(a, b));
 }
 
 export function buildCatalog(data: RegiaData) {
@@ -191,7 +209,7 @@ export function buildCatalog(data: RegiaData) {
     cached.set(id, result);
     return result;
   }
-  return { entries, media, all, related };
+  return { entries, media, all, related, territories: groupCities(index) };
 }
 export function searchEntries(all: Entry[], query: string) {
   const words = clean(query).split(" ").filter(Boolean);

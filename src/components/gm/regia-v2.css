@@ -209,6 +209,50 @@
 .regia-v2 aside button svg {
   color: #baa180;
 }
+.regia-v2 .territory {
+  border-top: 1px solid var(--line);
+}
+.regia-v2 .territory summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 5px;
+  cursor: pointer;
+  color: var(--gold);
+  font-weight: 600;
+  list-style: none;
+}
+.regia-v2 .territory summary::-webkit-details-marker {
+  display: none;
+}
+.regia-v2 .territory summary:hover,
+.regia-v2 .territory:not([open]):has(.on) summary {
+  background: #39302a;
+  border-radius: 5px;
+}
+.regia-v2 .territory summary:focus-visible {
+  outline: 2px solid var(--gold);
+}
+.regia-v2 .territory svg {
+  width: 15px;
+  height: 15px;
+}
+.regia-v2 .territory[open] summary svg {
+  transform: rotate(90deg);
+}
+.regia-v2 .city-count {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+.regia-v2 .cities {
+  margin: 0 0 7px 12px;
+  padding-left: 4px;
+  border-left: 1px solid var(--line);
+}
+.regia-v2 .cities button {
+  padding: 8px 5px;
+}
 .regia-v2 hr {
   border: 0;
   border-top: 1px solid var(--line);
