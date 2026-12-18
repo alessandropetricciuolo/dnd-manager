@@ -6,6 +6,9 @@ import {
   getGeographyContext,
   getGeographyNeighbors,
   normalizeGeographyLabel,
+  relationshipKind,
+  type GeographyIndex,
+  type GeographyRelationship,
   type GeographySelection,
   type WikiGeographyData,
 } from "./geography";
@@ -19,6 +22,7 @@ export type Entry = {
   name: string;
   type: string;
   admin: boolean;
+  contextNote?: string;
   media: GmGalleryItem[];
   links: Map<string, string[]>;
   search: string;
@@ -31,6 +35,25 @@ export const clean = (text: string) =>
     .trim();
 const key = (s: GeographySelection) =>
   s.kind === "map" ? "map-" + s.id : s.id;
+
+// These links help the GM recall a scene without asserting physical presence.
+function contextNote(index: GeographyIndex, r: GeographyRelationship) {
+  const label = normalizeGeographyLabel(r.label);
+  const kind = relationshipKind(index, r);
+  if (kind === "temporary") return label.includes("situazione iniziale preparata") ? "Scena preparata" : "Di passaggio";
+  if (kind === "historical") {
+    if (label.includes("scomparsa")) return "Scomparsa · ultima residenza";
+    return label.startsWith("ultima residenza") ? "Ultima residenza" : "In passato";
+  }
+  if (kind === "origin") return "Provenienza";
+  if (r.kind) return;
+  if (label === "riferimento geografico — posizione attuale sconosciuta") return "Posizione ignota";
+  if (label === "collegamento astrale") return "Altro piano";
+  if (label === "contesto della vicenda") return "Vicenda";
+  if (index.entities.get(r.sourceId)?.type === "location" &&
+      ["raffigura", "dettaglio della parete orientale", "schema funzionale del circuito",
+       "rappresenta la sala delle colate", "mappa corrispondente nell'atlante"].includes(label)) return "Immagine del luogo";
+}
 
 export function buildCatalog(data: RegiaData) {
   const { geo, details, missions } = data;
@@ -114,6 +137,23 @@ export function buildCatalog(data: RegiaData) {
   const all = [...entries.values()].sort((a, b) =>
     a.name.localeCompare(b.name, "it"),
   );
+  const contextual = geo.relationships.flatMap(r => {
+    const note = contextNote(index, r);
+    if (!note) return [];
+    const source = index.entities.get(r.sourceId);
+    const target = r.targetId ? index.entities.get(r.targetId) : undefined;
+    if (!source || (!target && !index.maps.has(r.targetMapId ?? ""))) return [];
+    const inverse = !r.kind && source.type === "location" && target?.type === "npc"
+      && normalizeGeographyLabel(r.label) === "viaggiatore di passaggio";
+    const place = inverse ? source.id : target?.id;
+    const map = r.targetMapId ?? (place && index.wikiToMap.get(place));
+    return [{
+      place: place && (index.wikiToPlace.get(place) ?? place),
+      map,
+      id: inverse ? target.id : source.id,
+      note,
+    }];
+  });
   const cached = new Map<string, Entry[]>();
   function related(id: string) {
     const e = entries.get(id);
@@ -122,9 +162,20 @@ export function buildCatalog(data: RegiaData) {
     if (hit) return hit;
     const mapId = e.type === "map" ? id.slice(4) : index.wikiToMap.get(id);
     const ids = new Set<string>();
+    const notes = new Map<string, string>();
+    const places = new Set<string>([index.wikiToPlace.get(id) ?? id]);
     if (mapId) {
       const ctx = getGeographyContext(geo, index, mapId);
       for (const child of [...ctx.children, ...ctx.local]) ids.add(key(child));
+      for (const local of ctx.local) {
+        if (local.type === "location") places.add(local.id);
+      }
+    }
+    for (const ref of contextual) {
+      const direct = (mapId && ref.map === mapId) || (ref.place && places.has(ref.place));
+      if (!direct || (mapId && ids.has(ref.id))) continue;
+      ids.add(ref.id);
+      notes.set(ref.id, ref.note);
     }
     if (!mapId || index.maps.get(mapId)?.mapType === "building") {
       for (const link of getGeographyNeighbors(
@@ -135,7 +186,8 @@ export function buildCatalog(data: RegiaData) {
         ids.add(key(link.entry));
     }
     if (!mapId) for (const k of e.links.keys()) ids.add(k);
-    const result = all.filter((x) => x.id !== id && ids.has(x.id));
+    const result = all.filter((x) => x.id !== id && ids.has(x.id))
+      .map(x => notes.has(x.id) ? { ...x, contextNote: notes.get(x.id) } : x);
     cached.set(id, result);
     return result;
   }

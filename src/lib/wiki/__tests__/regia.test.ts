@@ -1,3 +1,4 @@
+import { buildGeographyIndex, getGeographyContext } from "../geography";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -116,4 +117,53 @@ test("mixed media keep their original keys and order across private navigation",
   assert.equal(first.cursor, 0);
   assert.deepEqual(toggleMedia(stage, "map-city"), ["oste:2", "pg-1"]);
   assert.equal(stage.length, 3);
+});
+
+test("context notes distinguish visits, history and other planes from current placement", () => {
+  for (const [label, expected] of [
+    ["Di passaggio", "Di passaggio"],
+    ["Ultima residenza nota prima della scomparsa", "Scomparsa · ultima residenza"],
+    ["È originaria di", "Provenienza"],
+    ["Collegamento astrale", "Altro piano"],
+    ["Riferimento geografico — posizione attuale sconosciuta", "Posizione ignota"],
+    ["Contesto della vicenda", "Vicenda"],
+  ]) {
+    const geo = { ...data.geo, relationships: [{ ...data.geo.relationships[2], label }] };
+    const catalog = buildCatalog({ ...data, geo });
+    assert.equal(catalog.related("map-city")[0].contextNote, expected);
+    assert.equal(catalog.entries.get("ospite")?.contextNote, undefined);
+    assert.equal(catalog.related("map-city").length, 1);
+    assert.equal(buildGeographyIndex(geo).wikiToMap.has("ospite"), false);
+    assert.deepEqual(getGeographyContext(geo, buildGeographyIndex(geo), "city").local, []);
+  }
+});
+
+test("venue pictures and inverse visitor links work without a dedicated venue map", () => {
+  const geo = {
+    ...data.geo,
+    entities: [...data.geo.entities, { ...data.geo.entities[0], id: "image", name: "Pianta" }],
+    relationships: [
+      data.geo.relationships[0],
+      { ...data.geo.relationships[1], sourceId: "image", label: "Raffigura" },
+      { ...data.geo.relationships[1], id: "visitor", sourceId: "porto", targetId: "ospite", label: "Viaggiatore di passaggio" },
+    ],
+  };
+  const catalog = buildCatalog({ ...data, geo });
+  for (const id of ["porto", "map-city"]) {
+    const rows = catalog.related(id);
+    assert.equal(rows.find(e => e.id === "ospite")?.contextNote, "Di passaggio");
+    assert.equal(rows.find(e => e.id === "image")?.contextNote, "Immagine del luogo");
+  }
+  const hidden = buildCatalog({ ...data, geo: { ...geo, entities: geo.entities.slice(1) } });
+  assert.deepEqual(hidden.related("map-city"), []);
+});
+
+test("explicit kinds take precedence, stable placements win and unrelated mentions stay out", () => {
+  const guest = data.geo.relationships[2];
+  const catalog = (relationships: RegiaData["geo"]["relationships"]) =>
+    buildCatalog({ ...data, geo: { ...data.geo, relationships } }).related("map-city");
+  assert.deepEqual(catalog([{ ...guest, label: "Di passaggio", kind: "reference" }]), []);
+  assert.equal(catalog([{ ...guest, label: "Ospite", kind: "temporary" }])[0].contextNote, "Di passaggio");
+  assert.equal(catalog([{ ...guest, label: "Ospite", kind: "temporary" }, { ...guest, id: "home", kind: "residence" }])[0].contextNote, undefined);
+  assert.deepEqual(catalog([{ ...guest, label: "Menzionato nel testo" }]), []);
 });

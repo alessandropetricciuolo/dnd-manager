@@ -190,6 +190,14 @@ export function relationshipKind(index: GeographyIndex, r: GeographyRelationship
   const label = normalizeGeographyLabel(r.label);
   if (!source || (!target && !destination)) return "reference";
   if (r.kind) return r.kind;
+  if (target?.type === "location" && source.type === "location" && label === "ospita la locanda") return "contains";
+  if (target?.type === "location" && source.type === "item" && ["custodita presso", "custodito presso", "e conservato in", "e conservata in"].includes(label)) return "location";
+  if (source.type === "npc" && destination?.mapType === "city") {
+    const city = normalizeGeographyLabel(destination.name);
+    if (label === "governa " + city || label === "fa base a " + city) return "workplace";
+  }
+  if (label === "citta di provenienza e tradizione arcanotecnica" || /^e originari[oa] di$/.test(label)) return "origin";
+  if (label === "luogo dell'intervento al tiglio basso") return "temporary";
   if (target && CONTAINMENT_LABELS.has(label)) return "contains";
   if (target?.type === "npc" && source.type === "location" &&
       (STAFF_LABELS.has(label) || label === "luogo di lavoro di")) return "staff";

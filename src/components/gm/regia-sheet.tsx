@@ -262,6 +262,7 @@ function Workspace({
   const current =
     entries.get(v.selected) ??
     (v.query || v.filter || v.mission ? items[0] : (context ?? items[0]));
+  const currentNote = list.find(entry => entry.id === current?.id)?.contextNote;
   const image =
     current?.media.find((m) => m.id === v.mediaId) ?? current?.media[0];
   const contextImage = context?.media[0];
@@ -438,7 +439,10 @@ function Workspace({
           }}
         >
           <Pic item={item} />
-          <span className="title">{e.name}</span>
+          <span className="tile-copy">
+            <span className="title">{e.name}</span>
+            {e.contextNote && <span className="context-note">{e.contextNote}</span>}
+          </span>
           {e.media.length > 1 && (
             <span className="badge">{e.media.length} media</span>
           )}
@@ -787,6 +791,7 @@ function Workspace({
                   {current.admin ? " · Solo Admin" : ""}
                 </small>
                 <h2>{current.name}</h2>
+                {currentNote && <span className="context-note">{currentNote} · {context?.name}</span>}
                 {current.media.length > 1 && (
                   <div className="tray">
                     {current.media.map((m) => (
