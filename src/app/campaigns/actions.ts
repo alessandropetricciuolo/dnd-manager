@@ -617,6 +617,11 @@ export type AssignablePlayerForCampaignRow = {
   label: string;
 };
 
+function canParticipateAsPlayer(campaignId: string | null, role: string | null) {
+  if (role === "gm") return campaignId === ELDARIA_CAMPAIGN_ID;
+  return role !== "admin";
+}
+
 export async function listCampaignMembersForGm(
   campaignId: string
 ): Promise<{ success: boolean; data?: CampaignMemberForGmRow[]; message?: string }> {
@@ -755,7 +760,8 @@ export async function addCampaignMemberForGm(
     if (!profile) {
       return { success: false, message: "Giocatore non trovato." };
     }
-    if ((profile as { role?: string | null }).role === "gm" || (profile as { role?: string | null }).role === "admin") {
+    const { role } = profile as { role: string | null };
+    if (!canParticipateAsPlayer(campaignId, role)) {
       return { success: false, message: "Non puoi iscrivere un GM/Admin come giocatore." };
     }
 
@@ -775,6 +781,7 @@ export async function addCampaignMemberForGm(
     revalidatePath(`/campaigns/${campaignId}`);
     if (campaignId === ELDARIA_CAMPAIGN_ID) {
       revalidatePath("/dashboard");
+      if (role === "gm") return { success: true, message: "Master aggiunto alla campagna." };
       const sent = await sendJoinCampaignEmailIfEnabled(campaignId, playerId).catch((error) => {
         console.error("[addCampaignMemberForGm] missiva Eldaria", error);
         return false;
@@ -843,7 +850,7 @@ export async function listAssignablePlayersForCampaign(
       display_name: string | null;
       role: string | null;
     }>)
-      .filter((p) => p.role !== "gm" && p.role !== "admin" && !memberIds.has(p.id))
+      .filter((p) => canParticipateAsPlayer(campaignId, p.role) && !memberIds.has(p.id))
       .map((p) => {
         const full = [p.first_name, p.last_name].filter(Boolean).join(" ").trim();
         const label = full || p.display_name?.trim() || `Utente ${p.id.slice(0, 8)}`;
@@ -1257,7 +1264,7 @@ export async function listAssignablePlayersForSession(
       role: string | null;
     }>)
       .filter((profile) => {
-        if (profile.role === "gm" || profile.role === "admin") return false;
+        if (!canParticipateAsPlayer(campaign?.id ?? null, profile.role)) return false;
         if (signedIds.has(profile.id)) return false;
         if (allowedPlayerIds && !allowedPlayerIds.has(profile.id)) return false;
         return true;
@@ -1325,7 +1332,7 @@ export async function addSessionSignupForGm(
     if (!profile) {
       return { success: false, message: "Giocatore non trovato." };
     }
-    if ((profile as { role?: string | null }).role === "gm" || (profile as { role?: string | null }).role === "admin") {
+    if (!canParticipateAsPlayer(campaign?.id ?? null, (profile as { role: string | null }).role)) {
       return { success: false, message: "Non puoi iscrivere un GM/Admin come giocatore." };
     }
     if (existingSignup) {
