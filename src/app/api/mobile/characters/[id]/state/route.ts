@@ -6,12 +6,14 @@ export const runtime = "nodejs";
 export const PATCH = createMobileCharacterStatePatchHandler((body) => {
   // Service-role access is confined to this server route after explicit actor and
   // campaign authorization; callers cannot submit arbitrary database columns.
-  const admin: any = createSupabaseAdminClient();
+  let admin: any = createSupabaseAdminClient();
   const operationType = body && typeof body === "object" ? (body as any).operation?.type : null;
   return {
     getUser: async (accessToken: string) => {
       const { data, error } = await admin.auth.getUser(accessToken);
-      return error || !data.user ? null : { id: data.user.id };
+      if (error || !data.user) return null;
+      admin = createSupabaseAdminClient({ actorId: data.user.id, origin: "mobile" });
+      return { id: data.user.id };
     },
     getCharacter: async (id: string) => {
       const { data, error } = await admin.from("campaign_characters")

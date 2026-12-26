@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { webOperationOrigin } from "./operation-origin";
 import type { Database } from "@/types/database.types";
 
 /**
@@ -6,7 +7,10 @@ import type { Database } from "@/types/database.types";
  * Usare SOLO in Server Actions lato server (es. admin createUser).
  * Non esporre mai questo client al client.
  */
-export function createSupabaseAdminClient() {
+export function createSupabaseAdminClient(operation?: {
+  actorId: string;
+  origin?: "mobile" | "mcp";
+}) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
@@ -24,5 +28,13 @@ export function createSupabaseAdminClient() {
 
   return createClient<Database>(url, serviceRoleKey, {
     auth: { persistSession: false },
+    ...(operation && {
+      global: {
+        headers: {
+          "x-bd-actor": operation.actorId,
+          "x-bd-origin": operation.origin ?? webOperationOrigin(),
+        },
+      },
+    }),
   });
 }

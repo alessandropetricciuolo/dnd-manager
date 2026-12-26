@@ -1648,6 +1648,36 @@ export interface Database {
       };
     };
     Views: {
+      admin_operation_log: {
+        Row: {
+          event_key: string;
+          historical: boolean;
+          occurred_at: string;
+          actor_id: string | null;
+          actor_name: string | null;
+          origin: string | null;
+          campaign_id: string | null;
+          campaign_name: string | null;
+          category: string;
+          action: string;
+          subject_id: string;
+          subject_label: string | null;
+          subject_name: string | null;
+          player_id: string | null;
+          player_name: string | null;
+          previous_player_id: string | null;
+          previous_player_name: string | null;
+          related_id: string | null;
+          related_name: string | null;
+          revision: number | null;
+          fields: string[];
+          previous_values: Record<string, string | boolean | number | null>;
+          new_values: Record<string, string | boolean | number | null>;
+          previous_party_name: string | null;
+          new_party_name: string | null;
+        };
+        Relationships: [];
+      };
       forge_product_stock: {
         Row: { product_id: string; stock: number };
         Relationships: [];
@@ -1693,6 +1723,16 @@ export interface Database {
           p_gm_private_notes: string | null;
         };
         Returns: { applied_awards: number; skipped_awards: number }[];
+      };
+      assign_character_with_xp: {
+        Args: {
+          p_character_id: string;
+          p_campaign_id: string;
+          p_player_id: string | null;
+          p_actor_id: string;
+          p_previous_player_id: string | null;
+        };
+        Returns: undefined;
       };
       set_character_xp_canonical: {
         Args: {

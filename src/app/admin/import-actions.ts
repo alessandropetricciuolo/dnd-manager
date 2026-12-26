@@ -53,7 +53,6 @@ export type ImportCampaignJson = {
 export async function importCampaignFull(json: ImportCampaignJson): Promise<ImportCampaignFullResult> {
   try {
     const supabase = await createSupabaseServerClient();
-    const admin = createSupabaseAdminClient();
 
     const {
       data: { user },
@@ -68,6 +67,7 @@ export async function importCampaignFull(json: ImportCampaignJson): Promise<Impo
       return { success: false, error: "Solo gli admin possono importare campagne." };
     }
 
+    const admin = createSupabaseAdminClient({ actorId: user.id });
     const gmId = user.id;
     const campaignName = (json.title ?? "").trim();
     if (!campaignName) {

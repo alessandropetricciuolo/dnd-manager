@@ -130,7 +130,7 @@ async function closeSessionFromChat(
 
 async function executeSessionOperation(auth: McpAuthContext, operation: string, a: Record<string, any>, createAdmin = createSupabaseAdminClient) {
   await authorizeSessionMcp(auth, a.campaign_id);
-  const admin: any = createAdmin();
+  const admin: any = createAdmin({ actorId: auth.userId, origin: "mcp" });
   if (operation === "list_sessions" && !a.session_id) {
     const { data, error } = await admin.from("sessions").select("id,campaign_id,title,scheduled_at,status,session_summary,gm_private_notes,elapsed_hours,is_pre_closed,pre_closed_xp_gained,pre_closed_xp_awards").eq("campaign_id", a.campaign_id).order("scheduled_at", { ascending: false }).range(a.offset ?? 0, (a.offset ?? 0) + (a.limit ?? 20) - 1);
     if (error) throw new ApiError(503, "Session list lookup failed");

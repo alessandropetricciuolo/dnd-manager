@@ -9,7 +9,7 @@ import { sendEmail, wrapInTemplate, escapeHtml } from "@/lib/email";
 import { getNotificationsPaused, hasNotificationsDisabled } from "@/lib/player-emails";
 import { uploadToTelegram } from "@/lib/telegram-storage";
 import { parseSafeExternalUrl } from "@/lib/security/url";
-import type { Json } from "@/types/database.types";
+import type { Database, Json } from "@/types/database.types";
 import { backgroundBySlug, raceBySlug } from "@/lib/character-build-catalog";
 import {
   mergeSpellcastingIntoSnapshot,
@@ -874,46 +874,28 @@ export async function assignCharacter(
 
   const { data: char, error: fetchErr } = await supabase
     .from("campaign_characters")
-    .select("campaign_id, name, current_xp, assigned_to")
+    .select("campaign_id, name, assigned_to")
     .eq("id", characterId)
     .single();
 
   if (fetchErr || !char) return { success: false, error: "Personaggio non trovato." };
 
-  const { error } = await supabase
-    .from("campaign_characters")
-    .update({ assigned_to: playerId || null })
-    .eq("id", characterId);
-
+  const admin = createSupabaseAdminClient({ actorId: ctx.userId });
+  const assignment: Database["public"]["Functions"]["assign_character_with_xp"]["Args"] = {
+    p_character_id: characterId,
+    p_campaign_id: char.campaign_id,
+    p_player_id: playerId || null,
+    p_actor_id: ctx.userId,
+    p_previous_player_id: char.assigned_to ?? null,
+  };
+  const { error } = await admin.rpc("assign_character_with_xp" as never, assignment as never);
   if (error) {
-    console.error("[assignCharacter]", error);
-    return { success: false, error: error.message ?? "Errore nell'assegnazione." };
-  }
-
-  if (playerId) {
-    const admin = createSupabaseAdminClient();
-    const { error: syncXpError } = await admin.rpc("set_character_xp_canonical" as never, {
-      p_character_id: characterId,
-      p_actor_id: ctx.userId,
-      p_next_xp:
-        typeof (char as { current_xp?: number | null }).current_xp === "number"
-          ? Math.max(0, Math.floor((char as { current_xp: number }).current_xp))
-          : 0,
-    } as never);
-    if (syncXpError) {
-      // L'assegnazione e la sincronizzazione devono apparire come una sola
-      // operazione all'utente: ripristiniamo lo stato non assegnato se la
-      // seconda parte fallisce.
-      await supabase
-        .from("campaign_characters")
-        .update({ assigned_to: (char as { assigned_to?: string | null }).assigned_to ?? null })
-        .eq("id", characterId)
-        .eq("assigned_to", playerId);
-      return {
-        success: false,
-        error: syncXpError.message ?? "Errore sincronizzazione PE dopo l'assegnazione.",
-      };
-    }
+    return {
+      success: false,
+      error: error.message === "character_assignment_conflict"
+        ? "Assegnazione modificata da un altro utente. Ricarica la scheda."
+        : error.message || "Errore nell'assegnazione.",
+    };
   }
 
   if (playerId) {
@@ -921,7 +903,6 @@ export async function assignCharacter(
       const paused = await getNotificationsPaused();
       const optedOut = await hasNotificationsDisabled(playerId);
       if (!paused && !optedOut) {
-        const admin = createSupabaseAdminClient();
         const { data: authUser } = await admin.auth.admin.getUserById(playerId);
         const toEmail = authUser?.user?.email;
         if (toEmail) {
@@ -1275,7 +1256,7 @@ export async function setCharacterExperience(
   if (!id) return { success: false, error: "Personaggio non valido." };
 
   const nextXp = Number.isFinite(nextXpRaw) ? Math.max(0, Math.floor(nextXpRaw)) : 0;
-  const admin = createSupabaseAdminClient();
+  const admin = createSupabaseAdminClient({ actorId: ctx.userId });
   const { data, error } = await admin.rpc("set_character_xp_canonical" as never, {
     p_character_id: id,
     p_actor_id: ctx.userId,

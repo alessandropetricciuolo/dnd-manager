@@ -1,4 +1,5 @@
 import { createSupabaseServerClient } from "@/utils/supabase/server";
+import { withCommandCenterOrigin } from "@/utils/supabase/operation-origin";
 import { getTenantAdapter } from "../adapters";
 import type {
   ActionContext,
@@ -93,7 +94,7 @@ export async function executeAction<T = unknown>(
 
   let result: unknown;
   try {
-    result = await action.execute(ctx, validated.data);
+    result = await withCommandCenterOrigin(() => action.execute(ctx, validated.data));
   } catch (err) {
     console.error(`[executeAction] ${name}`, err);
     return {

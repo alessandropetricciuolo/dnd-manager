@@ -11,7 +11,7 @@ export async function getAccountSafetyAdmin() {
   const { data: { user }, error } = await supabase.auth.getUser();
   if (error || !user) return null;
 
-  const admin = accountSafetyClient(createSupabaseAdminClient());
+  const admin = accountSafetyClient(createSupabaseAdminClient({ actorId: user.id }));
   const { data: profile } = await admin.from("profiles").select("role").eq("id", user.id).maybeSingle();
   if (profile?.role !== "admin") return null;
 

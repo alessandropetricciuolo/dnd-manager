@@ -13,6 +13,11 @@ Inventario dei comportamenti individuabili nel repository. Cerca il nome, i sino
 
 ## Rilasci
 
+### Web · Registro operazioni · 26 dicembre 2026
+
+- Alessandro ha autorizzato la migrazione Supabase `20261226183400` e il deploy Web di `ADM-11` dalla base `eebb3582`. Verifiche su `ADM-01`, `LOR-02`, `LOR-03`, `LOR-05`, `CAM-04`, `PG-01`, `SES-05`, `AI-01` e `INT-01`. La candidata include le API mobile del server. Il client mobile resta fuori dal rilascio.
+- Verificati in sola lettura 1.541 eventi Wiki distinti in produzione. La pagina è stata collaudata in Chromium con dati simulati. Il riscontro sul pannello di produzione segue il deploy.
+
 ### Web · Comparse in Regia 2.0 · 18 dicembre 2026
 
 - Alessandro ha approvato le fasi A–D, la migrazione Supabase `20261218161128` e la pubblicazione su `main` dalla base `b9e15307`. Inclusi `GM-11`, `GM-10` e `INT-01`. Nessun popolamento iniziale, modifica mobile o cambio di visibilità delle voci esistenti.
@@ -224,6 +229,7 @@ La Taverna è un percorso app per il giocatore di una Long con PG assegnato. Il 
 | `ADM-08` Media export, download immagini e archivi | Web Admin e controlli media dove previsti. Scarica o esporta gli asset secondo accesso e selezione. | [Esportazione](../src/app/admin/media-export/page.tsx) · [Download](../src/app/api/media-download/route.ts) |
 | `ADM-09` Vault, conti e accessi | Web, area riservata. Dashboard, gestione dei conti e delle abilitazioni del Vault. | [Vault](../src/app/vault/page.tsx) · [Conti](../src/app/vault/conti/page.tsx) · [Accessi](../src/app/vault/accessi/page.tsx) |
 | `ADM-10` Forge, prodotti, magazzino, vendite e report | Web, area riservata. Gestione operativa di prodotti, giacenze, vendite, rendiconti e accessi. | [Forge](../src/app/forge/page.tsx) · [Vendita](../src/app/forge/vendite/nuova/page.tsx) · [Magazzino](../src/app/forge/magazzino/page.tsx) · [Report](../src/app/forge/report/page.tsx) |
+| `ADM-11` Registro operazioni | Web Admin → Registro operazioni. Solo Admin. Filtra per periodo in ora italiana, autore, giocatore coinvolto, campagna, ambito, operazione e origine. Mostra le revisioni Wiki storiche da `mcp_write_audit` e le nuove modifiche a Wiki, relazioni, accessi, ruoli, membri, gruppi, assegnazioni dei PG e PE. Traccia le scritture da Web, App, Command Center e MCP. Una voce per modifica effettiva di riga, con i valori precedenti e successivi dei campi selezionati. Le consultazioni e le variazioni di PF sono escluse. Le assegnazioni e la sincronizzazione PE condividono la transazione. | [Pagina](../src/app/admin/operations/page.tsx) · [Migrazione](../supabase/migrations/20261226183400_admin_operations.sql) · [Test](../supabase/tests/admin_operations.test.ts) |
 
 ## Percorsi di verifica
 

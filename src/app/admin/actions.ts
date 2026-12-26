@@ -54,7 +54,7 @@ export async function createUser(formData: FormData): Promise<CreateUserResult> 
       };
     }
 
-    const admin = createSupabaseAdminClient();
+    const admin = createSupabaseAdminClient({ actorId: caller.id });
     const { data: newUser, error: createError } = await admin.auth.admin.createUser({
       email,
       password,
@@ -196,7 +196,7 @@ export async function updateUserProfile(
       return { success: false, message: "Solo gli admin possono modificare gli utenti." };
     }
 
-    const admin = createSupabaseAdminClient();
+    const admin = createSupabaseAdminClient({ actorId: user.id });
 
     if (payload.email !== undefined && payload.email !== null && payload.email.trim() !== "") {
       const { error: emailError } = await admin.auth.admin.updateUserById(userId, {

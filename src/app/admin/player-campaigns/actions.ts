@@ -6,7 +6,7 @@ import { createSupabaseAdminClient } from "@/utils/supabase/admin";
 
 type ActionResult = { success: true; message: string } | { success: false; message: string };
 
-async function ensureAdmin(): Promise<{ ok: true } | { ok: false; message: string }> {
+async function ensureAdmin(): Promise<{ ok: true; userId: string } | { ok: false; message: string }> {
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
@@ -20,7 +20,7 @@ async function ensureAdmin(): Promise<{ ok: true } | { ok: false; message: strin
     .eq("id", user.id)
     .single();
   if (profile?.role !== "admin") return { ok: false, message: "Solo admin." };
-  return { ok: true };
+  return { ok: true, userId: user.id };
 }
 
 export async function addPlayerPlayedCampaignAction(
@@ -31,7 +31,7 @@ export async function addPlayerPlayedCampaignAction(
   if (!auth.ok) return { success: false, message: auth.message };
   if (!playerId || !campaignId) return { success: false, message: "Player o campagna non validi." };
 
-  const admin = createSupabaseAdminClient();
+  const admin = createSupabaseAdminClient({ actorId: auth.userId });
   const { data: existing } = await admin
     .from("campaign_members")
     .select("id")
@@ -59,7 +59,7 @@ export async function removePlayerPlayedCampaignAction(
   if (!auth.ok) return { success: false, message: auth.message };
   if (!playerId || !campaignId) return { success: false, message: "Player o campagna non validi." };
 
-  const admin = createSupabaseAdminClient();
+  const admin = createSupabaseAdminClient({ actorId: auth.userId });
   const { error } = await admin
     .from("campaign_members")
     .delete()

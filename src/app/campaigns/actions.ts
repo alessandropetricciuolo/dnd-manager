@@ -741,7 +741,9 @@ export async function addCampaignMemberForGm(
       if (!party) return { success: false, message: "Gruppo non valido per questa campagna." };
     }
 
-    const admin = createSupabaseAdminClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return { success: false, message: "Non autenticato." };
+    const admin = createSupabaseAdminClient({ actorId: user.id });
     const { data: alreadyMember } = await admin
       .from("campaign_members")
       .select("id")
@@ -2345,7 +2347,7 @@ export async function closeSessionAction(
       return { success: false, message: "Solo GM o Admin possono chiudere sessioni." };
     }
 
-    const admin = createSupabaseAdminClient();
+    const admin = createSupabaseAdminClient({ actorId: user.id });
     const { data: sessionData, error: sessionError } = await admin
       .from("sessions")
       .select("id, campaign_id, status, is_pre_closed, pre_closed_xp_gained, pre_closed_xp_awards")
@@ -2520,7 +2522,7 @@ export async function preCloseSessionAction(
       return { success: false, message: "Solo GM o Admin possono chiudere sessioni." };
     }
 
-    const admin = createSupabaseAdminClient();
+    const admin = createSupabaseAdminClient({ actorId: user.id });
     const { data: sessionData, error: sessionError } = await admin
       .from("sessions")
       .select("id, campaign_id, status, is_pre_closed")
@@ -2655,7 +2657,7 @@ export async function closeSession(
       return { success: false, message: "Solo GM o Admin possono chiudere sessioni." };
     }
 
-    const admin = createSupabaseAdminClient();
+    const admin = createSupabaseAdminClient({ actorId: user.id });
     const { data: sessionData, error: sessionError } = await admin
       .from("sessions")
       .select("id, campaign_id, status")
@@ -2735,7 +2737,7 @@ export async function closeSessionQuestOrOneshot(
       return { success: false, message: "Solo GM o Admin possono chiudere sessioni." };
     }
 
-    const admin = createSupabaseAdminClient();
+    const admin = createSupabaseAdminClient({ actorId: user.id });
     const { data: sessionData, error: sessionError } = await admin
       .from("sessions")
       .select("id, campaign_id, status")
@@ -2932,7 +2934,7 @@ export async function deleteCampaign(campaignId: string): Promise<DeleteCampaign
       return { success: false, message: "Campagna non trovata." };
     }
 
-    const admin = createSupabaseAdminClient();
+    const admin = createSupabaseAdminClient({ actorId: user.id });
     const { error: deleteError } = await admin.from("campaigns").delete().eq("id", campaignId);
 
     if (deleteError) {

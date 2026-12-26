@@ -168,7 +168,7 @@ export interface MobileCampaignManageDependencies {
     characterId: string,
     playerId: string | null,
     actorId: string,
-    currentXp: number,
+    campaignId: string,
     previousAssignee: string | null,
   ) => Promise<{ ok: boolean; error?: string }>;
   updateCampaignRow: (
@@ -648,7 +648,7 @@ export async function executeMobileCampaignManageAction(
         char.id,
         playerId,
         actor.userId,
-        typeof char.current_xp === "number" ? Math.max(0, Math.floor(char.current_xp)) : 0,
+        campaign.id,
         char.assigned_to ?? null,
       );
       if (!res.ok) {

@@ -37,12 +37,13 @@ function normalizeVisibility(
 export function createSupabaseMobileCampaignManageDependencies(): MobileCampaignManageDependencies {
   // Service-role client is strictly gated behind verified Bearer authentication,
   // trusted profiles.role checks, and review_gm_campaign_id scoping inside campaign-manage-service.
-  const admin: any = createSupabaseAdminClient();
+  let admin: any = createSupabaseAdminClient();
 
   return {
     authenticateBearer: async (accessToken: string) => {
       const { data, error } = await admin.auth.getUser(accessToken);
       if (error || !data?.user) return null;
+      admin = createSupabaseAdminClient({ actorId: data.user.id, origin: "mobile" });
       return {
         id: data.user.id,
         appMetadata: data.user.app_metadata,
@@ -314,40 +315,15 @@ export function createSupabaseMobileCampaignManageDependencies(): MobileCampaign
       return (data as MobileManageCharacterRow | null) ?? null;
     },
 
-    setCharacterAssignee: async (
-      characterId,
-      playerId,
-      actorId,
-      currentXp,
-      previousAssignee,
-    ) => {
-      const { error: updErr } = await admin
-        .from("campaign_characters")
-        .update({ assigned_to: playerId })
-        .eq("id", characterId);
-      if (updErr) {
-        return { ok: false, error: updErr.message };
-      }
-
-      if (playerId) {
-        const { error: syncXpError } = await admin.rpc("set_character_xp_canonical", {
-          p_character_id: characterId,
-          p_actor_id: actorId,
-          p_next_xp: currentXp,
-        });
-        if (syncXpError) {
-          await admin
-            .from("campaign_characters")
-            .update({ assigned_to: previousAssignee })
-            .eq("id", characterId)
-            .eq("assigned_to", playerId);
-          return {
-            ok: false,
-            error: syncXpError.message || "Errore sincronizzazione PE dopo l'assegnazione.",
-          };
-        }
-      }
-
+    setCharacterAssignee: async (characterId, playerId, actorId, campaignId, previousAssignee) => {
+      const { error } = await admin.rpc("assign_character_with_xp", {
+        p_character_id: characterId,
+        p_campaign_id: campaignId,
+        p_player_id: playerId,
+        p_actor_id: actorId,
+        p_previous_player_id: previousAssignee,
+      });
+      if (error) return { ok: false, error: error.message };
       return { ok: true };
     },
 
