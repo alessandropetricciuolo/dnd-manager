@@ -1,10 +1,11 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getReviewCampaignId, isReviewCampaignOwner } from "../../../../../mobile/src/auth/access";
 import { createSupabaseServerClient } from "@/utils/supabase/server";
 import { GmScreenLayout } from "@/components/gm/gm-screen-layout";
 import { CAMPAIGN_TYPE_VALUES, type CampaignType } from "@/lib/campaign-type";
 import { DaggerheartComingSoon } from "@/components/daggerheart/daggerheart-coming-soon";
 import { isDaggerheart } from "@/lib/game-system";
+import { DaggerheartSessionPicker } from "@/components/daggerheart/regia/session-picker";
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -45,7 +46,12 @@ export default async function GmScreenPage({ params, searchParams }: PageProps) 
     }
   }
 
-  if (isDaggerheart(campaign.game_system_id)) return <DaggerheartComingSoon campaignId={campaignId} />;
+  if (isDaggerheart(campaign.game_system_id)) {
+    if (!isGmOrAdmin) return <DaggerheartComingSoon campaignId={campaignId} />;
+    // La chiusura in sospeso e i link con sessione portano dritti alla Regia.
+    if (sessionId) redirect(`/campaigns/${campaignId}/regia-daggerheart?sessionId=${encodeURIComponent(sessionId)}${resume ? "&resume=1" : ""}`);
+    return <DaggerheartSessionPicker campaignId={campaignId} />;
+  }
 
   const campaignType =
     campaign?.type && (CAMPAIGN_TYPE_VALUES as readonly string[]).includes(campaign.type)

@@ -22,7 +22,7 @@ import { CampaignWorkspace } from "@/components/campaigns/campaign-workspace";
 import { JoinLongCampaignButton } from "@/components/campaigns/join-long-campaign-button";
 import { LongRegistrationsToggle } from "@/components/campaigns/long-registrations-toggle";
 import { CampaignPartyMembersPanel } from "@/components/campaigns/campaign-party-members-panel";
-import { DaggerheartComingSoon } from "@/components/daggerheart/daggerheart-coming-soon";
+import { DaggerheartSessionPicker } from "@/components/daggerheart/regia/session-picker";
 import { DaggerheartCharactersSection } from "@/components/daggerheart/characters-section";
 import { listDaggerheartCharacters } from "@/app/campaigns/daggerheart-actions";
 import { isDaggerheart } from "@/lib/game-system";
@@ -839,7 +839,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
           }
           gmAreaContent={
             renderGmTab && isGmOrAdmin && isDh ? (
-              <DaggerheartComingSoon />
+              <DaggerheartSessionPicker campaignId={campaign.id} />
             ) : renderGmTab && isGmOrAdmin ? (
               <GmHomepage
                 campaignId={campaign.id}
