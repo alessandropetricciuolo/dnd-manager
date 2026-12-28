@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { Contatore, Sezione } from "@/components/daggerheart/kit";
 import type { Adversary, SceneState } from "@/lib/daggerheart/scene";
+import { ADVERSARY_ROLES } from "@/lib/daggerheart/templates";
 import { DamageHelper } from "./damage-helper";
+import { FeatureList } from "./feature-list";
 import type { Send } from "./use-scene";
 import { Field, fieldClass } from "./ui";
 
@@ -64,10 +66,16 @@ export function AdversariesPanel({ state, disabled, send }: { state: SceneState;
             <div>
               <h3 className="font-serif text-lg font-bold">{names.get(a.id)}</h3>
               <p className="text-xs text-[#ada28d]">
-                Difficoltà {a.difficulty} · soglie {a.major}/{a.severe}
+                {a.role ? `${ADVERSARY_ROLES[a.role].label} · ` : ""}
+                {a.rank ? `rango ${a.rank} · ` : ""}Difficoltà {a.difficulty} · soglie {a.major ?? "nessuna"}/{a.severe ?? "nessuna"}
               </p>
             </div>
-            {a.attack ? <p className="whitespace-pre-line text-sm">{a.attack}</p> : null}
+            {a.attack || a.range || a.damage ? (
+              <p className="whitespace-pre-line text-sm">{[a.attack, a.range, a.damage].filter(Boolean).join(" · ")}</p>
+            ) : null}
+            {a.experiences ? <p className="text-sm">Esperienze: {a.experiences}</p> : null}
+            {a.motives ? <p className="text-sm text-[#cdc5b4]">Motivazioni e tattiche: {a.motives}</p> : null}
+            <FeatureList features={a.features} />
             {a.notes ? <p className="whitespace-pre-line text-sm text-[#cdc5b4]">{a.notes}</p> : null}
             <Contatore label="PF segnati" value={a.hpMarked} max={a.hpMax} disabled={disabled} onMeno={() => mark(a.id, "hpMarked", -1)} onPiu={() => mark(a.id, "hpMarked", 1)} />
             <Contatore label="Stress segnati" value={a.stressMarked} max={a.stressMax} disabled={disabled} onMeno={() => mark(a.id, "stressMarked", -1)} onPiu={() => mark(a.id, "stressMarked", 1)} />
@@ -75,6 +83,8 @@ export function AdversariesPanel({ state, disabled, send }: { state: SceneState;
             <DamageHelper
               major={a.major}
               severe={a.severe}
+              role={a.role}
+              hpMax={a.hpMax}
               disabled={disabled}
               onApply={(amount) => send({ type: "damage", target: { adversary: a.id }, amount })}
             />
@@ -124,11 +134,12 @@ function AdversaryForm({
         e.preventDefault();
         const data = new FormData(e.currentTarget);
         const num = (name: string) => Number(data.get(name));
+        const threshold = (name: string) => (data.get(name) === "" ? null : num(name));
         onSave({
           name: String(data.get("name")).trim(),
           difficulty: num("difficulty"),
-          major: num("major"),
-          severe: num("severe"),
+          major: threshold("major"),
+          severe: threshold("severe"),
           hpMax: num("hpMax"),
           stressMax: num("stressMax"),
           attack: String(data.get("attack")),
@@ -142,7 +153,16 @@ function AdversaryForm({
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
         {NUMBER_FIELDS.map((f) => (
           <Field key={f.name} label={f.label}>
-            <input name={f.name} type="number" required min={f.min} max={f.max} defaultValue={adversary?.[f.name] ?? f.initial} className={fieldClass} />
+            <input
+              name={f.name}
+              type="number"
+              required={f.name !== "major" && f.name !== "severe"}
+              min={f.min}
+              max={f.max}
+              // `null` è «nessuna soglia»: resta vuoto.
+              defaultValue={adversary ? (adversary[f.name] ?? "") : f.initial}
+              className={fieldClass}
+            />
           </Field>
         ))}
       </div>

@@ -52,6 +52,8 @@ export function CountersPanel({ state, disabled, send }: { state: SceneState; di
               ) : null}
             </div>
             <Caselle label={c.title} value={c.value} max={c.max} tono={c.kind === "consequence" ? "paura" : "neutro"} />
+            {c.trigger ? <p className="text-sm text-[#cdc5b4]">Innesco: {c.trigger}</p> : null}
+            {c.advance ? <p className="text-sm text-[#cdc5b4]">Come avanza: {c.advance}</p> : null}
             {c.effect ? <p className="whitespace-pre-line text-sm text-[#cdc5b4]">{c.effect}</p> : null}
             {c.value === 0 ? <Avviso className="font-bold">A zero: decidi cosa succede.</Avviso> : null}
             <div className="flex flex-wrap gap-2">
@@ -78,7 +80,7 @@ export function CountersPanel({ state, disabled, send }: { state: SceneState; di
   );
 }
 
-type CounterFields = Pick<Counter, "title" | "max" | "kind" | "isPublic" | "effect">;
+type CounterFields = Pick<Counter, "title" | "max" | "kind" | "isPublic" | "effect" | "trigger" | "advance">;
 
 function CounterForm({
   counter,
@@ -103,6 +105,8 @@ function CounterForm({
           kind: data.get("kind") === "consequence" ? "consequence" : "progress",
           isPublic: data.get("isPublic") === "on",
           effect: String(data.get("effect")),
+          trigger: String(data.get("trigger")),
+          advance: String(data.get("advance")),
         });
       }}
     >
@@ -118,6 +122,14 @@ function CounterForm({
             <option value="progress">Progresso</option>
             <option value="consequence">Conseguenza</option>
           </select>
+        </Field>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <Field label="Innesco">
+          <input name="trigger" maxLength={300} defaultValue={counter?.trigger} className={fieldClass} />
+        </Field>
+        <Field label="Come avanza">
+          <input name="advance" maxLength={300} defaultValue={counter?.advance} className={fieldClass} />
         </Field>
       </div>
       <Field label="Effetto finale">

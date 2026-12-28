@@ -9,7 +9,10 @@ import { Avviso } from "@/components/daggerheart/kit";
 import { openProjectionWindow } from "@/lib/browser/projection-window";
 import { useGmAudioForge } from "@/lib/gm-audio-forge/use-gm-audio-forge";
 import { AdversariesPanel } from "./adversaries-panel";
+import { ArchivePanel } from "./archive-panel";
+import { BattlePoints } from "./battle-points";
 import { CountersPanel } from "./counters-panel";
+import { EnvironmentPanel } from "./environment-panel";
 import { FearPanel } from "./fear-panel";
 import { GroupPanel } from "./group-panel";
 import { PresenceForm } from "./presence-form";
@@ -131,11 +134,16 @@ export function DaggerheartRegia({
                   <CountersPanel state={state} disabled={readOnly} send={send} />
                 </div>
                 <GroupPanel campaignId={campaignId} state={state} party={scene.party} disabled={readOnly} send={send} />
+                <EnvironmentPanel environment={state.environment} disabled={readOnly} send={send} />
                 <AdversariesPanel state={state} disabled={readOnly} send={send} />
+                <BattlePoints state={state} />
               </>
             )}
           </>
         )}
+
+        {/* Si prepara anche a scena chiusa; in scena si aggiunge solo a scena aperta. */}
+        <ArchivePanel campaignId={campaignId} canAdd={!readOnly && Boolean(state?.opened)} send={send} />
 
         <RegiaSheet sessionId={sessionId} campaignId={campaignId} campaignType={campaignType} open={imagesOpen} onOpenChange={setImagesOpen} />
         <GmAudioForgeSheet

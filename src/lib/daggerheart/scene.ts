@@ -1,5 +1,15 @@
 /** Regole pure della Regia Daggerheart: nessun accesso a rete o database, nessuna casualità. */
 import { z } from "zod";
+import {
+  envTypeSchema,
+  featuresSchema,
+  lineSchema,
+  rankSchema,
+  roleSchema,
+  type AdversaryRole,
+  type EnvironmentType,
+  type Feature,
+} from "./templates";
 
 export type Outcome = "critical" | "success_hope" | "success_fear" | "failure_hope" | "failure_fear";
 
@@ -12,19 +22,44 @@ export type Counter = {
   kind: "progress" | "consequence";
   isPublic: boolean;
   effect: string;
+  trigger?: string;
+  /** Regola di avanzamento. */
+  advance?: string;
 };
 
 export type Adversary = {
   id: string;
   name: string;
   difficulty: number;
-  major: number;
-  severe: number;
+  /** `null`: nessuna soglia. */
+  major: number | null;
+  severe: number | null;
   hpMax: number;
   hpMarked: number;
   stressMax: number;
   stressMarked: number;
   attack: string;
+  notes: string;
+  rank?: number;
+  role?: AdversaryRole | "";
+  range?: string;
+  damage?: string;
+  experiences?: string;
+  motives?: string;
+  features?: Feature[];
+};
+
+/** Copia in scena di un ambiente; i suoi conti vivono con gli altri. */
+export type Environment = {
+  id: string;
+  name: string;
+  rank?: number;
+  envType?: EnvironmentType | "";
+  difficulty: number | null;
+  impulses: string;
+  threats: string;
+  adversaries: string;
+  features: Feature[];
   notes: string;
 };
 
@@ -38,6 +73,7 @@ export type SceneState = {
   pcs: Record<string, PcState>;
   counters: Counter[];
   adversaries: Adversary[];
+  environment?: Environment | null;
   history: Omit<SceneState, "history">[];
 };
 
@@ -94,16 +130,25 @@ const counterFields = {
   kind: z.enum(["progress", "consequence"]),
   isPublic: z.boolean(),
   effect: text,
+  trigger: lineSchema.optional(),
+  advance: lineSchema.optional(),
 };
 const adversaryFields = {
   name: title,
   difficulty: int(0, 100),
-  major: int(0, 999),
-  severe: int(0, 999),
+  major: int(0, 999).nullable(),
+  severe: int(0, 999).nullable(),
   hpMax: int(1, 100),
   stressMax: int(0, 100),
   attack: text,
   notes: text,
+  rank: rankSchema.optional(),
+  role: roleSchema.optional(),
+  range: lineSchema.optional(),
+  damage: lineSchema.optional(),
+  experiences: lineSchema.optional(),
+  motives: lineSchema.optional(),
+  features: featuresSchema.optional(),
 };
 
 export const sceneActionSchema = z.discriminatedUnion("type", [
@@ -132,6 +177,21 @@ export const sceneActionSchema = z.discriminatedUnion("type", [
     stressMarked: int(0, 100).optional(),
   }),
   z.object({ type: z.literal("adversary.remove"), id }),
+  z.object({
+    type: z.literal("environment.set"),
+    id,
+    name: title,
+    rank: rankSchema.optional(),
+    envType: envTypeSchema.optional(),
+    difficulty: int(0, 100).nullable(),
+    impulses: text,
+    threats: text,
+    adversaries: text,
+    features: featuresSchema,
+    counters: z.array(z.object({ id, ...counterFields, isPublic: z.boolean().optional(), effect: text.optional() })).max(10),
+    notes: text,
+  }),
+  z.object({ type: z.literal("environment.clear") }),
   z.object({
     type: z.literal("pc"),
     characterId: id,
@@ -164,6 +224,17 @@ export function damageToHp(amount: number, major: number, severe: number): 0 | 1
   if (amount <= 0) return 0;
   if (amount < major) return 1;
   return amount < severe ? 2 : 3;
+}
+
+/** PF che un avversario segna per un danno. Senza soglie un Seguace cade, gli altri segnano 1 PF. */
+export function adversaryHp(
+  amount: number,
+  { major, severe, role, hpMax }: Pick<Adversary, "major" | "severe" | "role" | "hpMax">,
+): number {
+  if (amount <= 0) return 0;
+  if (role === "seguace") return hpMax;
+  if (severe !== null && amount >= severe) return 3;
+  return major !== null && amount >= major ? 2 : 1;
 }
 
 /**
@@ -243,6 +314,16 @@ const withCounter = (state: SceneState, counterId: string, change: (c: Counter) 
   }),
 });
 
+type NewCounter = Omit<Counter, "value" | "isPublic" | "effect"> & { isPublic?: boolean; effect?: string };
+
+/** Un conto nasce sempre pieno e privato. */
+const newCounter = ({ isPublic = false, effect = "", ...fields }: NewCounter): Counter => ({
+  ...fields,
+  value: fields.max,
+  isPublic,
+  effect,
+});
+
 function reduce(
   state: SceneState,
   action: Exclude<SceneAction, { type: "undo" }>,
@@ -273,8 +354,8 @@ function reduce(
       return { ...state, showFear: action.value };
     case "counter.add": {
       if (state.counters.some((c) => c.id === action.id)) return state;
-      const { id, title, max, kind, isPublic = false, effect = "" } = action;
-      return { ...state, counters: [...state.counters, { id, title, max, value: max, kind, isPublic, effect }] };
+      const { type: _type, ...fields } = action;
+      return { ...state, counters: [...state.counters, newCounter(fields)] };
     }
     case "counter.update": {
       const { type: _type, id, ...patch } = action;
@@ -310,6 +391,14 @@ function reduce(
     }
     case "adversary.remove":
       return { ...state, adversaries: state.adversaries.filter((a) => a.id !== action.id) };
+    case "environment.set": {
+      const { type: _type, counters, ...environment } = action;
+      const added = counters.filter((c) => !state.counters.some((old) => old.id === c.id)).map(newCounter);
+      return { ...state, environment, counters: [...state.counters, ...added] };
+    }
+    case "environment.clear":
+      // I conti restano: hanno progressi propri e si tolgono uno per uno.
+      return state.environment ? { ...state, environment: null } : state;
     case "pc":
       return withPc(state, action.characterId, limits, (pc, max) => {
         const value = pc[action.field] + action.delta;
@@ -327,7 +416,7 @@ function reduce(
       if ("adversary" in target)
         return withAdversary(state, target.adversary, (a) => ({
           ...a,
-          hpMarked: a.hpMarked + damageToHp(amount, a.major, a.severe),
+          hpMarked: a.hpMarked + adversaryHp(amount, a),
         }));
       return withPc(state, target.pc, limits, (pc, max) => {
         if (max.noThresholds) return pc;
