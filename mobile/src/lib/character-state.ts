@@ -597,6 +597,10 @@ export async function saveMobileCharacterState(
     if (!canEditMobileCharacter({ userId: user.id, profileRole, campaignGmId }, row.assigned_to)) {
       return { status: 403, body: { error: "forbidden" } };
     }
+    // I PG Daggerheart non hanno risorse D&D: l'app attuale non deve scriverci.
+    if ((row.rules_snapshot as { system?: unknown } | null)?.system === "daggerheart") {
+      return { status: 403, body: { error: "daggerheart_character" } };
+    }
     if (isLongOnlyCharacterOperation(input.operation)) {
       const campaignType = deps.getCampaignType ? await deps.getCampaignType(row.campaign_id) : null;
       if (campaignType !== "long") {

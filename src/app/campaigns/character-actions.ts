@@ -55,6 +55,9 @@ import {
   validateCharacterLevelAndSubclass,
   type SaveLongCharacterSheetInput,
 } from "@/lib/character-sheet-mutations";
+import { isDaggerheartSnapshot } from "@/lib/daggerheart/access";
+import { DAGGERHEART_CHARACTER_ERROR } from "@/lib/daggerheart-guard";
+import { isDaggerheart } from "@/lib/game-system";
 
 const SIGNED_URL_EXPIRY_SEC = 3600;
 
@@ -333,8 +336,11 @@ export async function createCharacter(
   if (!ctx.isGmOrAdmin) return { success: false, error: "Solo il Master può creare personaggi." };
 
   const supabase = ctx.supabase;
-  const { data: campaignTypeRow } = await supabase.from("campaigns").select("type").eq("id", campaignId).maybeSingle();
+  const { data: campaignTypeRow } = await supabase.from("campaigns").select("type, game_system_id").eq("id", campaignId).maybeSingle();
   if (!campaignTypeRow) return { success: false, error: "Campagna non trovata." };
+  if (isDaggerheart((campaignTypeRow as { game_system_id?: string | null }).game_system_id)) {
+    return { success: false, error: DAGGERHEART_CHARACTER_ERROR };
+  }
   const campaignType = String((campaignTypeRow as { type?: unknown }).type ?? "");
   const name = (formData.get("name") as string | null)?.trim();
   const characterClass = (formData.get("character_class") as string | null)?.trim() || null;
@@ -643,6 +649,7 @@ export async function updateCharacter(
     .single();
 
   if (fetchErr || !existing) return { success: false, error: "Personaggio non trovato." };
+  if (isDaggerheartSnapshot(existing.rules_snapshot)) return { success: false, error: DAGGERHEART_CHARACTER_ERROR };
   const existingTyped = existing as {
     image_url: string | null;
     sheet_file_path: string | null;
@@ -836,6 +843,8 @@ export async function saveLongCampaignCharacterSheet(
     .maybeSingle();
   if (fetchError || !existing) return { success: false, error: "Personaggio non trovato." };
 
+  if (isDaggerheartSnapshot(existing.rules_snapshot)) return { success: false, error: DAGGERHEART_CHARACTER_ERROR };
+
   const prepared = prepareLongCharacterSheetPatch(existing, payload);
   if (!prepared.ok) {
     return { success: false, error: prepared.error };
@@ -985,6 +994,7 @@ export async function levelUpCharacter(
           .eq("id", id)
           .maybeSingle();
         if (error) throw error;
+        if (isDaggerheartSnapshot(data?.rules_snapshot)) throw new Error(DAGGERHEART_CHARACTER_ERROR);
         return data;
       },
       getCampaignType: async (campaignId) => {
@@ -1257,6 +1267,13 @@ export async function setCharacterExperience(
 
   const nextXp = Number.isFinite(nextXpRaw) ? Math.max(0, Math.floor(nextXpRaw)) : 0;
   const admin = createSupabaseAdminClient({ actorId: ctx.userId });
+  const { data: target, error: targetError } = await admin
+    .from("campaign_characters")
+    .select("rules_snapshot")
+    .eq("id", id)
+    .maybeSingle();
+  if (targetError || !target) return { success: false, error: "Personaggio non trovato." };
+  if (isDaggerheartSnapshot((target as { rules_snapshot?: unknown }).rules_snapshot)) return { success: false, error: DAGGERHEART_CHARACTER_ERROR };
   const { data, error } = await admin.rpc("set_character_xp_canonical" as never, {
     p_character_id: id,
     p_actor_id: ctx.userId,
@@ -1421,6 +1438,7 @@ async function saveGeneratedSheetToCharacterInner(
     .eq("campaign_id", cid)
     .single();
   if (fetchErr || !row) return { success: false, error: "Personaggio non trovato." };
+  if (isDaggerheartSnapshot(row.rules_snapshot)) return { success: false, error: DAGGERHEART_CHARACTER_ERROR };
 
   const prevLevel =
     typeof (row as { level?: number }).level === "number" && Number.isFinite((row as { level: number }).level)
