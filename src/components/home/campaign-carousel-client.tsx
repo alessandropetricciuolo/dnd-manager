@@ -14,6 +14,7 @@ import {
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { IMAGE_BLUR_PLACEHOLDER } from "@/lib/utils";
 import { cn } from "@/lib/utils";
+import { GameSystemBadge } from "@/components/game-system-badge";
 
 const PLACEHOLDER_IMAGE =
   "https://placehold.co/800x450/1c1917/fbbf24/png?text=Campagna";
@@ -23,6 +24,7 @@ export type CampaignCarouselItem = {
   name: string;
   description: string | null;
   image_url: string | null;
+  game_system_id: string | null;
 };
 
 type CampaignCarouselClientProps = {
@@ -92,6 +94,7 @@ export function CampaignCarouselClient({ campaigns }: CampaignCarouselClientProp
                   <h3 className="line-clamp-1 font-semibold text-barber-paper group-hover:text-barber-gold transition-colors">
                     {campaign.name}
                   </h3>
+                  <GameSystemBadge gameSystemId={campaign.game_system_id} className="mt-2" />
                   {campaign.description ? (
                     <p className="mt-1 line-clamp-2 text-sm text-barber-paper/70">
                       {campaign.description}

@@ -5,6 +5,8 @@ export type AvailableSessionRow = {
   sessionId: string;
   campaignId: string | null;
   campaignName: string;
+  /** Sistema di gioco della campagna (null per gli eventi senza campagna). */
+  gameSystemId: string | null;
   scheduledAt: string;
   notes: string | null;
   /** null = non iscritto, altrimenti stato iscrizione */
@@ -35,7 +37,7 @@ export async function AvailableSessionsList() {
     .eq("player_id", user.id);
   const myCampaignIds = (memberRows ?? []).map((r) => r.campaign_id);
 
-  const campaignQuery = supabase.from("campaigns").select("id, name").order("name");
+  const campaignQuery = supabase.from("campaigns").select("id, name, game_system_id").order("name");
   const { data: campaigns } =
     myCampaignIds.length > 0
       ? await campaignQuery.or(`is_public.eq.true,id.in.(${myCampaignIds.join(",")})`)
@@ -44,6 +46,7 @@ export async function AvailableSessionsList() {
   const campaignList = campaigns ?? [];
   const campaignIds = campaignList.map((c) => c.id);
   const campaignByName = new Map(campaignList.map((c) => [c.id, c.name]));
+  const gameSystemByCampaign = new Map(campaignList.map((c) => [c.id, c.game_system_id]));
 
   const now = new Date().toISOString();
 
@@ -113,6 +116,7 @@ export async function AvailableSessionsList() {
       sessionId: s.id,
       campaignId: cid,
       campaignName: cid ? (campaignByName.get(cid) ?? "Campagna") : "Evento (campagna da definire)",
+      gameSystemId: cid ? (gameSystemByCampaign.get(cid) ?? null) : null,
       scheduledAt: s.scheduled_at,
       notes: s.notes ?? null,
       mySignupStatus: signupBySession.get(s.id) ?? null,

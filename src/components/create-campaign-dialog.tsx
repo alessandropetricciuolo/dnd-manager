@@ -31,6 +31,7 @@ import { NameGeneratorField } from "@/components/name-generator/name-generator-f
 import { Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CAMPAIGN_TYPE_OPTIONS } from "@/lib/campaign-type";
+import { GAME_SYSTEM_LABELS, type GameSystem } from "@/lib/game-system";
 
 type CreateCampaignDialogProps = {
   /** In sidebar collassata: solo icona, etichetta visibile al hover del menu. */
@@ -43,9 +44,20 @@ const SIDEBAR_LABEL =
 export function CreateCampaignDialog({ collapsibleSidebar = false }: CreateCampaignDialogProps) {
   const [open, setOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [gameSystem, setGameSystem] = useState<GameSystem>("dnd5e");
   const [campaignType, setCampaignType] = useState<string>("quest");
   const [isLongCampaign, setIsLongCampaign] = useState(false);
   const [titleValue, setTitleValue] = useState("");
+  const isDaggerheart = gameSystem === "daggerheart";
+
+  function handleGameSystemChange(value: string) {
+    const next = value as GameSystem;
+    setGameSystem(next);
+    if (next === "daggerheart") {
+      setCampaignType("oneshot");
+      setIsLongCampaign(false);
+    }
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -53,8 +65,9 @@ export function CreateCampaignDialog({ collapsibleSidebar = false }: CreateCampa
 
     const form = event.currentTarget;
     const formData = new FormData(form);
+    formData.set("game_system", gameSystem);
     formData.set("type", campaignType);
-    formData.set("is_long_campaign", isLongCampaign ? "on" : "");
+    formData.set("is_long_campaign", isLongCampaign && !isDaggerheart ? "on" : "");
 
     setIsLoading(true);
     try {
@@ -64,6 +77,7 @@ export function CreateCampaignDialog({ collapsibleSidebar = false }: CreateCampa
         toast.success(result.message);
         setOpen(false);
         form.reset();
+        setGameSystem("dnd5e");
         setCampaignType("quest");
         setTitleValue("");
       } else {
@@ -118,6 +132,28 @@ export function CreateCampaignDialog({ collapsibleSidebar = false }: CreateCampa
             inputClassName="bg-barber-dark border-barber-gold/30 text-barber-paper"
           />
           <div className="space-y-2">
+            <Label htmlFor="campaign-game-system">Sistema di gioco</Label>
+            <Select
+              value={gameSystem}
+              onValueChange={handleGameSystemChange}
+              disabled={isLoading}
+            >
+              <SelectTrigger
+                id="campaign-game-system"
+                className="bg-barber-dark border-barber-gold/30 text-barber-paper"
+              >
+                <SelectValue placeholder="Seleziona sistema" />
+              </SelectTrigger>
+              <SelectContent className="border-barber-gold/30 bg-barber-dark">
+                {(Object.keys(GAME_SYSTEM_LABELS) as GameSystem[]).map((system) => (
+                  <SelectItem key={system} value={system} className="text-barber-paper">
+                    {GAME_SYSTEM_LABELS[system]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
             <Label htmlFor="campaign-type">Tipo campagna</Label>
             <Select
               value={campaignType}
@@ -132,12 +168,22 @@ export function CreateCampaignDialog({ collapsibleSidebar = false }: CreateCampa
               </SelectTrigger>
               <SelectContent className="border-barber-gold/30 bg-barber-dark">
                 {CAMPAIGN_TYPE_OPTIONS.map((t) => (
-                  <SelectItem key={t.value} value={t.value} className="text-barber-paper">
+                  <SelectItem
+                    key={t.value}
+                    value={t.value}
+                    disabled={isDaggerheart && t.value !== "oneshot"}
+                    className="text-barber-paper"
+                  >
                     {t.label}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
+            {isDaggerheart && (
+              <p className="text-xs text-amber-200/90">
+                Per ora Daggerheart è disponibile solo come One Shot.
+              </p>
+            )}
           </div>
           <div className="space-y-2">
             <Label htmlFor="campaign-description">Descrizione</Label>
@@ -149,19 +195,21 @@ export function CreateCampaignDialog({ collapsibleSidebar = false }: CreateCampa
               disabled={isLoading}
             />
           </div>
-          <div className="flex items-center justify-between rounded-lg border border-barber-gold/30 bg-barber-dark/80 p-4">
-            <div className="space-y-0.5">
-              <Label htmlFor="campaign-long" className="text-barber-paper">Campagna lunga (Abilita Guida del Giocatore)</Label>
-              <p className="text-xs text-slate-400">Se attivo, potrai compilare la Bibbia di Campagna visibile ai giocatori.</p>
+          {!isDaggerheart && (
+            <div className="flex items-center justify-between rounded-lg border border-barber-gold/30 bg-barber-dark/80 p-4">
+              <div className="space-y-0.5">
+                <Label htmlFor="campaign-long" className="text-barber-paper">Campagna lunga (Abilita Guida del Giocatore)</Label>
+                <p className="text-xs text-slate-400">Se attivo, potrai compilare la Bibbia di Campagna visibile ai giocatori.</p>
+              </div>
+              <Switch
+                id="campaign-long"
+                checked={isLongCampaign}
+                onCheckedChange={setIsLongCampaign}
+                disabled={isLoading}
+              />
             </div>
-            <Switch
-              id="campaign-long"
-              checked={isLongCampaign}
-              onCheckedChange={setIsLongCampaign}
-              disabled={isLoading}
-            />
-          </div>
-          {isLongCampaign && (
+          )}
+          {isLongCampaign && !isDaggerheart && (
             <div className="space-y-2">
               <Label htmlFor="campaign-primer">Bibbia di Campagna / Guida del Giocatore</Label>
               <Textarea

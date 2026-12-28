@@ -12,6 +12,7 @@ import {
 import { Card, CardContent } from "@/components/ui/card";
 import { IMAGE_BLUR_PLACEHOLDER, cn } from "@/lib/utils";
 import { useSupabaseUser } from "@/hooks/use-supabase-user";
+import { GameSystemBadge } from "@/components/game-system-badge";
 
 const PLACEHOLDER_IMAGE =
   "https://placehold.co/800x450/1c1917/fbbf24/png?text=Campagna";
@@ -21,6 +22,7 @@ export type CampaignMiniItem = {
   name: string;
   description: string | null;
   image_url: string | null;
+  game_system_id: string | null;
 };
 
 type CampaignMiniCarouselClientProps = {
@@ -80,6 +82,7 @@ export function CampaignMiniCarouselClient({
                       <h3 className="line-clamp-1 text-sm font-semibold text-barber-gold">
                         {campaign.name}
                       </h3>
+                      <GameSystemBadge gameSystemId={campaign.game_system_id} className="mt-1" />
                       <p className="mt-1 line-clamp-2 text-xs text-barber-paper/75">
                         {campaign.description ||
                           (loggedIn

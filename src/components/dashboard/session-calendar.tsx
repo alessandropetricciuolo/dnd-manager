@@ -33,6 +33,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { GameSystemBadge } from "@/components/game-system-badge";
 import { CalendarOpenEventQuickActions } from "@/components/dashboard/calendar-open-event-quick-actions";
 import { createOpenCalendarEvent, createSession } from "@/app/campaigns/actions";
 import { toast } from "sonner";
@@ -68,6 +69,7 @@ export type SessionForCalendar = {
   campaign_name: string;
   campaign_type: "oneshot" | "quest" | "long" | null;
   campaign_image_url: string | null;
+  campaign_game_system_id: string | null;
   dm_name: string | null;
   max_players: number;
   signup_count: number;
@@ -141,8 +143,9 @@ function SessionHoverCard({
               </div>
             )}
             <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-medium text-slate-300">
-                {session.campaign_name}
+              <p className="flex items-center gap-1.5 truncate text-xs font-medium text-slate-300">
+                <span className="truncate">{session.campaign_name}</span>
+                <GameSystemBadge gameSystemId={session.campaign_game_system_id} className="shrink-0" />
               </p>
               <p className="truncate text-sm font-semibold text-slate-50">
                 {session.title || "Sessione"}
@@ -597,7 +600,10 @@ export function SessionCalendar({
                       className="block rounded-lg border border-barber-gold/20 bg-barber-dark/70 p-3 hover:bg-barber-gold/10"
                       onClick={() => setSelectedDay(null)}
                     >
-                      <p className="text-xs text-slate-400">{session.campaign_name}</p>
+                      <p className="flex items-center gap-1.5 text-xs text-slate-400">
+                        {session.campaign_name}
+                        <GameSystemBadge gameSystemId={session.campaign_game_system_id} />
+                      </p>
                       <p className="mt-0.5 text-sm font-semibold text-barber-paper">
                         {session.title || "Sessione"}
                       </p>
@@ -607,7 +613,10 @@ export function SessionCalendar({
                     </Link>
                   ) : (
                     <div className="rounded-lg border border-barber-gold/20 bg-barber-dark/70 p-3">
-                      <p className="text-xs text-amber-200/90">{session.campaign_name}</p>
+                      <p className="flex items-center gap-1.5 text-xs text-amber-200/90">
+                        {session.campaign_name}
+                        <GameSystemBadge gameSystemId={session.campaign_game_system_id} />
+                      </p>
                       <p className="mt-0.5 text-sm font-semibold text-barber-paper">
                         {session.title || "Sessione"}
                       </p>

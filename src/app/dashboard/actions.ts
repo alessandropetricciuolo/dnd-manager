@@ -7,6 +7,7 @@ import { syncCampaignMetaToCampaignMemory } from "@/lib/campaign-memory-indexer"
 import { uploadToTelegram } from "@/lib/telegram-storage";
 import { parseSafeExternalUrl } from "@/lib/security/url";
 import { CAMPAIGN_TYPE_VALUES, type CampaignType } from "@/lib/campaign-type";
+import { gameSystemIdOf, isValidSystemFormat, parseGameSystem } from "@/lib/game-system";
 
 export type CreateCampaignResult = {
   success: boolean;
@@ -26,6 +27,7 @@ export async function createCampaign(
       ? (typeRaw as CampaignType)
       : null;
   const isLongCampaign = formData.get("is_long_campaign") === "on" || formData.get("is_long_campaign") === "true";
+  const gameSystem = parseGameSystem(formData.get("game_system") as string | null);
   const playerPrimer = (formData.get("player_primer") as string | null)?.trim() || null;
   const imageFile = formData.get("image") as File | null;
   const imageUrlFromFormRaw = (formData.get("image_url") as string | null)?.trim() || null;
@@ -36,6 +38,16 @@ export async function createCampaign(
 
   if (!title) {
     return { success: false, message: "Il titolo è obbligatorio." };
+  }
+
+  if (!gameSystem) {
+    return { success: false, message: "Sistema di gioco non valido." };
+  }
+  if (!isValidSystemFormat(gameSystem, type) || (gameSystem === "daggerheart" && isLongCampaign)) {
+    return {
+      success: false,
+      message: "Per ora Daggerheart è disponibile solo come One Shot.",
+    };
   }
 
   try {
@@ -76,6 +88,7 @@ export async function createCampaign(
       is_public: isPublic,
       ...(type && { type }),
       is_long_campaign: isLongCampaign,
+      game_system_id: gameSystemIdOf(gameSystem),
       player_primer: isLongCampaign ? playerPrimer : null,
       image_url: hasImageFile ? null : (imageUrlFromForm || null),
     };

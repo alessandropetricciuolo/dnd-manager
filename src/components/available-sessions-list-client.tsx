@@ -16,6 +16,7 @@ import {
 import { CalendarIcon, MapPinIcon, UserPlus } from "lucide-react";
 import { joinSession } from "@/app/campaigns/actions";
 import type { AvailableSessionRow } from "@/components/available-sessions-list";
+import { GameSystemBadge } from "@/components/game-system-badge";
 
 export function AvailableSessionsListClient({
   rows,
@@ -48,8 +49,9 @@ export function AvailableSessionsListClient({
             className="border-emerald-700/50 bg-slate-950/70"
           >
             <CardHeader className="pb-2">
-              <CardTitle className="text-base text-slate-50">
+              <CardTitle className="flex flex-wrap items-center gap-2 text-base text-slate-50">
                 {row.campaignName}
+                <GameSystemBadge gameSystemId={row.gameSystemId} />
               </CardTitle>
               <div className="flex items-center gap-2 text-slate-400 text-sm">
                 <CalendarIcon className="h-4 w-4 shrink-0" />

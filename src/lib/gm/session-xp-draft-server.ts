@@ -4,6 +4,7 @@ import {
   type SessionXpDraft,
   type SessionXpDraftRead,
 } from "./session-xp-draft";
+import { daggerheartSessionXpError } from "@/lib/daggerheart-guard";
 
 export async function readSessionXpDraft(
   actorId: string,
@@ -59,6 +60,8 @@ export async function writeSessionXpDraft(
   )
     throw new Error("Revisione non valida.");
   const admin = createSupabaseAdminClient();
+  const blocked = await daggerheartSessionXpError(admin, sessionId, draft.xpGained, draft.perPlayerXpAwards);
+  if (blocked) throw new Error(blocked);
   if (!draft.snapshot) {
     const existing = await readSessionXpDraft(actorId, sessionId);
     if (existing.draft?.snapshot) {

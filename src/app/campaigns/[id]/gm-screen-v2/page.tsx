@@ -2,6 +2,8 @@ import { notFound } from "next/navigation";
 import { createSupabaseServerClient } from "@/utils/supabase/server";
 import { GmScreenLayoutV2 } from "@/components/gm/gm-screen-layout-v2";
 import { CAMPAIGN_TYPE_VALUES, type CampaignType } from "@/lib/campaign-type";
+import { DaggerheartComingSoon } from "@/components/daggerheart/daggerheart-coming-soon";
+import { isDaggerheart } from "@/lib/game-system";
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -27,11 +29,12 @@ export default async function GmScreenV2Page({ params, searchParams }: PageProps
 
   const { data: campaign } = await supabase
     .from("campaigns")
-    .select("id, type")
+    .select("id, type, game_system_id")
     .eq("id", campaignId)
     .single();
 
   if (!campaign || !isGmOrAdmin) notFound();
+  if (isDaggerheart(campaign.game_system_id)) return <DaggerheartComingSoon campaignId={campaignId} />;
 
   const campaignType =
     campaign?.type && (CAMPAIGN_TYPE_VALUES as readonly string[]).includes(campaign.type)

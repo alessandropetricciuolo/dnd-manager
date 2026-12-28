@@ -8,6 +8,7 @@ import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { Swords, Theater, Skull, ArrowLeft, BookOpen } from "lucide-react";
 import { IMAGE_BLUR_PLACEHOLDER } from "@/lib/utils";
+import { GameSystemBadge } from "@/components/game-system-badge";
 
 const LETHALITY_COLORS: Record<string, string> = {
   Bassa: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40",
@@ -45,7 +46,7 @@ export default async function MasterDossierPage({ params }: Props) {
 
   const { data: campaigns } = await supabase
     .from("campaigns")
-    .select("id, name, description, image_url, created_at")
+    .select("id, name, description, image_url, created_at, game_system_id")
     .eq("gm_id", profile.id)
     .eq("is_public", true)
     .order("created_at", { ascending: false });
@@ -176,6 +177,7 @@ export default async function MasterDossierPage({ params }: Props) {
                           <CardTitle className="line-clamp-1 text-base text-barber-paper">
                             {c.name}
                           </CardTitle>
+                          <GameSystemBadge gameSystemId={c.game_system_id} />
                           {c.description && (
                             <p className="line-clamp-2 text-sm text-barber-paper/70">
                               {c.description}

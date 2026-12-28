@@ -1,5 +1,7 @@
 "use server";
 
+import { isDaggerheart } from "@/lib/game-system";
+import { DAGGERHEART_MONSTER_ERROR } from "@/lib/daggerheart-guard";
 import { randomUUID } from "node:crypto";
 import { getWikiImages, validateWikiImageUpload, promoteWikiImage } from "@/lib/wiki/images";
 import { getWikiVideos } from "@/lib/wiki/videos";
@@ -303,7 +305,10 @@ export async function createEntity(
     if (sortOrder != null && !Number.isNaN(sortOrder)) {
       insertPayload.sort_order = sortOrder;
     }
-    const { data: camp } = await supabase.from("campaigns").select("type").eq("id", campaignId).single();
+    const { data: camp } = await supabase.from("campaigns").select("type, game_system_id").eq("id", campaignId).single();
+    if (type === "monster" && isDaggerheart(camp?.game_system_id)) {
+      return { success: false, message: DAGGERHEART_MONSTER_ERROR };
+    }
     let includeInAiMemory = false;
     if (camp?.type === "long" && (type === "npc" || type === "monster")) {
       insertPayload.is_core = isCore;
@@ -586,9 +591,12 @@ export async function updateEntity(
 
     const { data: campaign } = await supabase
       .from("campaigns")
-      .select("type")
+      .select("type, game_system_id")
       .eq("id", campaignId)
       .single();
+    if (type === "monster" && isDaggerheart(campaign?.game_system_id)) {
+      return { success: false, message: DAGGERHEART_MONSTER_ERROR };
+    }
     if (campaign?.type === "long" && (type === "npc" || type === "monster")) {
       updatePayload.is_core = isCore;
       if (!isCore) updatePayload.global_status = "alive";
@@ -1523,6 +1531,13 @@ export async function bulkImportWiki(
       .single();
     if (profile?.role !== "gm" && profile?.role !== "admin") {
       return { success: false, message: "Solo GM e Admin possono importare voci wiki." };
+    }
+
+    if (rows.some((row) => row.type === "monster")) {
+      const { data: camp } = await supabase.from("campaigns").select("game_system_id").eq("id", campaignId).single();
+      if (isDaggerheart(camp?.game_system_id)) {
+        return { success: false, message: DAGGERHEART_MONSTER_ERROR };
+      }
     }
 
     const { data, error } = await supabase

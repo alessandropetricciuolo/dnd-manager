@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { createSupabaseServerClient } from "@/utils/supabase/server";
 import { MobileXpTracker } from "@/components/gm/mobile-xp-tracker";
+import { DaggerheartComingSoon } from "@/components/daggerheart/daggerheart-coming-soon";
+import { isDaggerheart } from "@/lib/game-system";
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -19,10 +21,11 @@ export default async function MobileXpTrackerPage({ params, searchParams }: Page
 
   const [{ data: profile }, { data: campaign }] = await Promise.all([
     supabase.from("profiles").select("role").eq("id", user.id).single(),
-    supabase.from("campaigns").select("id, name").eq("id", campaignId).single(),
+    supabase.from("campaigns").select("id, name, game_system_id").eq("id", campaignId).single(),
   ]);
 
   if (!campaign || (profile?.role !== "gm" && profile?.role !== "admin")) notFound();
+  if (isDaggerheart(campaign.game_system_id)) return <DaggerheartComingSoon campaignId={campaignId} />;
 
   return (
     <MobileXpTracker

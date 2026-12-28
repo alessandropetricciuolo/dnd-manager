@@ -329,12 +329,13 @@ export interface Database {
           /** Data base usata per derivare la data dei PG (campagne long). */
           long_calendar_base_date: Json | null;
           admin_drafts_enabled: boolean;
+          game_system_id: string;
           created_at: string;
           updated_at: string;
         };
         Insert: Omit<
           Database["public"]["Tables"]["campaigns"]["Row"],
-          "created_at" | "updated_at" | "ai_context" | "image_style_prompt" | "ai_image_style_key" | "long_calendar_config" | "long_calendar_base_date" | "admin_drafts_enabled"
+          "created_at" | "updated_at" | "ai_context" | "image_style_prompt" | "ai_image_style_key" | "long_calendar_config" | "long_calendar_base_date" | "admin_drafts_enabled" | "game_system_id"
         > & {
           ai_context?: Json | null;
           image_style_prompt?: string | null;
@@ -342,6 +343,7 @@ export interface Database {
           long_calendar_config?: Json | null;
           long_calendar_base_date?: Json | null;
           admin_drafts_enabled?: boolean;
+          game_system_id?: string;
         };
         Update: Partial<Database["public"]["Tables"]["campaigns"]["Insert"]>;
       };

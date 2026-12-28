@@ -12,6 +12,8 @@ import { syncSessionToCampaignMemory } from "@/lib/campaign-memory-indexer";
 import { sendFeedbackRequestEmailsForSession } from "@/lib/session-close-feedback";
 
 import { readSiteImages } from "./images";
+import { isDaggerheart } from "@/lib/game-system";
+import { DAGGERHEART_MONSTER_ERROR, DAGGERHEART_XP_ERROR, hasXpAward } from "@/lib/daggerheart-guard";
 
 const columns = "id,campaign_id,type,name,content,attributes,image_url,admin_only,is_campaign_document,mcp_status,mcp_revision,xp_value,is_core,global_status,updated_at";
 const mapColumns = "id,campaign_id,name,description,map_type,image_url,visibility,parent_map_id,wiki_entity_id,admin_only,created_at,updated_at";
@@ -41,7 +43,7 @@ function assertMcpScope(auth: McpAuthContext): void {
 
 async function authorizeSessionMcp(auth: McpAuthContext, campaignId: string) {
   const profile = checked(await auth.db.from("profiles").select("role").eq("id", auth.userId).maybeSingle());
-  const campaign = checked(await auth.db.from("campaigns").select("id,gm_id,admin_drafts_enabled").eq("id", campaignId).maybeSingle());
+  const campaign = checked(await auth.db.from("campaigns").select("id,gm_id,admin_drafts_enabled,game_system_id").eq("id", campaignId).maybeSingle());
   if (!campaign || !(profile?.role === "admin" || campaign.gm_id === auth.userId)) throw notFound();
   return campaign;
 }
@@ -129,7 +131,11 @@ async function closeSessionFromChat(
 }
 
 async function executeSessionOperation(auth: McpAuthContext, operation: string, a: Record<string, any>, createAdmin = createSupabaseAdminClient) {
-  await authorizeSessionMcp(auth, a.campaign_id);
+  const campaign = await authorizeSessionMcp(auth, a.campaign_id);
+  if ((operation === "prepare_session_close" || operation === "close_session")
+    && isDaggerheart(campaign.game_system_id) && hasXpAward(a.xp_gained, a.per_player_xp_awards)) {
+    throw new ApiError(409, DAGGERHEART_XP_ERROR);
+  }
   const admin: any = createAdmin({ actorId: auth.userId, origin: "mcp" });
   if (operation === "list_sessions" && !a.session_id) {
     const { data, error } = await admin.from("sessions").select("id,campaign_id,title,scheduled_at,status,session_summary,gm_private_notes,elapsed_hours,is_pre_closed,pre_closed_xp_gained,pre_closed_xp_awards").eq("campaign_id", a.campaign_id).order("scheduled_at", { ascending: false }).range(a.offset ?? 0, (a.offset ?? 0) + (a.limit ?? 20) - 1);
@@ -194,8 +200,8 @@ async function executeSessionOperation(auth: McpAuthContext, operation: string, 
   return { proposal: { ...payload, proposal_token: proposalToken, proposal_updated_at: updatedAt }, draft_persisted: { is_pre_closed: draft.is_pre_closed, xp_gained: draft.pre_closed_xp_gained, per_player_xp_awards: draft.pre_closed_xp_awards }, ready_to_close: true };
 }
 
-async function getAccessibleCampaign(db: SupabaseClient, campaignId: string): Promise<{ id: string; type: string }> {
-  const campaign = checked(await db.from("campaigns").select("id,type,admin_drafts_enabled").eq("id", campaignId).maybeSingle());
+async function getAccessibleCampaign(db: SupabaseClient, campaignId: string): Promise<{ id: string; type: string; game_system_id?: string }> {
+  const campaign = checked(await db.from("campaigns").select("id,type,admin_drafts_enabled,game_system_id").eq("id", campaignId).maybeSingle());
   if (!campaign) throw notFound();
   return campaign;
 }
@@ -214,6 +220,11 @@ export async function executeContent(
   assertMcpScope(auth);
   const campaign = await getAccessibleCampaign(auth.db, a.campaign_id);
   const adminOnlyRequested = a.admin_only === true;
+
+  if (isDaggerheart(campaign.game_system_id)
+    && ["create_monster", "create_mission_encounter", "update_mission_encounter", "replace_encounter_monsters"].includes(operation)) {
+    throw new ApiError(409, DAGGERHEART_MONSTER_ERROR);
+  }
 
   if (operation === "list_extras") {
     const offset = a.offset ?? 0, limit = a.limit ?? 100;

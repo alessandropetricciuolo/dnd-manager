@@ -1,6 +1,7 @@
 "use server";
 
 import { resolveXpPayload } from "@/lib/gm/session-xp-draft";
+import { daggerheartSessionXpError } from "@/lib/daggerheart-guard";
 import { readSessionXpDraft, writeSessionXpDraft } from "@/lib/gm/session-xp-draft-server";
 import { revalidatePath } from "next/cache";
 import { format } from "date-fns";
@@ -2130,6 +2131,8 @@ async function closeSessionWithXpRpc(
   expectedRevision?: number
 ): Promise<{ success: true; data: SessionXpRpcResult | null } | { success: false; error: string }> {
   const {xpGained, perPlayerXpAwards} = resolveXpPayload(payload, persisted);
+  const blocked = await daggerheartSessionXpError(admin, sessionId, xpGained, perPlayerXpAwards);
+  if (blocked) return { success: false, error: blocked };
   const { data, error } = await admin.rpc((expectedRevision == null ? "close_session_with_xp_persisted" : "close_session_with_reviewed_xp") as never, {
     p_session_id: sessionId,
     p_actor_id: actorId,
@@ -2154,6 +2157,8 @@ async function closeSessionWithXpAndHoursRpc(
   persisted: { xpGained?: number | null; perPlayerXpAwards?: unknown }
 ): Promise<{ success: true } | { success: false; error: string }> {
   const {xpGained, perPlayerXpAwards} = resolveXpPayload(payload, persisted);
+  const blocked = await daggerheartSessionXpError(admin, sessionId, xpGained, perPlayerXpAwards);
+  if (blocked) return { success: false, error: blocked };
   let plan: Awaited<ReturnType<typeof buildSessionHourPlan>>;
   try {
     plan = await buildSessionHourPlan(admin, campaignId, payload.attendance, payload.elapsedHours);

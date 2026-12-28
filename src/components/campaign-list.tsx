@@ -9,6 +9,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { IMAGE_BLUR_PLACEHOLDER } from "@/lib/utils";
+import { GameSystemBadge } from "@/components/game-system-badge";
 
 const PLACEHOLDER_IMAGE = "https://placehold.co/600x400/1c1917/fbbf24/png?text=Campagna";
 
@@ -48,7 +49,7 @@ export async function CampaignList({ variant = "all" }: CampaignListProps) {
 
   const isGmOrAdmin = profile?.role === "gm" || profile?.role === "admin";
 
-  let campaigns: { id: string; name: string; description: string | null; image_url: string | null; created_at: string }[] = [];
+  let campaigns: { id: string; name: string; description: string | null; image_url: string | null; created_at: string; game_system_id: string | null }[] = [];
   let error: { message: string } | null = null;
 
   if (variant === "yours") {
@@ -56,7 +57,7 @@ export async function CampaignList({ variant = "all" }: CampaignListProps) {
     if (isGmOrAdmin) {
       const res = await supabase
         .from("campaigns")
-        .select("id, name, description, image_url, created_at")
+        .select("id, name, description, image_url, created_at, game_system_id")
         .eq("gm_id", user.id)
         .order("created_at", { ascending: false });
       campaigns = res.data ?? [];
@@ -81,7 +82,7 @@ export async function CampaignList({ variant = "all" }: CampaignListProps) {
         } else {
           const res = await supabase
             .from("campaigns")
-            .select("id, name, description, image_url, created_at")
+            .select("id, name, description, image_url, created_at, game_system_id")
             .in("id", campaignIds)
             .order("created_at", { ascending: false });
           campaigns = res.data ?? [];
@@ -94,7 +95,7 @@ export async function CampaignList({ variant = "all" }: CampaignListProps) {
     if (isGmOrAdmin) {
       const res = await supabase
         .from("campaigns")
-        .select("id, name, description, image_url, created_at")
+        .select("id, name, description, image_url, created_at, game_system_id")
         .order("created_at", { ascending: false });
       campaigns = res.data ?? [];
       error = res.error;
@@ -106,7 +107,7 @@ export async function CampaignList({ variant = "all" }: CampaignListProps) {
       const myCampaignIds = (memberRows ?? []).map((r) => r.campaign_id);
       const query = supabase
         .from("campaigns")
-        .select("id, name, description, image_url, created_at")
+        .select("id, name, description, image_url, created_at, game_system_id")
         .order("created_at", { ascending: false });
       const res = myCampaignIds.length > 0
         ? await query.or(`is_public.eq.true,id.in.(${myCampaignIds.join(",")})`)
@@ -172,6 +173,7 @@ export async function CampaignList({ variant = "all" }: CampaignListProps) {
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-brass-base/30 bg-guild-oak/90 px-2.5 py-0.5 text-[10px] font-serif uppercase tracking-wider text-brass-light">
                   <span>✦ Campagna Ufficiale</span>
                 </span>
+                <GameSystemBadge gameSystemId={campaign.game_system_id} className="ml-2" />
 
                 <h3 className="mt-3 line-clamp-1 font-serif text-lg font-bold text-parchment-100 group-hover:text-brass-light transition-colors">
                   {campaign.name}

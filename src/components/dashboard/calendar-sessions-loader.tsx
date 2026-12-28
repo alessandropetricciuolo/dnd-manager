@@ -28,7 +28,7 @@ export async function CalendarSessionsLoader({
   const { data: sessionsRaw } = await supabase
     .from("sessions")
     .select(
-      "id, scheduled_at, title, campaign_id, dm_id, max_players, status, notes, campaigns(name, type, image_url)"
+      "id, scheduled_at, title, campaign_id, dm_id, max_players, status, notes, campaigns(name, type, image_url, game_system_id)"
     )
     .gte("scheduled_at", fromDate)
     .eq("status", "scheduled")
@@ -76,7 +76,12 @@ export async function CalendarSessionsLoader({
   });
 
   const sessions: SessionForCalendar[] = sessionsRaw.map((s) => {
-    const campaign = s.campaigns as unknown as { name: string; type: string | null; image_url: string | null } | null;
+    const campaign = s.campaigns as unknown as {
+      name: string;
+      type: string | null;
+      image_url: string | null;
+      game_system_id: string | null;
+    } | null;
     const campaignId = s.campaign_id as string | null;
     const dmId = (s as { dm_id?: string | null }).dm_id ?? null;
     return {
@@ -92,6 +97,7 @@ export async function CalendarSessionsLoader({
         ? (campaign.type as "oneshot" | "quest" | "long")
         : null,
       campaign_image_url: campaign?.image_url ?? null,
+      campaign_game_system_id: campaign?.game_system_id ?? null,
       dm_name: dmId ? dmNames.get(dmId) ?? null : null,
       max_players: s.max_players ?? 6,
       signup_count: signupCountBySession.get(s.id) ?? 0,

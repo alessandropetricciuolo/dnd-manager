@@ -3,6 +3,8 @@ import { getReviewCampaignId, isReviewCampaignOwner } from "../../../../../mobil
 import { createSupabaseServerClient } from "@/utils/supabase/server";
 import { GmScreenLayout } from "@/components/gm/gm-screen-layout";
 import { CAMPAIGN_TYPE_VALUES, type CampaignType } from "@/lib/campaign-type";
+import { DaggerheartComingSoon } from "@/components/daggerheart/daggerheart-coming-soon";
+import { isDaggerheart } from "@/lib/game-system";
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -28,7 +30,7 @@ export default async function GmScreenPage({ params, searchParams }: PageProps) 
 
   const { data: campaign } = await supabase
     .from("campaigns")
-    .select("id, type, gm_id, is_public")
+    .select("id, type, gm_id, is_public, game_system_id")
     .eq("id", campaignId)
     .single();
 
@@ -42,6 +44,8 @@ export default async function GmScreenPage({ params, searchParams }: PageProps) 
       if (!session) notFound();
     }
   }
+
+  if (isDaggerheart(campaign.game_system_id)) return <DaggerheartComingSoon campaignId={campaignId} />;
 
   const campaignType =
     campaign?.type && (CAMPAIGN_TYPE_VALUES as readonly string[]).includes(campaign.type)

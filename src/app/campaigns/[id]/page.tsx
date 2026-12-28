@@ -22,6 +22,8 @@ import { CampaignWorkspace } from "@/components/campaigns/campaign-workspace";
 import { JoinLongCampaignButton } from "@/components/campaigns/join-long-campaign-button";
 import { LongRegistrationsToggle } from "@/components/campaigns/long-registrations-toggle";
 import { CampaignPartyMembersPanel } from "@/components/campaigns/campaign-party-members-panel";
+import { DaggerheartComingSoon } from "@/components/daggerheart/daggerheart-coming-soon";
+import { isDaggerheart } from "@/lib/game-system";
 import { GmHomepage } from "@/components/gm/gm-homepage";
 import { GmScreenLauncher } from "@/components/gm/gm-screen-launcher";
 import Link from "next/link";
@@ -122,7 +124,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
   const { data: campaign, error } = await supabase
     .from("campaigns")
     .select(
-      "id, name, description, gm_id, is_public, type, image_url, is_long_campaign, player_primer, primer_typography, long_registrations_open, admin_drafts_enabled"
+      "id, name, description, gm_id, is_public, type, image_url, is_long_campaign, player_primer, primer_typography, long_registrations_open, admin_drafts_enabled, game_system_id"
     )
     .eq("id", id)
     .single();
@@ -140,6 +142,9 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
   if (error || !campaign) {
     notFound();
   }
+
+  /** Daggerheart: nessuno strumento né dato D&D; i permessi per formato restano quelli della One Shot. */
+  const isDh = isDaggerheart(campaign.game_system_id);
 
   /** Nome del GM per la colonna sinistra */
   let gmDisplayName: string | null = null;
@@ -169,7 +174,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
   /** Contesto AI: solo GM/Admin (non esposto ai player nel payload). */
   let aiContextParsed: CampaignAiContext | null = null;
   let excludedManualBookKeys: string[] = [];
-  if (isGmOrAdmin && wantsGmTab) {
+  if (isGmOrAdmin && wantsGmTab && !isDh) {
     const { data: aiRow } = await supabase
       .from("campaigns")
       .select("ai_context")
@@ -255,7 +260,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
   const showMappeTab = isGmOrAdmin ? !isTorneo : isLongCampaign;
 
   let hasAssignedCharacter = false;
-  if (shouldResolvePlayerDefaultTab(requestedTab, isGmOrAdmin, showMissionsTab, showMappeTab)) {
+  if (!isDh && shouldResolvePlayerDefaultTab(requestedTab, isGmOrAdmin, showMissionsTab, showMappeTab)) {
     const { data: assignedCharacter } = await supabase
       .from("campaign_characters")
       .select("id")
@@ -318,11 +323,13 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
     const [wmRes, prRes, chRes] = await Promise.all([
       worldMapQuery.maybeSingle(),
       supabase.from("portals").select("*").eq("campaign_id", id),
-      supabase
-        .from("campaign_characters")
-        .select("id, name, pos_x_grid, pos_y_grid, assigned_to")
-        .eq("campaign_id", id)
-        .order("name"),
+      isDh
+        ? Promise.resolve({ data: [] })
+        : supabase
+            .from("campaign_characters")
+            .select("id, name, pos_x_grid, pos_y_grid, assigned_to")
+            .eq("campaign_id", id)
+            .order("name"),
     ]);
     worldOperationalMapUrl = wmRes.data?.image_url?.trim() || null;
     operationalPortals = (prRes.data ?? []) as Portal[];
@@ -343,7 +350,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
 
   /** Sessione eventualmente salvata in bozza (pre-chiusura) da un qualsiasi GM. */
   let preClosedSession: PreClosedSessionRow | null = null;
-  if (isGmOrAdmin && wantsSessionTab) {
+  if (isGmOrAdmin && wantsSessionTab && !isDh) {
     try {
       const res = await getPreClosedSessionForCampaign(campaign.id);
       if (res.success) {
@@ -399,7 +406,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
   const renderPgTab = initialContentTab === "pg";
   const renderGmTab = initialContentTab === "gm";
 
-  const charsResult = renderPgTab
+  const charsResult = renderPgTab && !isDh
     ? await getCampaignCharacters(id)
     : { success: true as const, data: [] };
   const characters = charsResult.success ? charsResult.data ?? [] : [];
@@ -502,10 +509,10 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
       defaultDmId={profile?.role === "gm" || profile?.role === "admin" ? user.id : null}
     />
   ) : undefined;
-  const characterCreateAction = isGmOrAdmin ? (
+  const characterCreateAction = isGmOrAdmin && !isDh ? (
     <CreateCharacterDialog campaignId={campaign.id} initialOpen={openCreateDialogOnLoad} />
   ) : undefined;
-  const gmPrimaryAction = isGmOrAdmin ? (
+  const gmPrimaryAction = isGmOrAdmin && !isDh ? (
     <div className="flex flex-wrap items-center justify-end gap-1.5">
       <Button
         asChild
@@ -536,7 +543,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
         <BulkImportMapsDialog campaignId={campaign.id} campaignType={campaign.type} isAdmin={isAdmin} adminDraftsEnabled={Boolean((campaign as { admin_drafts_enabled?: boolean }).admin_drafts_enabled)} />
       </div>
     ),
-    pg: (
+    pg: isDh ? undefined : (
       <div className="flex flex-wrap gap-1.5 px-1 py-1">
         <DownloadCampaignSheetsButton campaignId={campaign.id} characters={characters} />
         <ImportCharactersFromCatalogDialog campaignId={campaign.id} />
@@ -552,9 +559,11 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
     ),
     gm: (
       <div className="flex flex-wrap gap-1.5 px-1 py-1">
-        <Button asChild size="sm" variant="ghost" className="h-9 text-barber-paper/85 hover:bg-barber-gold/10 hover:text-barber-gold">
-          <Link href={`/command-center?campaignId=${campaign.id}`}>Command Center</Link>
-        </Button>
+        {!isDh ? (
+          <Button asChild size="sm" variant="ghost" className="h-9 text-barber-paper/85 hover:bg-barber-gold/10 hover:text-barber-gold">
+            <Link href={`/command-center?campaignId=${campaign.id}`}>Command Center</Link>
+          </Button>
+        ) : null}
         {!isTorneo ? (
           <Button asChild size="sm" variant="ghost" className="h-9 text-barber-paper/85 hover:bg-barber-gold/10 hover:text-barber-gold">
             <Link href={`/campaigns/${campaign.id}/gm-only/vista-dall-alto`}>Esplorazione e FOW</Link>
@@ -574,9 +583,11 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
             <Button asChild size="sm" variant="ghost" className="h-9 text-barber-paper/85 hover:bg-barber-gold/10 hover:text-barber-gold">
               <Link href={`/campaigns/${campaign.id}/gm-only/concept-map`}>Mappa concettuale</Link>
             </Button>
-            <Button asChild size="sm" variant="ghost" className="h-9 text-barber-paper/85 hover:bg-barber-gold/10 hover:text-barber-gold">
-              <Link href={`/compendium?campaignId=${campaign.id}`}>Compendio</Link>
-            </Button>
+            {!isDh ? (
+              <Button asChild size="sm" variant="ghost" className="h-9 text-barber-paper/85 hover:bg-barber-gold/10 hover:text-barber-gold">
+                <Link href={`/compendium?campaignId=${campaign.id}`}>Compendio</Link>
+              </Button>
+            ) : null}
           </>
         ) : (
           <Button asChild size="sm" variant="ghost" className="h-9 text-barber-paper/85 hover:bg-barber-gold/10 hover:text-barber-gold">
@@ -799,7 +810,9 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
             ) : null
           }
           pgContent={
-            renderPgTab ? (
+            renderPgTab && isDh ? (
+              <DaggerheartComingSoon />
+            ) : renderPgTab ? (
               <CharactersSection
               campaignId={campaign.id}
               campaignType={campaign.type ?? null}
@@ -816,7 +829,9 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
             ) : null
           }
           gmAreaContent={
-            renderGmTab && isGmOrAdmin ? (
+            renderGmTab && isGmOrAdmin && isDh ? (
+              <DaggerheartComingSoon />
+            ) : renderGmTab && isGmOrAdmin ? (
               <GmHomepage
                 campaignId={campaign.id}
                 campaignType={campaign.type ?? null}
