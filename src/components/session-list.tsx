@@ -5,6 +5,7 @@ import { SessionListClient, type SessionWithSignups } from "@/components/session
 type SessionListProps = {
   campaignId: string;
   campaignType?: "oneshot" | "quest" | "long" | null;
+  isDaggerheart?: boolean;
 };
 
 function getPlayerName(p: { first_name?: string | null; last_name?: string | null; display_name?: string | null }) {
@@ -12,7 +13,7 @@ function getPlayerName(p: { first_name?: string | null; last_name?: string | nul
   return full || p.display_name || "Giocatore";
 }
 
-export async function SessionList({ campaignId, campaignType }: SessionListProps) {
+export async function SessionList({ campaignId, campaignType, isDaggerheart }: SessionListProps) {
   const supabase = await createSupabaseServerClient();
 
   const {
@@ -140,6 +141,7 @@ export async function SessionList({ campaignId, campaignType }: SessionListProps
       isGmOrAdmin={!!isGmOrAdmin}
       campaignId={campaignId}
       campaignType={campaignType}
+      isDaggerheart={isDaggerheart}
     />
   );
 }

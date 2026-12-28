@@ -194,7 +194,9 @@ function BoundSessionLiveControls({
             ? "Verifica che i PG nel tracker siano assegnati a giocatori del tavolo."
             : saveError.message.includes("revision_conflict")
               ? "La sessione è stata aggiornata da un’altra scheda del GM. Ricarica i valori confermati."
-              : "Il comando live è stato rifiutato.");
+              : saveError.message.includes("daggerheart_live_blocked")
+                ? "I personaggi Daggerheart non usano la live D&D: apri la Regia Daggerheart."
+                : "Il comando live è stato rifiutato.");
           return;
         }
         throw saveError;

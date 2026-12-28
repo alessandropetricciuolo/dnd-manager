@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/utils/supabase/server";
 import { createSupabaseAdminClient } from "@/utils/supabase/admin";
+import { DAGGERHEART_COINS_ERROR, daggerheartCampaignError } from "@/lib/daggerheart-guard";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database.types";
 
@@ -179,6 +180,12 @@ export async function applyCloseSessionEconomy(
   );
 
   try {
+    // Prima di toccare il tesoretto: le monete D&D non esistono nei tavoli Daggerheart.
+    if (payout?.allocations?.length || deltas?.length) {
+      const blocked = await daggerheartCampaignError(admin, campaignId, DAGGERHEART_COINS_ERROR);
+      if (blocked) return { success: false, message: blocked };
+    }
+
     if (payout?.missionId && payout.allocations?.length) {
       const sum = payout.allocations.reduce(
         (acc, a) => ({
@@ -396,6 +403,8 @@ export async function adjustCharacterCoinsDeltaAction(
     if (campaign?.type !== "long") {
       return { success: false, message: "Monete PG solo per campagne lunghe." };
     }
+    const blocked = await daggerheartCampaignError(supabase, campaignId, DAGGERHEART_COINS_ERROR);
+    if (blocked) return { success: false, message: blocked };
 
     const { data: char, error: cErr } = await supabase
       .from("campaign_characters")

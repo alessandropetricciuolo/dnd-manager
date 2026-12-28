@@ -22,6 +22,8 @@ import { CampaignWorkspace } from "@/components/campaigns/campaign-workspace";
 import { JoinLongCampaignButton } from "@/components/campaigns/join-long-campaign-button";
 import { LongRegistrationsToggle } from "@/components/campaigns/long-registrations-toggle";
 import { CampaignPartyMembersPanel } from "@/components/campaigns/campaign-party-members-panel";
+import { GmFiles } from "@/components/gm/gm-files";
+import { GmNotes } from "@/components/gm/gm-notes";
 import { DaggerheartSessionPicker } from "@/components/daggerheart/regia/session-picker";
 import { DaggerheartCharactersSection } from "@/components/daggerheart/characters-section";
 import { listDaggerheartCharacters } from "@/app/campaigns/daggerheart-actions";
@@ -717,7 +719,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
                 icon={<CalendarDays className="h-5 w-5" />}
                 action={undefined}
               />
-              <SessionList campaignId={campaign.id} campaignType={campaign.type ?? null} />
+              <SessionList campaignId={campaign.id} campaignType={campaign.type ?? null} isDaggerheart={isDh} />
               {isGmOrAdmin ? (
                 <div className="mt-10 border-t border-barber-gold/20 pt-10">
                   <SessionHistoryManager campaignId={campaign.id} />
@@ -839,7 +841,13 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
           }
           gmAreaContent={
             renderGmTab && isGmOrAdmin && isDh ? (
-              <DaggerheartSessionPicker campaignId={campaign.id} />
+              <>
+                <DaggerheartSessionPicker campaignId={campaign.id} />
+                <div className="m-4 space-y-6">
+                  <GmNotes campaignId={campaign.id} />
+                  <GmFiles campaignId={campaign.id} />
+                </div>
+              </>
             ) : renderGmTab && isGmOrAdmin ? (
               <GmHomepage
                 campaignId={campaign.id}

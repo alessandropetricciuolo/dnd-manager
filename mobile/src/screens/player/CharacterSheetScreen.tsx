@@ -48,6 +48,11 @@ import { useTutorial } from '../../contexts/TutorialContext';
 import { SpotlightTarget } from '../../components/tutorial/SpotlightTarget';
 import { usePlayerCharacter } from '../../hooks/usePlayerCharacter';
 import { CharacterSheetV1, CharacterSheetWeapon } from '../../lib/character-sheet';
+import {
+  DAGGERHEART_SHEET_MESSAGE,
+  DAGGERHEART_SHEET_TITLE,
+  isDaggerheartCharacter,
+} from '../../lib/daggerheart';
 import { computeQuickHpOutcome } from '../../lib/character-hp';
 import { operationTouchesSessionLiveResources } from '../../lib/character-state';
 import { findSpellDiceFormulas, formatDamageFormula, getClassDamageBonus, parseWeaponDamageComponents } from '../../lib/weapon-damage';
@@ -290,7 +295,7 @@ export const CharacterSheetScreen: React.FC = () => {
 
     requestAutoStart('player_sheet', {
       isScreenFocused: isFocused,
-      isReady: hasAssignedCharacter,
+      isReady: hasAssignedCharacter && !isDaggerheartCharacter(activeCharacter),
       hasOpenModal,
     });
   }, [
@@ -765,6 +770,19 @@ export const CharacterSheetScreen: React.FC = () => {
           visible={isCampaignModalOpen}
           onClose={() => setIsCampaignModalOpen(false)}
         />
+      </SafeAreaView>
+    );
+  }
+
+  if (isDaggerheartCharacter(activeCharacter)) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
+        {renderSheetSwitcher()}
+        <View style={styles.noCharContainer}>
+          <Text style={styles.noCharTitle}>{DAGGERHEART_SHEET_TITLE}</Text>
+          <Text style={styles.noCharCampaignName}>{safeCharacter.name}</Text>
+          <Text style={styles.noCharDescription}>{DAGGERHEART_SHEET_MESSAGE}</Text>
+        </View>
       </SafeAreaView>
     );
   }

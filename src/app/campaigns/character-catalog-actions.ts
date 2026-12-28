@@ -7,6 +7,7 @@ import { createSupabaseAdminClient } from "@/utils/supabase/admin";
 import type { Json } from "@/types/database.types";
 import { recomputeCharacterRulesSnapshot } from "@/lib/character-rules-snapshot.server";
 import { syncCharacterBackgroundToCampaignMemory } from "@/lib/campaign-memory-indexer";
+import { DAGGERHEART_CHARACTER_ERROR, daggerheartCampaignError } from "@/lib/daggerheart-guard";
 
 const CHARACTER_SHEETS_BUCKET = "character_sheets";
 const LIBRARY_KEY = "barber_and_dragons";
@@ -117,6 +118,8 @@ export async function importCatalogEntriesToCampaign(
 
   const ids = [...new Set(catalogEntryIds.map((x) => x.trim()).filter(Boolean))];
   if (!ids.length) return { success: false, error: "Seleziona almeno un personaggio." };
+  const blocked = await daggerheartCampaignError(ctx.supabase, campaignId, DAGGERHEART_CHARACTER_ERROR);
+  if (blocked) return { success: false, error: blocked };
 
   const { data: rows, error: fetchErr } = await ctx.supabase
     .from("character_catalog")

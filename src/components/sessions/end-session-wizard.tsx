@@ -111,6 +111,8 @@ type EndSessionWizardProps = {
   sessionId: string;
   campaignId: string;
   campaignType?: "oneshot" | "quest" | "long" | "torneo" | null;
+  /** Daggerheart: niente PE né monete D&D. */
+  isDaggerheart?: boolean;
   sessionLabel?: string;
   /** Se passato, non viene fatto fetch degli iscritti (es. da pagina Sessioni). */
   initialApprovedSignups?: ApprovedSignupForWizard[];
@@ -133,6 +135,7 @@ export function EndSessionWizard({
   sessionId,
   campaignId,
   campaignType,
+  isDaggerheart = false,
   sessionLabel,
   initialApprovedSignups,
   initialAttendance,
@@ -190,13 +193,15 @@ export function EndSessionWizard({
   const isLongCampaign = campaignType === "long";
   const isOneshot = campaignType === "oneshot";
 
-  const confirmStep = isLongCampaign ? 6 : 5;
-  const worldStep = isLongCampaign ? 4 : 3;
-  const trophiesStep = isLongCampaign ? 5 : 4;
+  const hasEconomyStep = isLongCampaign && !isDaggerheart;
+
+  const confirmStep = hasEconomyStep ? 6 : 5;
+  const worldStep = hasEconomyStep ? 4 : 3;
+  const trophiesStep = hasEconomyStep ? 5 : 4;
 
   const wizardSteps = useMemo(
     () =>
-      isLongCampaign
+      hasEconomyStep
         ? ([
             { id: 1 as const, label: "Logistica" },
             { id: 2 as const, label: "Diario" },
@@ -212,7 +217,7 @@ export function EndSessionWizard({
             { id: 4 as const, label: "Trofei (Opzionale)" },
             { id: 5 as const, label: "Conferma" },
           ] as const),
-    [isLongCampaign]
+    [hasEconomyStep]
   );
 
   const [economyLoading, setEconomyLoading] = useState(false);
@@ -309,15 +314,16 @@ export function EndSessionWizard({
         savedAttendance[signup.player_id] ?? (signup.status?.toLowerCase() === "absent" ? "absent" : "attended"),
       ])));
       setXpReviewCharacters(characters);
-      setXpGained(Math.max(0, Math.floor(xp ?? 0)));
-      setResolvedPerPlayerXpAwards(awards);
+      setXpGained(isDaggerheart ? 0 : Math.max(0, Math.floor(xp ?? 0)));
+      // Lista vuota esplicita: il server non deve riprendere PE da una bozza.
+      setResolvedPerPlayerXpAwards(isDaggerheart ? [] : awards);
       setElapsedHours(Math.max(0, Math.floor(hours)));
       setIsPreClosed(draft != null);
       setExpectedXpDraftRevision(revision);
     })().catch(() => {
       if (initializedWizardRef.current === opening) setLoadError("Errore nel caricamento della sessione.");
     });
-  }, [open, sessionId, campaignId, initialApprovedSignups, initialAttendance, initialElapsedHours, initialXpGained, perPlayerXpAwards, resumeSavedDraft]);
+  }, [open, sessionId, campaignId, initialApprovedSignups, initialAttendance, initialElapsedHours, initialXpGained, perPlayerXpAwards, resumeSavedDraft, isDaggerheart]);
 
   useEffect(() => {
     if (!open || step !== 1 || !unlockContent || !campaignId) return;
@@ -330,7 +336,7 @@ export function EndSessionWizard({
   }, [open, step, unlockContent, campaignId]);
 
   useEffect(() => {
-    if (!open || step !== 3 || !campaignId || !isLongCampaign) return;
+    if (!open || step !== 3 || !campaignId || !hasEconomyStep) return;
     setEconomyLoading(true);
     getLongCampaignEconomySnapshot(campaignId).then((res) => {
       setEconomyLoading(false);
@@ -347,7 +353,7 @@ export function EndSessionWizard({
         setCoinDeltaAlloc(initD);
       }
     });
-  }, [open, step, campaignId, isLongCampaign]);
+  }, [open, step, campaignId, hasEconomyStep]);
 
   useEffect(() => {
     if (!open || step !== worldStep || !campaignId || !isLongCampaign) return;
@@ -704,40 +710,42 @@ export function EndSessionWizard({
                       )}
                     </div>
                   </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="wizard-xp" className="text-barber-paper/90">
-                      XP guadagnati (assegnati a tutti i presenti)
-                    </Label>
-                    <Input
-                      id="wizard-xp"
-                      type="number"
-                      min={0}
-                      value={xpGained || ""}
-                      onChange={(e) => {
-                        const xp = Math.max(0,parseInt(e.target.value, 10) || 0);
-                        setXpGained(xp);
-                        setResolvedPerPlayerXpAwards(signups.filter(s => attendance[s.player_id] !== "absent").map(s => ({playerId:s.player_id,xp})));
-                      }}
-                      className="border-barber-gold/30 bg-barber-dark text-barber-paper"
-                      placeholder="0"
-                    />
-                  </div>
-                  {resolvedPerPlayerXpAwards && <div className="space-y-2">
-                    <p className="text-sm">EXP definitive per giocatore (zero è valido)</p>
-                    {signups.filter(s => attendance[s.player_id] !== "absent").map(signup => {
-                      const award = resolvedPerPlayerXpAwards.find(a => a.playerId === signup.player_id);
-                      return <label key={signup.player_id} className="flex items-center justify-between gap-3 text-sm">
-                        <span>{signup.player_name}{(() => {
-                          const character = xpReviewCharacters.find(c => c.assigned_to === signup.player_id);
-                          return character ? <span className="block text-xs text-barber-paper/60">Totale: {character.current_xp ?? 0} → {(character.current_xp ?? 0) + (award?.xp ?? xpGained)}</span> : null;
-                        })()}</span><Input type="number" min={0} className="w-28" value={award?.xp ?? xpGained}
-                          onChange={event => {
-                            const xp = Math.max(0,parseInt(event.target.value,10) || 0);
-                            setResolvedPerPlayerXpAwards(current => [...(current ?? []).filter(a => a.playerId !== signup.player_id),{playerId:signup.player_id,xp}]);
-                          }} />
-                      </label>;
-                    })}
-                  </div>}
+                  {!isDaggerheart && <>
+                    <div className="space-y-2">
+                      <Label htmlFor="wizard-xp" className="text-barber-paper/90">
+                        XP guadagnati (assegnati a tutti i presenti)
+                      </Label>
+                      <Input
+                        id="wizard-xp"
+                        type="number"
+                        min={0}
+                        value={xpGained || ""}
+                        onChange={(e) => {
+                          const xp = Math.max(0,parseInt(e.target.value, 10) || 0);
+                          setXpGained(xp);
+                          setResolvedPerPlayerXpAwards(signups.filter(s => attendance[s.player_id] !== "absent").map(s => ({playerId:s.player_id,xp})));
+                        }}
+                        className="border-barber-gold/30 bg-barber-dark text-barber-paper"
+                        placeholder="0"
+                      />
+                    </div>
+                    {resolvedPerPlayerXpAwards && <div className="space-y-2">
+                      <p className="text-sm">EXP definitive per giocatore (zero è valido)</p>
+                      {signups.filter(s => attendance[s.player_id] !== "absent").map(signup => {
+                        const award = resolvedPerPlayerXpAwards.find(a => a.playerId === signup.player_id);
+                        return <label key={signup.player_id} className="flex items-center justify-between gap-3 text-sm">
+                          <span>{signup.player_name}{(() => {
+                            const character = xpReviewCharacters.find(c => c.assigned_to === signup.player_id);
+                            return character ? <span className="block text-xs text-barber-paper/60">Totale: {character.current_xp ?? 0} → {(character.current_xp ?? 0) + (award?.xp ?? xpGained)}</span> : null;
+                          })()}</span><Input type="number" min={0} className="w-28" value={award?.xp ?? xpGained}
+                            onChange={event => {
+                              const xp = Math.max(0,parseInt(event.target.value,10) || 0);
+                              setResolvedPerPlayerXpAwards(current => [...(current ?? []).filter(a => a.playerId !== signup.player_id),{playerId:signup.player_id,xp}]);
+                            }} />
+                        </label>;
+                      })}
+                    </div>}
+                  </>}
                   <div className="space-y-2">
                     <Label htmlFor="wizard-epoch-hours" className="text-barber-paper/90">
                       Ore di gioco trascorse (es. viaggio + esplorazione)
@@ -880,7 +888,7 @@ export function EndSessionWizard({
           )}
 
           {/* Step Economia (solo campagne long) */}
-          {step === 3 && isLongCampaign && (
+          {step === 3 && hasEconomyStep && (
             <div className="space-y-4">
               {economyManagedInGmScreen ? (
                 <div className="rounded-lg border border-barber-gold/20 bg-barber-dark/60 px-4 py-4 text-sm text-barber-paper/80">
@@ -1243,7 +1251,7 @@ export function EndSessionWizard({
               {isOneshot && (
                 <fieldset className="rounded-lg border border-barber-gold/30 p-3">
                   <legend className="px-1 font-medium text-barber-paper">Rimuovere le assegnazioni dei personaggi?</legend>
-                  <p className="mb-2 text-xs text-barber-paper/70">Le schede e l’EXP restano salvate. I personaggi della oneshot non saranno più assegnati ai giocatori.</p>
+                  <p className="mb-2 text-xs text-barber-paper/70">{isDaggerheart ? "Le schede restano salvate." : "Le schede e l’EXP restano salvate."} I personaggi della oneshot non saranno più assegnati ai giocatori.</p>
                   <label className="mr-5 inline-flex items-center gap-2">
                     <input type="radio" name="reset-oneshot-assignments" checked={!resetOneshotAssignments} onChange={() => setResetOneshotAssignments(false)} />
                     No, mantienile
@@ -1257,7 +1265,7 @@ export function EndSessionWizard({
               <p className="text-barber-paper/80">
                 <strong>Presenze:</strong> {presentCount} presenti su {signups.length} iscritti.
               </p>
-              {presentPlayers.length > 0 && (
+              {!isDaggerheart && presentPlayers.length > 0 && (
                 <ul aria-label="XP per giocatore" className="space-y-1 text-barber-paper/80">
                   {presentPlayers.map((player) => (
                     <li key={player.player_id} className="flex justify-between gap-3">

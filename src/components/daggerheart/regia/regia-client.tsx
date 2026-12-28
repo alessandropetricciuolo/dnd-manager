@@ -140,6 +140,7 @@ export function DaggerheartRegia({
           onSpotifyEmbedPlaylistIdChange={setSpotifyPlaylist}
         />
         <EndSessionWizard
+          isDaggerheart
           open={closeOpen}
           onOpenChange={setCloseOpen}
           sessionId={sessionId}

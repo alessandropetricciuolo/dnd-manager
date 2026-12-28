@@ -2,6 +2,7 @@
 
 import { resolveXpPayload } from "@/lib/gm/session-xp-draft";
 import { daggerheartSessionXpError } from "@/lib/daggerheart-guard";
+import { isDaggerheart } from "@/lib/game-system";
 import { readSessionXpDraft, writeSessionXpDraft } from "@/lib/gm/session-xp-draft-server";
 import { revalidatePath } from "next/cache";
 import { format } from "date-fns";
@@ -2386,10 +2387,10 @@ export async function closeSessionAction(
 
     const { data: campaignData } = await admin
       .from("campaigns")
-      .select("type")
+      .select("type, game_system_id")
       .eq("id", session.campaign_id)
       .single();
-    const campaign = campaignData as { type?: string | null } | null;
+    const campaign = campaignData as { type?: string | null; game_system_id?: string | null } | null;
     const isLongCampaign = campaign?.type === "long";
     if (payload.resetOneshotAssignments && campaign?.type !== "oneshot") {
       return { success: false, message: "La rimozione delle assegnazioni è disponibile solo per le oneshot." };
@@ -2496,7 +2497,7 @@ export async function closeSessionAction(
     revalidatePath("/dashboard");
     return {
       success: true,
-      message: `Sessione chiusa. Appello, diario e mondo aggiornati.${payload.resetOneshotAssignments ? " Assegnazioni dei personaggi rimosse." : ""} ${formatSessionXpConfirmation(xpConfirmation.data)}`,
+      message: `Sessione chiusa. Appello, diario e mondo aggiornati.${payload.resetOneshotAssignments ? " Assegnazioni dei personaggi rimosse." : ""} ${isDaggerheart(campaign?.game_system_id) ? "" : formatSessionXpConfirmation(xpConfirmation.data)}`,
       campaignId: session.campaign_id,
       xpAwards: xpConfirmation.data,
     };

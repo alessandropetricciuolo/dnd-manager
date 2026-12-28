@@ -56,6 +56,7 @@ type SessionListClientProps = {
   isGmOrAdmin: boolean;
   campaignId: string;
   campaignType?: "oneshot" | "quest" | "long" | "torneo" | null;
+  isDaggerheart?: boolean;
 };
 
 function normalizeStatus(s: string): string {
@@ -185,6 +186,7 @@ export function SessionListClient({
   isGmOrAdmin,
   campaignId,
   campaignType,
+  isDaggerheart = false,
 }: SessionListClientProps) {
   const router = useRouter();
   const [unlockOpen, setUnlockOpen] = useState(false);
@@ -426,7 +428,7 @@ export function SessionListClient({
                       }}
                     >
                       <ClipboardCheck className="h-3.5 w-3 mr-1.5" />
-                      Chiudi sessione (con riepilogo e XP)
+                      {isDaggerheart ? "Chiudi sessione (con riepilogo)" : "Chiudi sessione (con riepilogo e XP)"}
                     </Button>
                   </div>
                 )}
@@ -731,6 +733,7 @@ export function SessionListClient({
       )}
       {sessionForClose && (
         <EndSessionWizard
+          isDaggerheart={isDaggerheart}
           open={wizardOpen}
           onOpenChange={setWizardOpen}
           sessionId={sessionForClose.sessionId}

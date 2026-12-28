@@ -32,6 +32,11 @@ import {
 } from '../../lib/character-projection';
 import { readCharacterSheetV1 } from '../../lib/character-sheet';
 import {
+  DAGGERHEART_SHEET_MESSAGE,
+  DAGGERHEART_SHEET_TITLE,
+  isDaggerheartCharacter,
+} from '../../lib/daggerheart';
+import {
   calculateMobileLevelProgress,
   resolveBackgroundCatalogInfo,
   resolveRaceAndSubraceLabels,
@@ -97,6 +102,28 @@ export const GmCharacterSheetReaderModal: React.FC<GmCharacterSheetReaderModalPr
   );
 
   if (!visible || !character || !projected || !derived) return null;
+
+  if (isDaggerheartCharacter(character)) {
+    return (
+      <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+        <View style={styles.backdrop}>
+          <View style={[styles.modalCard, { height: undefined, padding: 24, gap: 12 }]}>
+            <Text style={styles.eyebrow}>{DAGGERHEART_SHEET_TITLE}</Text>
+            <Text style={styles.heroName}>{projected.name}</Text>
+            <Text style={styles.identityText}>{DAGGERHEART_SHEET_MESSAGE}</Text>
+            <TouchableOpacity
+              onPress={onClose}
+              style={styles.closeBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Chiudi scheda eroe"
+            >
+              <X size={20} color={colors.parchmentLight} />
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+    );
+  }
 
   const snap = (projected.rules_snapshot ?? {}) as Record<string, any>;
   const sheet = readCharacterSheetV1(character.rules_snapshot ?? {});
