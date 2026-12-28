@@ -57,6 +57,10 @@ export const dhChoicesSchema = z.object({
   armor: slug,
   experiences: z.tuple([short, short]),
   cards: z.tuple([slug, slug]),
+  /** Quale Esperienza iniziale riceve il bonus di un privilegio. */
+  bonusExperience: z.union([z.literal(0), z.literal(1)]).optional(),
+  /** Vantaggi scelti per le carte che li richiedono: slug della carta → id delle opzioni. */
+  cardOptions: z.record(slug, z.array(slug).max(10)).optional(),
   levelUps: z.array(levelUpSchema).max(MAX_LEVEL - 1),
   vault: z.array(slug).max(20),
 });

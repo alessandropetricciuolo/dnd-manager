@@ -251,6 +251,7 @@ export function ExperiencesStep({ catalog, choices, update }: StepProps) {
   const cards = classCards(catalog, choices.classSlug, 1);
   const pair = (value: [string, string], index: number, next: string): [string, string] =>
     index === 0 ? [next, value[1]] : [value[0], next];
+  const bonusFeature = findEntry(catalog, "ancestry", choices.ancestrySlug)?.data.features.find((f) => f.experienceBonus);
   return (
     <div className="space-y-3">
       {[0, 1].map((i) => (
@@ -259,6 +260,14 @@ export function ExperiencesStep({ catalog, choices, update }: StepProps) {
           <Input id={`dh-exp-${i}`} maxLength={100} value={choices.experiences[i]} onChange={(e) => update({ experiences: pair(choices.experiences, i, e.target.value) })} />
         </div>
       ))}
+      {bonusFeature ? (
+        <SelectField
+          label={`${bonusFeature.name}: Esperienza con +${bonusFeature.experienceBonus}`}
+          value={String(choices.bonusExperience ?? "")}
+          options={[0, 1].map((i) => ({ value: String(i), label: choices.experiences[i] || `Esperienza ${i + 1}` }))}
+          onChange={(v) => update({ bonusExperience: v === "0" ? 0 : v === "1" ? 1 : undefined })}
+        />
+      ) : null}
       {[0, 1].map((i) => (
         <CardSelect
           key={i}
@@ -283,19 +292,51 @@ export function SummaryStep({ catalog, choices, update, derived }: StepProps & {
       <section className={panelClass}>
         <h3 className={headingClass}>Dotazione ({derived?.loadout.length ?? 0}/5) e riserva</h3>
         <ul className="mt-2 space-y-2">
-          {owned.map((slug) => (
-            <li key={slug}>
-              <label className="flex items-center gap-2 text-sm text-barber-paper/85">
-                <input
-                  type="checkbox"
-                  className="h-5 w-5 shrink-0"
-                  checked={choices.vault.includes(slug)}
-                  onChange={(e) => update({ vault: e.target.checked ? [...choices.vault, slug] : choices.vault.filter((s) => s !== slug) })}
-                />
-                <span>{findEntry(catalog, "domain_card", slug)?.name ?? "Carta non presente nel catalogo"} · in riserva</span>
-              </label>
-            </li>
-          ))}
+          {owned.map((slug) => {
+            const card = findEntry(catalog, "domain_card", slug);
+            const choice = card?.data.permanentChoice;
+            const picked = choices.cardOptions?.[slug] ?? [];
+            // Scarta gli id che il catalogo non ha più, così non occupano una scelta.
+            const valid = choice?.options.map((o) => o.id).filter((id) => picked.includes(id)) ?? [];
+            return (
+              <li key={slug}>
+                <label className="flex items-center gap-2 text-sm text-barber-paper/85">
+                  <input
+                    type="checkbox"
+                    className="h-5 w-5 shrink-0"
+                    disabled={card?.data.alwaysVault}
+                    checked={card?.data.alwaysVault || choices.vault.includes(slug)}
+                    onChange={(e) => update({ vault: e.target.checked ? [...choices.vault, slug] : choices.vault.filter((s) => s !== slug) })}
+                  />
+                  <span>{card?.name ?? "Carta non presente nel catalogo"} · in riserva</span>
+                </label>
+                {choice ? (
+                  <fieldset className="ml-7 mt-1 space-y-1">
+                    <legend className="text-sm text-barber-paper/70">Vantaggi permanenti ({valid.length}/{choice.pick})</legend>
+                    {choice.options.map((option) => (
+                      <label key={option.id} className="flex items-center gap-2 text-sm text-barber-paper/85">
+                        <input
+                          type="checkbox"
+                          className="h-5 w-5 shrink-0"
+                          checked={valid.includes(option.id)}
+                          disabled={!valid.includes(option.id) && valid.length >= choice.pick}
+                          onChange={(e) =>
+                            update({
+                              cardOptions: {
+                                ...choices.cardOptions,
+                                [slug]: e.target.checked ? [...valid, option.id] : valid.filter((id) => id !== option.id),
+                              },
+                            })
+                          }
+                        />
+                        <span>{option.label}</span>
+                      </label>
+                    ))}
+                  </fieldset>
+                ) : null}
+              </li>
+            );
+          })}
           {owned.length === 0 ? <li className="text-sm text-barber-paper/60">Nessuna carta scelta.</li> : null}
         </ul>
         {derived && stale ? (

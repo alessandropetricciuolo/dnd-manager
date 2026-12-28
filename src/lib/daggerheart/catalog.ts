@@ -7,19 +7,31 @@ export type Trait = z.infer<typeof traitSchema>;
 const text = z.string().min(1);
 const int = z.number().int();
 
+/** «half:<tratto>»: metà del valore finale del tratto, arrotondata per eccesso. */
+const modifierValue = z.union([
+  int,
+  z.enum(["level", "proficiency", ...TRAITS.map((t) => `half:${t}` as const)]),
+]);
+
 export const modifierSchema = z
   .object({
     target: z.enum([
-      "evasion", "hp", "stress", "armorScore", "thresholds", "physicalDamage",
+      "evasion", "hp", "stress", "armorScore", "thresholds", "severeThreshold", "physicalDamage",
       "trait:agility", "trait:strength", "trait:finesse", "trait:instinct", "trait:presence", "trait:knowledge",
     ]),
-    value: z.union([int, z.literal("level"), z.literal("proficiency")]),
+    value: modifierValue,
   })
   .strict();
 export type Modifier = z.infer<typeof modifierSchema>;
 
 export const featureSchema = z
-  .object({ name: text, text, modifiers: z.array(modifierSchema).optional() })
+  .object({
+    name: text,
+    text,
+    modifiers: z.array(modifierSchema).optional(),
+    /** Bonus a una delle due Esperienze iniziali, scelta dal personaggio. */
+    experienceBonus: int.positive().optional(),
+  })
   .strict();
 export type Feature = z.infer<typeof featureSchema>;
 
@@ -65,6 +77,16 @@ const domainCardData = z
     text,
     /** Effetti numerici permanenti, attivi solo con la carta in dotazione. */
     modifiers: z.array(modifierSchema).optional(),
+    /** Vantaggi permanenti da scegliere quando si prende la carta: valgono anche dalla riserva. */
+    permanentChoice: z
+      .object({
+        pick: int.positive(),
+        options: z.array(z.object({ id: text, label: text, modifiers: z.array(modifierSchema).min(1) }).strict()).min(1),
+      })
+      .strict()
+      .optional(),
+    /** La carta resta sempre in riserva. */
+    alwaysVault: z.boolean().optional(),
   })
   .strict();
 

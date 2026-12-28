@@ -237,3 +237,69 @@ test("cardDemand segnala due proprietari", () => {
   assert.equal(owners("alfa-uno")?.length, 2);
   assert.equal(owners("borgo")?.length, 2);
 });
+
+test("modificatore alla sola soglia grave", () => {
+  const d = ok(level1({ primaryWeapon: "spadone", secondaryWeapon: null }));
+  assert.deepEqual(d.thresholds, { major: 7, severe: 17 });
+});
+
+test("modificatore pari a metà tratto: arrotonda per eccesso, mai negativo, solo in dotazione", () => {
+  const cards: [string, string] = ["rosso-1-4", "blu-1-1"];
+  const at = (agility: number, strength: number) =>
+    run(level1({ cards, traits: { agility, strength, finesse: 0, instinct: 1, presence: -1, knowledge: 0 } })).derived!;
+  assert.equal(at(1, 2).evasion, 11);
+  assert.equal(at(2, 1).evasion, 11);
+  assert.equal(at(0, 1).evasion, 10);
+  assert.equal(at(-1, 1).evasion, 10);
+  assert.equal(ok(level1({ cards, vault: ["rosso-1-4"] })).evasion, 10);
+  // Il tratto contato è quello finale, avanzamenti compresi (+2 → metà 1; +3 → metà 2).
+  const up = level1({ level: 2, cards, levelUps: [lv2] });
+  assert.equal(ok(up).evasion, 11);
+  assert.equal(ok({ ...up, traits: { agility: 2, strength: 1, finesse: 0, instinct: 1, presence: -1, knowledge: 0 } }).evasion, 12);
+});
+
+test("bonus a una Esperienza iniziale scelta", () => {
+  const base = level1({ ancestrySlug: "ferraglia" });
+  has(base, "experience_bonus_missing");
+  assert.deepEqual(ok({ ...base, bonusExperience: 1 }).experiences.map((e) => e.bonus), [2, 3]);
+  // Si somma agli avanzamenti.
+  assert.deepEqual(
+    ok({ ...base, bonusExperience: 0, level: 3, levelUps: [lv2, lv3] }).experiences.map((e) => e.bonus),
+    [4, 2, 3]
+  );
+  // Senza quel privilegio la scelta salvata viene ignorata.
+  assert.deepEqual(ok(level1({ bonusExperience: 0 })).experiences.map((e) => e.bonus), [2, 2]);
+});
+
+test("carta con vantaggi permanenti a scelta: vale dalla riserva", () => {
+  const withCard = (ids?: string[]) =>
+    level5({
+      levelUps: [lv2, lv3, lv4, { ...lv5, newCard: "rosso-5-3" }],
+      vault: [],
+      cardOptions: ids ? { "rosso-5-3": ids } : undefined,
+    });
+  const plain = ok(level5());
+
+  const d = ok(withCard(["pf", "soglie"]));
+  assert.deepEqual(d.vault, ["rosso-5-3"]);
+  assert.equal(d.loadout.length, 5);
+  assert.equal(d.hp, plain.hp + 1);
+  assert.equal(d.stress, plain.stress);
+  assert.deepEqual(d.thresholds, { major: plain.thresholds.major + 2, severe: plain.thresholds.severe + 2 });
+  assert.equal(ok(withCard(["stress", "pf"])).stress, plain.stress + 1);
+
+  for (const ids of [undefined, ["pf"], ["pf", "pf"], ["pf", "ignoto"], ["pf", "stress", "soglie"]]) {
+    has(withCard(ids), "card_options");
+  }
+  // Senza la carta la scelta salvata non conta.
+  assert.equal(ok(level5({ cardOptions: { "rosso-5-3": ["pf", "stress"] } })).hp, plain.hp);
+});
+
+test("scelte salvate senza i campi nuovi restano valide", () => {
+  const old = JSON.parse(JSON.stringify(level1()));
+  delete old.bonusExperience;
+  delete old.cardOptions;
+  assert.deepEqual(dhChoicesSchema.parse(old), level1());
+  const full = level1({ bonusExperience: 1, cardOptions: { "rosso-5-3": ["pf", "stress"] } });
+  assert.deepEqual(dhChoicesSchema.parse(full), full);
+});

@@ -200,8 +200,21 @@ export function derive(catalog: DhCatalog, choices: DhChoices): { derived: Deriv
 
   const { cards, traits, marked, experiences, gained } = progress(catalog, choices, add);
 
-  const vault = cards.filter((slug) => choices.vault.includes(slug));
-  const loadout = cards.filter((slug) => !choices.vault.includes(slug));
+  const cardData = (slug: string) => findEntry(catalog, "domain_card", slug)?.data;
+  const inVault = (slug: string) => choices.vault.includes(slug) || !!cardData(slug)?.alwaysVault;
+  const vault = cards.filter(inVault);
+  const loadout = cards.filter((slug) => !inVault(slug));
+
+  const permanent: Modifier[] = cards.flatMap((slug) => {
+    const card = findEntry(catalog, "domain_card", slug);
+    const choice = card?.data.permanentChoice;
+    if (!card || !choice) return [];
+    const picked = choices.cardOptions?.[slug] ?? [];
+    const valid = choice.options.filter((o) => picked.includes(o.id)).slice(0, choice.pick);
+    if (picked.length !== choice.pick || valid.length !== choice.pick)
+      add("card_options", `${card.name}: scegli ${choice.pick} vantaggi permanenti.`);
+    return valid.flatMap((o) => o.modifiers);
+  });
   if (choices.vault.some((slug) => !cards.includes(slug)))
     add("vault_unknown", "In riserva c'è una carta che il personaggio non possiede.");
   if (loadout.length > MAX_LOADOUT)
@@ -224,14 +237,29 @@ export function derive(catalog: DhCatalog, choices: DhChoices): { derived: Deriv
     primary?.data.feature,
     secondary?.data.feature,
   ];
+  const experienceBonus = (ancestry?.data.features ?? []).reduce((sum, f) => sum + (f.experienceBonus ?? 0), 0);
+  if (experienceBonus > 0) {
+    const chosen = choices.bonusExperience === undefined ? undefined : experiences[choices.bonusExperience];
+    if (chosen) chosen.bonus += experienceBonus;
+    else add("experience_bonus_missing", "Scegli quale Esperienza iniziale riceve il bonus dell'origine.", 1);
+  }
+
   const modifiers: Modifier[] = [
     ...sources.flatMap((f) => f?.modifiers ?? []),
-    ...loadout.flatMap((slug) => findEntry(catalog, "domain_card", slug)?.data.modifiers ?? []),
+    ...loadout.flatMap((slug) => cardData(slug)?.modifiers ?? []),
+    ...permanent,
   ];
+  const amount = (value: Modifier["value"]) => {
+    if (typeof value === "number") return value;
+    if (value === "level") return level;
+    if (value === "proficiency") return proficiency;
+    // Metà di un tratto, per eccesso; un tratto negativo non diventa un malus.
+    return Math.max(0, Math.ceil(traits[value.slice("half:".length) as Trait] / 2));
+  };
   const bonus = (target: Modifier["target"]) =>
     modifiers
       .filter((m) => m.target === target)
-      .reduce((sum, m) => sum + (m.value === "level" ? level : m.value === "proficiency" ? proficiency : m.value), 0);
+      .reduce((sum, m) => sum + amount(m.value), 0);
 
   for (const trait of TRAITS) traits[trait] += bonus(`trait:${trait}`);
 
@@ -262,7 +290,7 @@ export function derive(catalog: DhCatalog, choices: DhChoices): { derived: Deriv
       // Senza armatura (bozza): soglia Maggiore pari al livello, Grave al doppio.
       thresholds: {
         major: (armor?.data.major ?? 0) + threshold,
-        severe: (armor?.data.severe ?? level) + threshold,
+        severe: (armor?.data.severe ?? level) + threshold + bonus("severeThreshold"),
       },
       proficiency,
       experiences,
