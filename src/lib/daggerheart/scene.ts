@@ -91,6 +91,7 @@ const adversaryFields = {
 
 export const sceneActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("open"), present: z.array(id).max(30) }),
+  z.object({ type: z.literal("setPresent"), present: z.array(id).max(30) }),
   z.object({ type: z.literal("fear"), delta }),
   z.object({ type: z.literal("showFear"), value: z.boolean() }),
   z.object({
@@ -135,6 +136,8 @@ export type SceneAction = z.infer<typeof sceneActionSchema>;
 // --- Regole -----------------------------------------------------------------
 
 const clamp = (value: number, max: number) => Math.min(Math.max(value, 0), max);
+
+const freshPc = (): PcState => ({ hpMarked: 0, stressMarked: 0, armorMarked: 0, hope: STARTING_HOPE, notes: "" });
 
 export function emptyScene(): SceneState {
   return { opened: false, fear: 0, showFear: true, present: [], pcs: {}, counters: [], adversaries: [], history: [] };
@@ -228,10 +231,16 @@ function reduce(state: SceneState, action: Exclude<SceneAction, { type: "undo" }
     case "open": {
       if (state.opened) return state;
       const present = Array.from(new Set(action.present));
-      const pcs = Object.fromEntries(
-        present.map((key) => [key, { hpMarked: 0, stressMarked: 0, armorMarked: 0, hope: STARTING_HOPE, notes: "" }]),
-      );
+      const pcs = Object.fromEntries(present.map((key) => [key, freshPc()]));
       return { ...state, opened: true, present, pcs, fear: clamp(present.length, MAX_FEAR) };
+    }
+    case "setPresent": {
+      // Correzione dei presenti: la Paura resta, e chi esce conserva i segni per un eventuale rientro.
+      if (!state.opened) return state;
+      const present = Array.from(new Set(action.present));
+      if (present.length === state.present.length && present.every((key) => state.present.includes(key))) return state;
+      const added = present.filter((key) => !Object.hasOwn(state.pcs, key));
+      return { ...state, present, pcs: { ...state.pcs, ...Object.fromEntries(added.map((key) => [key, freshPc()])) } };
     }
     case "fear":
       return { ...state, fear: clamp(state.fear + action.delta, MAX_FEAR) };

@@ -271,3 +271,37 @@ test("schema delle azioni", () => {
     assert.equal(sceneActionSchema.safeParse(bad).success, false, JSON.stringify(bad));
   }
 });
+
+test("setPresent: tiene Paura e segni, i nuovi PG partono puliti, annullabile", () => {
+  const start = run(
+    emptyScene(),
+    { type: "open", present: ["ada", "bruno"] },
+    { type: "fear", delta: 3 },
+    { type: "pc", characterId: "ada", field: "hpMarked", delta: 2 },
+    { type: "pc", characterId: "bruno", field: "hope", delta: 1 },
+  );
+  const changed = run(start, { type: "setPresent", present: ["ada", "carla", "carla"] });
+  assert.deepEqual(changed.present, ["ada", "carla"]);
+  assert.equal(changed.fear, 5);
+  assert.equal(changed.pcs.ada.hpMarked, 2);
+  assert.deepEqual(changed.pcs.carla, { hpMarked: 0, stressMarked: 0, armorMarked: 0, hope: 2, notes: "" });
+
+  // Chi rientra ritrova i propri segni.
+  assert.equal(run(changed, { type: "setPresent", present: ["ada", "bruno"] }).pcs.bruno.hope, 3);
+
+  const undone = run(changed, { type: "undo" });
+  assert.deepEqual(undone.present, ["ada", "bruno"]);
+  assert.equal(Object.hasOwn(undone.pcs, "carla"), false);
+});
+
+test("setPresent: nulla a scena chiusa o con gli stessi presenti", () => {
+  const closed = emptyScene();
+  assert.equal(run(closed, { type: "setPresent", present: ["ada"] }), closed);
+  const s = opened();
+  assert.equal(run(s, { type: "setPresent", present: [...PARTY].reverse() }), s);
+});
+
+test("setPresent: lo schema valida gli id", () => {
+  assert.equal(sceneActionSchema.safeParse({ type: "setPresent", present: ["ada"] }).success, true);
+  assert.equal(sceneActionSchema.safeParse({ type: "setPresent", present: ["__proto__"] }).success, false);
+});
