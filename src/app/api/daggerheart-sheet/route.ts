@@ -1,4 +1,5 @@
 import { getDaggerheartSheet } from "@/app/campaigns/daggerheart-actions";
+import { loadPortrait } from "@/lib/daggerheart/portrait.server";
 import { renderDaggerheartSheet } from "@/lib/pdf/daggerheart-sheet";
 
 export const runtime = "nodejs";
@@ -18,7 +19,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const pdf = await renderDaggerheartSheet(sheet.data);
+    const pdf = await renderDaggerheartSheet({ ...sheet.data, portrait: await loadPortrait(sheet.data.imageUrl) });
     const slug = sheet.data.choices.name
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildDhCharacterRow, buildDhManualRow, parseDhSnapshot, readDhSheet, usedEntries } from "../access";
-import { cardDemand } from "../derive";
+import { cardDemand } from "../cards";
 import { checkManual, diffManual, dhManualSchema, emptyManual, manualView, type DhManual } from "../manual";
 import { catalog, level1 } from "./fixture";
 
@@ -193,7 +193,7 @@ test("voci di catalogo e carte fisiche anche per la scheda manuale", () => {
   );
   assert.deepEqual(
     cardDemand([{ characterName: "Nila", choices, derived }], catalog).map((c) => c.slug),
-    ["gente", "borgo", "alfa-uno", "rosso-8-1", "blu-1-1"],
+    ["gente", "borgo", "alfa-uno", "alfa-uno", "rosso-8-1", "blu-1-1"],
   );
 });
 

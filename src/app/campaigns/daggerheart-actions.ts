@@ -16,7 +16,7 @@ import {
 import type { DhCatalog, DhEntry } from "@/lib/daggerheart/catalog";
 import { loadDhCatalog } from "@/lib/daggerheart/catalog.server";
 import type { DhChoices } from "@/lib/daggerheart/choices";
-import { cardDemand, type SheetChoices, type SheetDerived } from "@/lib/daggerheart/derive";
+import type { SheetChoices, SheetDerived } from "@/lib/daggerheart/derive";
 import type { DhManual } from "@/lib/daggerheart/manual";
 import { nextMonotonicTimestamp } from "@/lib/character-sheet-mutations";
 import { isDaggerheart } from "@/lib/game-system";
@@ -54,8 +54,6 @@ export type DaggerheartCharacterSummary = {
 
 export type DaggerheartCharacterList = {
   characters: DaggerheartCharacterSummary[];
-  /** Carte fisiche richieste dal gruppo: sempre vuoto per il giocatore. */
-  cards: { slug: string; name: string; owners: string[] }[];
 };
 
 const CHARACTER_COLUMNS =
@@ -264,7 +262,7 @@ export async function getDaggerheartSheet(characterId: string): Promise<CharResu
   }
 }
 
-/** GM/Admin: tutti i PG e le carte richieste. Giocatore: solo i PG assegnati a lui, senza distinta. */
+/** GM/Admin: tutti i PG. Giocatore: solo i PG assegnati a lui. */
 export async function listDaggerheartCharacters(campaignId: string): Promise<CharResult<DaggerheartCharacterList>> {
   try {
     const viewer = await getViewer();
@@ -277,7 +275,7 @@ export async function listDaggerheartCharacters(campaignId: string): Promise<Cha
     const rows = (data ?? []).filter(
       (row) => canReadDhCharacter(viewer, row) && isDaggerheartSnapshot(row.rules_snapshot)
     );
-    if (rows.length === 0) return { success: true, data: { characters: [], cards: [] } };
+    if (rows.length === 0) return { success: true, data: { characters: [] } };
     const catalog = await readCatalog();
     if (!catalog) return { success: false, error: DH_CATALOG_MISSING_ERROR };
 
@@ -294,13 +292,7 @@ export async function listDaggerheartCharacters(campaignId: string): Promise<Cha
         sheet: readDhSheet(catalog, row.rules_snapshot),
       };
     });
-    const cards = viewer.isGmOrAdmin
-      ? cardDemand(
-          characters.flatMap((c) => (c.sheet ? [{ characterName: c.name, ...c.sheet }] : [])),
-          catalog
-        )
-      : [];
-    return { success: true, data: { characters, cards } };
+    return { success: true, data: { characters } };
   } catch (error) {
     return failure("listDaggerheartCharacters", error);
   }

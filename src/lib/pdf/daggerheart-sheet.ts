@@ -2,15 +2,25 @@
 // (insegna a doppio filo, listino a puntini, caselle a rombo; vedi docs/STILE_DAGGERHEART.md).
 // Foglio 1 «al tavolo», foglio 2 «preparazione», con pagine di continuazione. Nessun testo viene tagliato
 // né rimpicciolito: quello che non sta in un foglio prosegue nel successivo.
-import { LineCapStyle, PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
+import {
+  appendBezierCurve, clip, closePath, endPath, LineCapStyle, moveTo, PDFDocument, popGraphicsState,
+  pushGraphicsState, rgb, StandardFonts, type PDFFont, type PDFImage, type PDFPage,
+} from "pdf-lib";
 import { TRAITS, type DhEntry, type DhEntryKind, type DhEntryOf, type Feature } from "@/lib/daggerheart/catalog";
 import type { SheetChoices, SheetDerived } from "@/lib/daggerheart/derive";
+import type { Portrait } from "@/lib/daggerheart/portrait.server";
 import type { DhManual } from "@/lib/daggerheart/manual";
 import { beastformLines, TRAIT_LABELS } from "@/lib/daggerheart/describe";
 import { sanitizeTextForStandardPdfFont } from "@/lib/pdf/winansi-text";
 
 /** `manual` è presente per le schede trascritte: i valori `null` si stampano come mancanti, da completare a matita. */
-export type DaggerheartSheetPdfInput = { choices: SheetChoices; derived: SheetDerived; entries: DhEntry[]; manual?: DhManual };
+export type DaggerheartSheetPdfInput = {
+  choices: SheetChoices;
+  derived: SheetDerived;
+  entries: DhEntry[];
+  manual?: DhManual;
+  portrait?: Portrait | null;
+};
 
 const DASH = "—";
 
@@ -74,7 +84,7 @@ function insegnaPath(width: number, height: number, r: number) {
   ].join(" ");
 }
 
-class Sheet {
+export class Sheet {
   page!: PDFPage;
   /** Bordo superiore dello spazio ancora libero. */
   y = 0;
@@ -119,6 +129,28 @@ class Sheet {
     this.page.drawSvgPath(insegnaPath(width - 9, height - 9, 12), {
       x: x + 4.5, y: top - 4.5, borderColor: INK, borderWidth: 0.6,
     });
+  }
+
+  /** Ritratto ritagliato in un cerchio centrato in (x, y): riempie il cerchio senza deformarsi. */
+  portrait(image: PDFImage, x: number, y: number, r: number) {
+    const k = 0.5523 * r;
+    const scale = Math.max((r * 2) / image.width, (r * 2) / image.height);
+    const width = image.width * scale;
+    const height = image.height * scale;
+    this.page.pushOperators(
+      pushGraphicsState(),
+      moveTo(x + r, y),
+      appendBezierCurve(x + r, y + k, x + k, y + r, x, y + r),
+      appendBezierCurve(x - k, y + r, x - r, y + k, x - r, y),
+      appendBezierCurve(x - r, y - k, x - k, y - r, x, y - r),
+      appendBezierCurve(x + k, y - r, x + r, y - k, x + r, y),
+      closePath(),
+      clip(),
+      endPath()
+    );
+    this.page.drawImage(image, { x: x - width / 2, y: y - height / 2, width, height });
+    this.page.pushOperators(popGraphicsState());
+    this.page.drawCircle({ x, y, size: r, borderColor: INK, borderWidth: 1.2 });
   }
 
   /** Piccolo d20 in contorno, centrato in (x, y). */
@@ -274,16 +306,52 @@ class Sheet {
     }
   }
 
-  footers() {
+  footers(title = "Daggerheart - scheda del personaggio") {
     const pages = this.doc.getPages();
     pages.forEach((page, i) => {
       this.page = page;
       const number = `${i + 1} / ${pages.length}`;
       this.draw(number, WIDTH - MARGIN - this.fonts.regular.widthOfTextAtSize(number, 8), 24, { size: 8, color: MUTED });
       const sheetName = this.labels[i] ? `  ·  ${this.labels[i]}` : "";
-      this.draw(`Daggerheart - scheda del personaggio${sheetName}`, MARGIN, 24, { size: 8, color: MUTED });
+      this.draw(`${title}${sheetName}`, MARGIN, 24, { size: 8, color: MUTED });
     });
   }
+}
+
+export async function createSheet(title: string, owner: string) {
+  const doc = await PDFDocument.create();
+  doc.setTitle(sanitizeTextForStandardPdfFont(title));
+  doc.setAuthor("Barber & Dragons");
+  const fonts = {
+    regular: await doc.embedFont(StandardFonts.Helvetica),
+    bold: await doc.embedFont(StandardFonts.HelveticaBold),
+    italic: await doc.embedFont(StandardFonts.HelveticaOblique),
+    serif: await doc.embedFont(StandardFonts.TimesRomanBold),
+  };
+  return { doc, sheet: new Sheet(doc, fonts, owner) };
+}
+
+/** Il ritratto è facoltativo: un file che non si legge si ignora. */
+async function embedPortrait(doc: PDFDocument, portrait: Portrait | null | undefined) {
+  if (!portrait) return null;
+  try {
+    return portrait.type === "png" ? await doc.embedPng(portrait.bytes) : await doc.embedJpg(portrait.bytes);
+  } catch {
+    return null;
+  }
+}
+
+/** Più schede in un solo PDF. In fronte-retro nessun foglio mescola due personaggi. */
+export async function renderDaggerheartGroup(inputs: DaggerheartSheetPdfInput[]): Promise<Uint8Array> {
+  const group = await PDFDocument.create();
+  group.setTitle("Schede Daggerheart del gruppo");
+  group.setAuthor("Barber & Dragons");
+  for (const [i, input] of inputs.entries()) {
+    const single = await PDFDocument.load(await renderDaggerheartSheet(input));
+    for (const page of await group.copyPages(single, single.getPageIndices())) group.addPage(page);
+    if (i < inputs.length - 1 && single.getPageCount() % 2 === 1) group.addPage([WIDTH, HEIGHT]);
+  }
+  return group.save();
 }
 
 export async function renderDaggerheartSheet(input: DaggerheartSheetPdfInput): Promise<Uint8Array> {
@@ -311,19 +379,8 @@ export async function renderDaggerheartSheet(input: DaggerheartSheetPdfInput): P
   if (multi && (!secondClass || !secondSubclass)) throw new Error("Voci di catalogo mancanti per la scheda Daggerheart.");
   const spellcast = (derived.spellcastTraits ?? []).map((t) => TRAIT_LABELS[t]).join(" o ");
 
-  const doc = await PDFDocument.create();
-  doc.setTitle(sanitizeTextForStandardPdfFont(`${choices.name} - scheda Daggerheart`));
-  doc.setAuthor("Barber & Dragons");
-  const sheet = new Sheet(
-    doc,
-    {
-      regular: await doc.embedFont(StandardFonts.Helvetica),
-      bold: await doc.embedFont(StandardFonts.HelveticaBold),
-      italic: await doc.embedFont(StandardFonts.HelveticaOblique),
-      serif: await doc.embedFont(StandardFonts.TimesRomanBold),
-    },
-    choices.name
-  );
+  const { doc, sheet } = await createSheet(`${choices.name} - scheda Daggerheart`, choices.name);
+  const image = await embedPortrait(doc, input.portrait);
 
   // ───────── Foglio 1: al tavolo ─────────
   sheet.newPage("Foglio tavolo", false, false);
@@ -349,7 +406,7 @@ export async function renderDaggerheartSheet(input: DaggerheartSheetPdfInput): P
     sheet.lines(text, middle, style).map((row) => ({ row, style, step }))
   );
   const top = sheet.y;
-  const frame = rows.reduce((sum, r) => sum + r.step, 0) + 24;
+  const frame = Math.max(rows.reduce((sum, r) => sum + r.step, 0) + 24, image ? 92 : 0);
   sheet.insegna(MARGIN, top, CONTENT, frame);
   let baseline = top - 11;
   for (const { row, style, step } of rows) {
@@ -357,7 +414,8 @@ export async function renderDaggerheartSheet(input: DaggerheartSheetPdfInput): P
     sheet.centered(row, MARGIN + side + 8, middle, baseline + 1, style);
   }
   const center = top - frame / 2;
-  sheet.d20(MARGIN + side / 2 + 4, center, 21);
+  if (image) sheet.portrait(image, MARGIN + side / 2 + 6, center, 33);
+  else sheet.d20(MARGIN + side / 2 + 4, center, 21);
   const right = WIDTH - MARGIN - side - 4;
   sheet.line(right, top - 16, right, top - frame + 16, 0.6, INK);
   sheet.centered("Livello", right, side, center + 19, { size: 10, serif: true });

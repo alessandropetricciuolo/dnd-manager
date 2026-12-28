@@ -4,7 +4,8 @@ import test from "node:test";
 import { usedEntries } from "../access";
 import { dhEntrySchema } from "../catalog";
 import { dhChoicesSchema, type DhChoices, type LevelUp } from "../choices";
-import { bonusCardSlots, cardAccess, cardDemand, companionSlots, derive } from "../derive";
+import { bonusCardSlots, cardAccess, companionSlots, derive } from "../derive";
+import { cardDemand } from "../cards";
 import { allLevels, catalog, level1, lv2, lv3, lv4, lv5, lv6, lv7, lv8, lv9, lv10, upTo } from "./fixture";
 
 const run = (c: DhChoices) => derive(catalog, c);

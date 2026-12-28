@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { dhEntrySchema } from "../catalog";
 import { ADVANCEMENT_LIMITS, dhChoicesSchema, type DhChoices, type LevelUp } from "../choices";
-import { cardDemand, derive } from "../derive";
+import { cardDemand } from "../cards";
+import { derive } from "../derive";
 import { catalog, level1, level5, lv2, lv3, lv4, lv5 } from "./fixture";
 
 const run = (c: DhChoices) => derive(catalog, c);

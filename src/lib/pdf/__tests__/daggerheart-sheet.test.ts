@@ -2,13 +2,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inflateSync } from "node:zlib";
-import { PDFArray, PDFDocument, PDFRawStream } from "pdf-lib";
+import { PDFArray, PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
 import { usedEntries } from "@/lib/daggerheart/access";
 import { catalog, level1, level5, lv2, lv3, lv4, lv5, upTo } from "@/lib/daggerheart/__tests__/fixture";
 import type { DhChoices } from "@/lib/daggerheart/choices";
 import { derive } from "@/lib/daggerheart/derive";
 import { emptyManual, manualView, type DhManual } from "@/lib/daggerheart/manual";
-import { renderDaggerheartSheet } from "@/lib/pdf/daggerheart-sheet";
+import { renderDaggerheartGroup, renderDaggerheartSheet, type DaggerheartSheetPdfInput } from "@/lib/pdf/daggerheart-sheet";
 
 async function render(choices: DhChoices) {
   const { derived } = derive(catalog, choices);
@@ -30,6 +30,7 @@ async function read(bytes: Uint8Array) {
   // Testo delle pagine: pdf-lib scrive ogni riga come stringa esadecimale seguita da Tj.
   const text = doc.getPages().flatMap((page) => {
     const contents = page.node.Contents();
+    if (!contents) return []; // pagina bianca fra due personaggi
     const streams = contents instanceof PDFArray ? contents.asArray().map((ref) => doc.context.lookup(ref)) : [contents];
     return streams.flatMap((stream) => {
       assert.ok(stream instanceof PDFRawStream);
@@ -130,4 +131,44 @@ test("scheda trascritta: valori, arma a mano, armatura a mano, oro, avanzamenti 
     "Gilet della nonna", "Pugnale di famiglia", "2d6+1", "Manciate: 4", "Borse: 0", "Due PF in più", "Appunto di prova",
     "segnate: 3", "Carta rosso 2.1", "Riserva",
   ]) assert.ok(text.includes(expected), expected);
+});
+
+const PORTRAIT = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpBXwAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+function input(choices: DhChoices = level1()): DaggerheartSheetPdfInput {
+  const { derived } = derive(catalog, choices);
+  assert.ok(derived);
+  const entries = usedEntries(catalog, choices, derived);
+  assert.ok(entries);
+  return { choices, derived, entries };
+}
+
+async function images(bytes: Uint8Array) {
+  const doc = await PDFDocument.load(bytes);
+  return doc.context.enumerateIndirectObjects().filter(
+    ([, o]) => o instanceof PDFRawStream && o.dict.get(PDFName.of("Subtype")) === PDFName.of("Image")
+  ).length;
+}
+
+test("ritratto nel PDF, facoltativo; un file rovinato non blocca la stampa", async () => {
+  assert.equal(await images(await renderDaggerheartSheet(input())), 0);
+  const withPortrait = await renderDaggerheartSheet({ ...input(), portrait: { bytes: PORTRAIT, type: "png" } });
+  assert.ok((await images(withPortrait)) >= 1);
+  assert.ok((await read(withPortrait)).text.includes("Zeno di Prova"));
+  for (const type of ["png", "jpg"] as const) {
+    const broken = await renderDaggerheartSheet({ ...input(), portrait: { bytes: Buffer.from("rotto"), type } });
+    assert.equal(await images(broken), 0);
+  }
+});
+
+test("stampa di gruppo: un solo PDF, ogni personaggio comincia su un foglio nuovo anche in fronte-retro", async () => {
+  const long = level1({ name: "Ada di Prova", description: "parola ".repeat(550) });
+  const single = await read(await renderDaggerheartSheet(input(long)));
+  assert.equal(single.pages % 2, 1, "serve un personaggio con pagine dispari");
+  const group = await read(await renderDaggerheartGroup([input(long), input()]));
+  assert.equal(group.pages, single.pages + 1 + 2);
+  for (const expected of ["Ada di Prova", "Zeno di Prova"]) assert.ok(group.text.includes(expected), expected);
 });

@@ -23,7 +23,8 @@ import {
   type DhChoices,
   type LevelUp,
 } from "../src/lib/daggerheart/choices";
-import { bonusCardSlots, cardAccess, cardDemand, companionSince, companionSlots, derive, type Derived } from "../src/lib/daggerheart/derive";
+import { bonusCardSlots, cardAccess, companionSince, companionSlots, derive, type Derived } from "../src/lib/daggerheart/derive";
+import { cardDemand } from "../src/lib/daggerheart/cards";
 import { renderDaggerheartSheet } from "../src/lib/pdf/daggerheart-sheet";
 
 type Card = DhEntryOf<"domain_card">;

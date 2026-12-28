@@ -486,11 +486,12 @@ export function DaggerheartManualForm({
                     aria-label={`Dove si trova ${entry?.name ?? card.slug}`}
                     value={card.place}
                     onChange={(e) =>
-                      update({ cards: manual.cards.map((c, n) => (n === i ? { ...c, place: e.target.value as "loadout" | "vault" } : c)) })
+                      update({ cards: manual.cards.map((c, n) => (n === i ? { ...c, place: e.target.value as DhManual["cards"][number]["place"] } : c)) })
                     }
                   >
                     <option value="loadout">Dotazione</option>
                     <option value="vault">Riserva</option>
+                    <option value="removed">Rimossa</option>
                   </select>
                   <Rimuovi label={`Togli ${entry?.name ?? card.slug}`} onClick={() => update({ cards: manual.cards.filter((_, n) => n !== i) })} />
                 </li>

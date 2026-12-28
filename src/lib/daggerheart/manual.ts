@@ -64,7 +64,8 @@ export const dhManualSchema = z.object({
   armorName: short,
   weapons: z.array(weaponSchema).max(6),
   experiences: z.array(experienceSchema).max(12),
-  cards: z.array(z.object({ slug: slug.min(1), place: z.enum(["loadout", "vault"]) })).max(40),
+  /** `removed`: carta uscita dal mazzo del personaggio, non conta e non si consegna. */
+  cards: z.array(z.object({ slug: slug.min(1), place: z.enum(["loadout", "vault", "removed"]) })).max(40),
   multiclass: z.object({ classSlug: slug, subclassSlug: slug, domain: slug }).nullable(),
   companion: z
     .object({
@@ -272,7 +273,7 @@ export function checkManual(catalog: DhCatalog, manual: DhManual): ManualCheck {
   const counted: string[] = [];
   for (const { slug: cardSlug, place } of manual.cards) {
     const card = findEntry(catalog, "domain_card", cardSlug);
-    if (!card) continue;
+    if (!card || place === "removed") continue;
     const max = access.get(card.data.domain);
     if (klass && max === undefined) warn(`${card.name}: il dominio non appartiene alla classe.`);
     else if (card.data.level > (max ?? level)) warn(`${card.name}: livello troppo alto per il personaggio.`);
@@ -374,7 +375,7 @@ function describe(catalog: DhCatalog, manual: DhManual): [string, string][] {
       [w.name, w.slot === "primary" ? "primaria" : "secondaria", w.trait && TRAIT_LABELS[w.trait], w.range, w.damage, w.burden && `${w.burden} mani`]
         .filter(Boolean).join(", ")).join("; "))],
     ["Esperienze", value(manual.experiences.map(experience).join("; "))],
-    ["Carte dominio", value(manual.cards.map((c) => `${nameOf("domain_card", c.slug)} (${c.place === "vault" ? "riserva" : "dotazione"})`).join("; "))],
+    ["Carte dominio", value(manual.cards.map((c) => `${nameOf("domain_card", c.slug)} (${c.place === "vault" ? "riserva" : c.place === "removed" ? "rimossa" : "dotazione"})`).join("; "))],
     ["Compagno", value(pet && [pet.name, pet.attack, `Evasione ${value(pet.evasion)}`, `Stress ${value(pet.stress)}`, pet.damage, pet.range, ...pet.experiences.map(experience)].filter(Boolean).join(", "))],
     ["Oro: manciate", value(manual.gold.handfuls)],
     ["Oro: borse", value(manual.gold.bags)],

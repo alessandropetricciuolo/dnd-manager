@@ -610,29 +610,3 @@ export function derive(catalog: DhCatalog, choices: DhChoices): { derived: Deriv
     issues,
   };
 }
-
-/** Carte fisiche richieste dal gruppo: origine, comunità, sottoclasse e carte dominio (dotazione e riserva). */
-export function cardDemand(
-  list: { characterName: string; choices: SheetChoices; derived: SheetDerived }[],
-  catalog: DhCatalog
-): { slug: string; name: string; owners: string[] }[] {
-  const demand = new Map<string, { slug: string; name: string; owners: string[] }>();
-  for (const { characterName, choices, derived } of list) {
-    const wanted = [
-      ["ancestry", choices.ancestrySlug],
-      ["community", choices.communitySlug],
-      ["subclass", choices.subclassSlug],
-      ["subclass", derived.multiclass?.subclassSlug ?? ""],
-      ...[...derived.loadout, ...derived.vault].map((slug) => ["domain_card", slug] as const),
-    ] as const;
-    for (const [kind, slug] of wanted) {
-      const entry = findEntry(catalog, kind, slug);
-      if (!entry) continue;
-      const key = `${kind}:${slug}`;
-      const row = demand.get(key) ?? { slug, name: entry.name, owners: [] };
-      row.owners.push(characterName);
-      demand.set(key, row);
-    }
-  }
-  return Array.from(demand.values());
-}

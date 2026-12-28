@@ -6,7 +6,7 @@ import { useRouter } from "nextjs-toploader/app";
 import { toast } from "sonner";
 import { assignCharacter, deleteCharacter } from "@/app/campaigns/character-actions";
 import type { DaggerheartCharacterList, DaggerheartCharacterSummary } from "@/app/campaigns/daggerheart-actions";
-import { Avviso, Sezione } from "./kit";
+import { Avviso } from "./kit";
 
 export function DaggerheartCharactersSection({
   campaignId,
@@ -49,7 +49,8 @@ export function DaggerheartCharactersSection({
   return (
     <div className="space-y-6 text-barber-paper">
       {isGm ? (
-        <div className="flex justify-end">
+        <div className="flex flex-wrap justify-end gap-2">
+          {characters.length ? <Link href={`${base}/cards`} className="dh-btn">Stampa e carte</Link> : null}
           <Link href={`${base}/new`} className="dh-btn dh-btn-primario">Nuovo personaggio</Link>
         </div>
       ) : null}
@@ -111,20 +112,6 @@ export function DaggerheartCharactersSection({
         </ul>
       )}
 
-      {isGm && list && list.cards.length > 0 ? (
-        <Sezione titolo="Carte fisiche da preparare">
-          <ul className="divide-y divide-brass-base/20 text-sm">
-            {list.cards.map((card, i) => (
-              <li key={`${card.slug}-${i}`} className="break-words py-2">
-                <strong>{card.name}</strong>: {card.owners.join(", ")}
-                {card.owners.length > 1 ? (
-                  <Avviso className="mt-1">Attenzione: serve a {card.owners.length} personaggi.</Avviso>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </Sezione>
-      ) : null}
     </div>
   );
 }
