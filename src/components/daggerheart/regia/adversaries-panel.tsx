@@ -1,12 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
-import { headingClass, panelClass } from "@/components/daggerheart/sheet";
+import { Contatore, Sezione } from "@/components/daggerheart/kit";
 import type { Adversary, SceneState } from "@/lib/daggerheart/scene";
 import { DamageHelper } from "./damage-helper";
 import type { Send } from "./use-scene";
-import { Field, fieldClass, Stepper } from "./ui";
+import { Field, fieldClass } from "./ui";
 
 /** Le copie hanno lo stesso nome: si numerano per distinguerle. */
 function numberedNames(adversaries: Adversary[]): Map<string, string> {
@@ -36,13 +35,15 @@ export function AdversariesPanel({ state, disabled, send }: { state: SceneState;
     });
 
   return (
-    <section className={`${panelClass} space-y-3`}>
-      <div className="flex items-center justify-between gap-2">
-        <h2 className={headingClass}>Avversari</h2>
-        <Button size="sm" variant="outline" disabled={disabled} onClick={() => setEditing("new")}>
+    <Sezione
+      titolo="Avversari"
+      className="space-y-3"
+      azione={
+        <button type="button" className="dh-btn" disabled={disabled} onClick={() => setEditing("new")}>
           Nuovo avversario
-        </Button>
-      </div>
+        </button>
+      }
+    >
       {editing ? (
         <AdversaryForm
           key={editing === "new" ? "new" : editing.id}
@@ -56,21 +57,21 @@ export function AdversariesPanel({ state, disabled, send }: { state: SceneState;
           }}
         />
       ) : null}
-      {state.adversaries.length === 0 ? <p className="text-sm text-barber-paper/60">Nessun avversario.</p> : null}
-      <ul className="grid gap-3 xl:grid-cols-2">
+      {state.adversaries.length === 0 ? <p className="text-sm text-[#ada28d]">Nessun avversario.</p> : null}
+      <ul className="grid md:grid-cols-2">
         {state.adversaries.map((a) => (
-          <li key={a.id} className="space-y-2 rounded-lg border border-barber-gold/20 p-3">
+          <li key={a.id} className="min-w-0 space-y-3 break-words border-b border-[#c89d49]/35 py-4 md:px-4 md:odd:pl-0 md:even:border-l md:even:pr-0">
             <div>
-              <strong>{names.get(a.id)}</strong>
-              <p className="text-xs text-barber-paper/60">
+              <h3 className="font-serif text-lg font-bold">{names.get(a.id)}</h3>
+              <p className="text-xs text-[#ada28d]">
                 Difficoltà {a.difficulty} · soglie {a.major}/{a.severe}
               </p>
             </div>
             {a.attack ? <p className="whitespace-pre-line text-sm">{a.attack}</p> : null}
-            {a.notes ? <p className="whitespace-pre-line text-sm text-barber-paper/70">{a.notes}</p> : null}
-            <Stepper label="PF segnati" value={a.hpMarked} max={a.hpMax} disabled={disabled} onChange={(d) => mark(a.id, "hpMarked", d)} />
-            <Stepper label="Stress segnati" value={a.stressMarked} max={a.stressMax} disabled={disabled} onChange={(d) => mark(a.id, "stressMarked", d)} />
-            {a.hpMarked >= a.hpMax ? <p className="text-sm font-bold text-red-300">Sconfitto</p> : null}
+            {a.notes ? <p className="whitespace-pre-line text-sm text-[#cdc5b4]">{a.notes}</p> : null}
+            <Contatore label="PF segnati" value={a.hpMarked} max={a.hpMax} disabled={disabled} onMeno={() => mark(a.id, "hpMarked", -1)} onPiu={() => mark(a.id, "hpMarked", 1)} />
+            <Contatore label="Stress segnati" value={a.stressMarked} max={a.stressMax} disabled={disabled} onMeno={() => mark(a.id, "stressMarked", -1)} onPiu={() => mark(a.id, "stressMarked", 1)} />
+            {a.hpMarked >= a.hpMax ? <p className="text-sm font-bold text-[#e05353]">Sconfitto</p> : null}
             <DamageHelper
               major={a.major}
               severe={a.severe}
@@ -78,20 +79,20 @@ export function AdversariesPanel({ state, disabled, send }: { state: SceneState;
               onApply={(amount) => send({ type: "damage", target: { adversary: a.id }, amount })}
             />
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" disabled={disabled} onClick={() => send({ type: "adversary.duplicate", id: a.id, newId: crypto.randomUUID() })}>
+              <button type="button" className="dh-btn" disabled={disabled} onClick={() => send({ type: "adversary.duplicate", id: a.id, newId: crypto.randomUUID() })}>
                 Duplica
-              </Button>
-              <Button size="sm" variant="ghost" disabled={disabled} onClick={() => setEditing(a)}>
+              </button>
+              <button type="button" className="dh-btn dh-btn-quieto" disabled={disabled} onClick={() => setEditing(a)}>
                 Modifica
-              </Button>
-              <Button size="sm" variant="ghost" disabled={disabled} onClick={() => send({ type: "adversary.remove", id: a.id })}>
+              </button>
+              <button type="button" className="dh-btn dh-btn-quieto" disabled={disabled} onClick={() => send({ type: "adversary.remove", id: a.id })}>
                 Rimuovi
-              </Button>
+              </button>
             </div>
           </li>
         ))}
       </ul>
-    </section>
+    </Sezione>
   );
 }
 
@@ -118,7 +119,7 @@ function AdversaryForm({
 }) {
   return (
     <form
-      className="space-y-2 rounded-lg border border-amber-500/40 p-3"
+      className="space-y-3 border-l-[3px] border-[#c89d49] bg-[#1c1815] p-3"
       onSubmit={(e) => {
         e.preventDefault();
         const data = new FormData(e.currentTarget);
@@ -152,12 +153,12 @@ function AdversaryForm({
         <textarea name="notes" rows={2} maxLength={2000} defaultValue={adversary?.notes} className={fieldClass} />
       </Field>
       <div className="flex gap-2">
-        <Button size="sm" type="submit" disabled={disabled}>
+        <button type="submit" className="dh-btn dh-btn-primario" disabled={disabled}>
           Salva
-        </Button>
-        <Button size="sm" type="button" variant="ghost" onClick={onCancel}>
+        </button>
+        <button type="button" className="dh-btn dh-btn-quieto" onClick={onCancel}>
           Lascia stare
-        </Button>
+        </button>
       </div>
     </form>
   );

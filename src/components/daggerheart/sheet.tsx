@@ -1,7 +1,7 @@
 import type { DaggerheartSheet } from "@/app/campaigns/daggerheart-actions";
-import { Button } from "@/components/ui/button";
 import { TRAITS, type DhCatalog, type DhEntry, type DhEntryKind, type DhEntryOf, type Feature, type Trait } from "@/lib/daggerheart/catalog";
 import type { Derived } from "@/lib/daggerheart/derive";
+import { Insegna, Listino, Sezione, Tratti, Voce } from "@/components/daggerheart/kit";
 import { LiveResources } from "@/components/daggerheart/live-resources";
 
 export const TRAIT_LABELS: Record<Trait, string> = {
@@ -22,45 +22,41 @@ export const signed = (value: number) => (value > 0 ? `+${value}` : String(value
 export const panelClass = "rounded-xl border border-barber-gold/25 bg-barber-dark/60 p-4";
 export const headingClass = "font-serif text-base font-bold text-barber-gold";
 
-function Stat({ label, value }: { label: string; value: React.ReactNode }) {
+export const traitValues = (derived: Derived) =>
+  TRAITS.map((trait) => ({
+    label: TRAIT_LABELS[trait],
+    value: signed(derived.traits[trait]),
+    segnato: derived.markedTraits.includes(trait),
+  }));
+
+export function DefenceList({ derived, className }: { derived: Derived; className?: string }) {
   return (
-    <div className="rounded-lg border border-barber-gold/20 px-2 py-1.5 text-center">
-      <dt className="text-[11px] uppercase tracking-wide text-barber-paper/60">{label}</dt>
-      <dd className="text-lg font-bold text-barber-paper">{value}</dd>
-    </div>
+    <Listino className={className}>
+      <Voce etichetta="Evasione" valore={derived.evasion} />
+      <Voce etichetta="PF" valore={derived.hp} />
+      <Voce etichetta="Stress" valore={derived.stress} />
+      <Voce etichetta="Speranza" valore={derived.hope} />
+      <Voce etichetta="Armatura" valore={derived.armorScore} />
+      <Voce etichetta="Soglia maggiore" valore={derived.thresholds.major} />
+      <Voce etichetta="Soglia grave" valore={derived.thresholds.severe} />
+      <Voce etichetta="Competenza" valore={derived.proficiency} />
+    </Listino>
   );
 }
 
-/** Valori calcolati: usati sia dall'anteprima della creazione sia dalla scheda. */
+/** Valori calcolati: usati dall'anteprima della creazione. */
 export function DerivedStats({ derived }: { derived: Derived }) {
   return (
-    <div className="space-y-2">
-      <dl className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-        {TRAITS.map((trait) => (
-          <Stat
-            key={trait}
-            label={TRAIT_LABELS[trait]}
-            value={`${signed(derived.traits[trait])}${derived.markedTraits.includes(trait) ? " •" : ""}`}
-          />
-        ))}
-      </dl>
-      <dl className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-        <Stat label="Evasione" value={derived.evasion} />
-        <Stat label="PF" value={derived.hp} />
-        <Stat label="Stress" value={derived.stress} />
-        <Stat label="Speranza" value={derived.hope} />
-        <Stat label="Armatura" value={derived.armorScore} />
-        <Stat label="Soglia maggiore" value={derived.thresholds.major} />
-        <Stat label="Soglia grave" value={derived.thresholds.severe} />
-        <Stat label="Competenza" value={derived.proficiency} />
-      </dl>
+    <div className="space-y-3">
+      <Tratti valori={traitValues(derived)} />
+      <DefenceList derived={derived} className="sm:grid sm:grid-cols-2 sm:gap-x-8" />
     </div>
   );
 }
 
 function Features({ items }: { items: (Feature | undefined)[] }) {
   return (
-    <ul className="mt-2 space-y-2 text-sm">
+    <ul className="max-w-[70ch] space-y-2 text-sm">
       {items.flatMap((feature) =>
         feature ? (
           <li key={feature.name}>
@@ -72,15 +68,6 @@ function Features({ items }: { items: (Feature | undefined)[] }) {
         )
       )}
     </ul>
-  );
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className={panelClass}>
-      <h2 className={headingClass}>{title}</h2>
-      {children}
-    </section>
   );
 }
 
@@ -97,11 +84,11 @@ export function DaggerheartSheetView({ sheet }: { sheet: DaggerheartSheet }) {
   const armor = find("armor", choices.armor);
 
   const cardList = (slugs: string[]) => (
-    <ul className="mt-2 space-y-3 text-sm">
+    <ul className="max-w-[70ch] divide-y divide-brass-base/20 text-sm">
       {slugs.map((slug) => {
         const card = find("domain_card", slug);
         return card ? (
-          <li key={slug}>
+          <li key={slug} className="py-2 first:pt-0 last:pb-0">
             <p className="font-semibold text-barber-paper">
               {card.name}{" "}
               <span className="font-normal text-barber-paper/60">
@@ -117,105 +104,127 @@ export function DaggerheartSheetView({ sheet }: { sheet: DaggerheartSheet }) {
   );
 
   return (
-    <article className="space-y-4 break-words">
-      <header className="flex flex-wrap items-start gap-3">
-        {sheet.imageUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={sheet.imageUrl} alt="" className="h-20 w-20 shrink-0 rounded-lg object-cover" />
-        ) : null}
-        <div className="min-w-0 flex-1">
-          <h1 className="font-serif text-2xl font-bold text-barber-gold">{choices.name}</h1>
-          <p className="text-sm text-barber-paper/75">
-            {[
-              choices.pronouns,
-              `Livello ${derived.level}`,
-              klass?.name,
-              subclass ? `${subclass.name} (${SUBCLASS_TIER_LABELS[derived.subclassTier]})` : null,
-              ancestry?.name,
-              community?.name,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-        </div>
-        <Button asChild variant="outline" size="sm">
-          <a href={`/api/daggerheart-sheet?characterId=${encodeURIComponent(sheet.id)}`} target="_blank" rel="noopener noreferrer">
-            Scarica PDF
-          </a>
-        </Button>
+    <article className="space-y-6 break-words">
+      <header>
+        <Insegna>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+            {sheet.imageUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={sheet.imageUrl} alt="" className="h-20 w-20 shrink-0 rounded-full border border-brass-base object-cover" />
+            ) : (
+              <span
+                aria-hidden="true"
+                className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full border border-brass-base font-serif text-3xl font-bold text-barber-gold"
+              >
+                {choices.name.trim().charAt(0)}
+              </span>
+            )}
+            <div className="min-w-0 flex-1 basis-40">
+              <h1 className="font-serif text-[1.75rem] font-bold leading-tight text-barber-gold">{choices.name}</h1>
+              <p className="text-sm text-barber-paper/75">
+                {[
+                  choices.pronouns,
+                  `Livello ${derived.level}`,
+                  klass?.name,
+                  subclass ? `${subclass.name} (${SUBCLASS_TIER_LABELS[derived.subclassTier]})` : null,
+                  ancestry?.name,
+                  community?.name,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            </div>
+            <a
+              className="dh-btn"
+              href={`/api/daggerheart-sheet?characterId=${encodeURIComponent(sheet.id)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Scarica PDF
+            </a>
+          </div>
+        </Insegna>
       </header>
 
-      <DerivedStats derived={derived} />
+      <Tratti valori={traitValues(derived)} />
 
-      <LiveResources characterId={sheet.id} />
+      <div className="space-y-6 min-[900px]:grid min-[900px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] min-[900px]:items-start min-[900px]:gap-8 min-[900px]:space-y-0">
+        <div className="min-w-0 space-y-6">
+          <LiveResources characterId={sheet.id} />
+          <Sezione titolo="Difesa">
+            <DefenceList derived={derived} />
+          </Sezione>
+        </div>
+        <div className="min-w-0 space-y-6">
+          <Sezione titolo="Armi e armatura">
+            <ul className="max-w-[70ch] space-y-2 text-sm text-barber-paper/85">
+              {derived.weapons.map((weapon) => {
+                const feature = find("weapon", weapon.slug)?.data.feature;
+                return (
+                  <li key={weapon.slug}>
+                    <strong>{weapon.name}</strong> · {TRAIT_LABELS[weapon.trait]} · {weapon.range} · danni {weapon.damage} ·{" "}
+                    {weapon.burden === 2 ? "due mani" : "una mano"}
+                    {feature ? <p className="text-barber-paper/70">{feature.name}. {feature.text}</p> : null}
+                  </li>
+                );
+              })}
+              {armor ? (
+                <li>
+                  <strong>{armor.name}</strong> · armatura {derived.armorScore}
+                  {armor.data.feature ? <p className="text-barber-paper/70">{armor.data.feature.name}. {armor.data.feature.text}</p> : null}
+                </li>
+              ) : null}
+            </ul>
+          </Sezione>
 
-      <Section title="Armi e armatura">
-        <ul className="mt-2 space-y-2 text-sm text-barber-paper/85">
-          {derived.weapons.map((weapon) => {
-            const feature = find("weapon", weapon.slug)?.data.feature;
-            return (
-              <li key={weapon.slug}>
-                <strong>{weapon.name}</strong> · {TRAIT_LABELS[weapon.trait]} · {weapon.range} · danni {weapon.damage} ·{" "}
-                {weapon.burden === 2 ? "due mani" : "una mano"}
-                {feature ? <p className="text-barber-paper/70">{feature.name}. {feature.text}</p> : null}
-              </li>
-            );
-          })}
-          {armor ? (
-            <li>
-              <strong>{armor.name}</strong> · armatura {derived.armorScore}
-              {armor.data.feature ? <p className="text-barber-paper/70">{armor.data.feature.name}. {armor.data.feature.text}</p> : null}
-            </li>
+          <Sezione titolo="Esperienze">
+            <ul className="text-sm text-barber-paper/85">
+              {derived.experiences.map((experience, index) => (
+                <li key={index}>{experience.name} {signed(experience.bonus)}</li>
+              ))}
+            </ul>
+          </Sezione>
+
+          <Sezione titolo="Privilegi di classe">
+            <Features items={[klass?.data.hopeFeature, ...(klass?.data.features ?? [])]} />
+          </Sezione>
+          <Sezione titolo="Privilegi di sottoclasse">
+            <Features
+              items={[
+                ...(subclass?.data.base ?? []),
+                ...(derived.subclassTier !== "base" ? (subclass?.data.specialization ?? []) : []),
+                ...(derived.subclassTier === "mastery" ? (subclass?.data.mastery ?? []) : []),
+              ]}
+            />
+          </Sezione>
+          <Sezione titolo="Origine e comunità">
+            <Features items={[...(ancestry?.data.features ?? []), ...(community?.data.features ?? [])]} />
+          </Sezione>
+
+          <Sezione titolo="Carte in dotazione">{cardList(derived.loadout)}</Sezione>
+          {derived.vault.length > 0 ? <Sezione titolo="Carte in riserva">{cardList(derived.vault)}</Sezione> : null}
+
+          {klass?.data.items.length ? (
+            <Sezione titolo="Oggetti">
+              <ul className="list-inside list-disc text-sm text-barber-paper/85">
+                {klass.data.items.map((item) => <li key={item}>{item}</li>)}
+              </ul>
+            </Sezione>
           ) : null}
-        </ul>
-      </Section>
 
-      <Section title="Esperienze">
-        <ul className="mt-2 text-sm text-barber-paper/85">
-          {derived.experiences.map((experience, index) => (
-            <li key={index}>{experience.name} {signed(experience.bonus)}</li>
-          ))}
-        </ul>
-      </Section>
-
-      <Section title="Privilegi di classe">
-        <Features items={[klass?.data.hopeFeature, ...(klass?.data.features ?? [])]} />
-      </Section>
-      <Section title="Privilegi di sottoclasse">
-        <Features
-          items={[
-            ...(subclass?.data.base ?? []),
-            ...(derived.subclassTier !== "base" ? (subclass?.data.specialization ?? []) : []),
-            ...(derived.subclassTier === "mastery" ? (subclass?.data.mastery ?? []) : []),
-          ]}
-        />
-      </Section>
-      <Section title="Origine e comunità">
-        <Features items={[...(ancestry?.data.features ?? []), ...(community?.data.features ?? [])]} />
-      </Section>
-
-      <Section title="Carte in dotazione">{cardList(derived.loadout)}</Section>
-      {derived.vault.length > 0 ? <Section title="Carte in riserva">{cardList(derived.vault)}</Section> : null}
-
-      {klass?.data.items.length ? (
-        <Section title="Oggetti">
-          <ul className="mt-2 list-inside list-disc text-sm text-barber-paper/85">
-            {klass.data.items.map((item) => <li key={item}>{item}</li>)}
-          </ul>
-        </Section>
-      ) : null}
-
-      {[
-        ["Descrizione", choices.description],
-        ["Background", choices.background],
-        ["Legami", choices.bonds],
-      ].map(([title, text]) =>
-        text ? (
-          <Section key={title} title={title}>
-            <p className="mt-2 whitespace-pre-line text-sm text-barber-paper/85">{text}</p>
-          </Section>
-        ) : null
-      )}
+          {[
+            ["Descrizione", choices.description],
+            ["Background", choices.background],
+            ["Legami", choices.bonds],
+          ].map(([title, text]) =>
+            text ? (
+              <Sezione key={title} titolo={title!}>
+                <p className="whitespace-pre-line text-sm text-barber-paper/85">{text}</p>
+              </Sezione>
+            ) : null
+          )}
+        </div>
+      </div>
     </article>
   );
 }

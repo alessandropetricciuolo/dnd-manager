@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
 import { GmAudioForgeSheet } from "@/components/gm/gm-audio-forge-sheet";
 import { RegiaSheet } from "@/components/gm/regia-sheet";
 import { EndSessionWizard } from "@/components/sessions/end-session-wizard";
+import { Avviso } from "@/components/daggerheart/kit";
 import { openProjectionWindow } from "@/lib/browser/projection-window";
 import { useGmAudioForge } from "@/lib/gm-audio-forge/use-gm-audio-forge";
 import { AdversariesPanel } from "./adversaries-panel";
@@ -53,59 +53,59 @@ export function DaggerheartRegia({
 
   return (
     <div className="h-full min-h-0 overflow-auto">
-      <div className="mx-auto w-full max-w-6xl space-y-3 px-3 py-4 text-barber-paper">
+      <div className="mx-auto w-full max-w-6xl space-y-6 px-3 py-4 text-[#f5f2eb]">
         <header className="space-y-2">
-          <Link href={campaignHref} className="inline-block text-sm underline">
+          <Link href={campaignHref} className="inline-block text-sm text-[#cdc5b4] underline underline-offset-2">
             Torna alla campagna
           </Link>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h1 className="font-serif text-2xl font-bold text-barber-gold">Regia · {sessionLabel}</h1>
-            <span className="text-xs text-barber-paper/60" role="status">
+            <h1 className="min-w-0 break-words font-serif text-xl font-bold text-[#f1d899] sm:text-[1.75rem]">Regia · {sessionLabel}</h1>
+            <span className="text-xs text-[#ada28d]" role="status">
               {pending ? "Salvataggio…" : ""}
             </span>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" disabled={readOnly || pending || !state?.history.length} onClick={() => send({ type: "undo" })}>
+          <div className="flex flex-wrap gap-2 border-y border-[#c89d49]/35 py-2">
+            <button type="button" className="dh-btn" disabled={readOnly || pending || !state?.history.length} onClick={() => send({ type: "undo" })}>
               Annulla
-            </Button>
-            <Button variant="outline" onClick={() => setImagesOpen(true)}>
+            </button>
+            <button type="button" className="dh-btn" onClick={() => setImagesOpen(true)}>
               Immagini
-            </Button>
-            <Button variant="outline" onClick={() => setAudioOpen(true)}>
+            </button>
+            <button type="button" className="dh-btn" onClick={() => setAudioOpen(true)}>
               Audio
-            </Button>
-            <Button variant="outline" onClick={() => void project()}>
+            </button>
+            <button type="button" className="dh-btn" onClick={() => void project()}>
               Proietta Paura e conti
-            </Button>
+            </button>
             {scene && !readOnly ? (
-              <Button variant="outline" onClick={() => setCloseOpen(true)}>
+              <button type="button" className="dh-btn dh-btn-quieto sm:ml-auto" onClick={() => setCloseOpen(true)}>
                 Chiudi sessione
-              </Button>
+              </button>
             ) : null}
           </div>
         </header>
 
         {error ? (
-          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
+          <Avviso role="alert" className="flex flex-wrap items-center justify-between gap-2">
             <span>{error}</span>
-            <Button
-              size="sm"
-              variant="ghost"
+            <button
+              type="button"
+              className="dh-btn"
               onClick={() => {
                 setError("");
                 void reload();
               }}
             >
               Ricarica
-            </Button>
-          </div>
+            </button>
+          </Avviso>
         ) : null}
 
         {!scene || !state ? (
           error ? null : <p role="status">Caricamento della scena…</p>
         ) : (
           <>
-            {readOnly ? <p className="text-sm text-amber-200">La sessione è chiusa: la scena è in sola lettura.</p> : null}
+            {readOnly ? <Avviso>La sessione è chiusa: la scena è in sola lettura.</Avviso> : null}
             {!state.opened ? (
               readOnly ? null : (
                 <PresenceForm
@@ -120,7 +120,7 @@ export function DaggerheartRegia({
               )
             ) : (
               <>
-                <div className="grid items-start gap-3 md:grid-cols-2">
+                <div className="grid items-start gap-6 lg:grid-cols-2">
                   <FearPanel state={state} disabled={readOnly} send={send} />
                   <CountersPanel state={state} disabled={readOnly} send={send} />
                 </div>

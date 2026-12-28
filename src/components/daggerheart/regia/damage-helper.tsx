@@ -1,9 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
 import { damageToHp } from "@/lib/daggerheart/scene";
-import { fieldClass } from "./ui";
+import { checkClass } from "./ui";
 
 /** Dato il danno, propone i PF da segnare; applica solo dopo conferma. */
 export function DamageHelper({
@@ -40,18 +39,18 @@ export function DamageHelper({
           onChange={(e) => setAmount(e.target.value)}
           placeholder="Danno"
           aria-label="Danno ricevuto"
-          className={`${fieldClass} !w-24`}
+          className="dh-campo w-24"
           disabled={disabled}
         />
         {armorFree !== undefined ? (
-          <label className="flex items-center gap-1 text-xs">
-            <input type="checkbox" checked={armor} onChange={(e) => setArmor(e.target.checked)} disabled={disabled || armorFree <= 0} />
+          <label className="flex min-h-10 items-center gap-2 text-sm">
+            <input type="checkbox" className={checkClass} checked={armor} onChange={(e) => setArmor(e.target.checked)} disabled={disabled || armorFree <= 0} />
             Usa Armatura
           </label>
         ) : null}
-        <Button
-          size="sm"
-          variant="outline"
+        <button
+          type="button"
+          className="dh-btn"
           disabled={disabled || !valid}
           onClick={() => {
             onApply(value, armored);
@@ -60,10 +59,10 @@ export function DamageHelper({
           }}
         >
           Conferma danno
-        </Button>
+        </button>
       </div>
       {valid ? (
-        <p className="text-xs text-amber-200" role="status">
+        <p className="text-sm text-[#f1d899]" role="status">
           Segna {hp} PF{armored ? " e 1 Armatura" : ""}.
         </p>
       ) : null}

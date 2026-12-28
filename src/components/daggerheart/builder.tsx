@@ -4,11 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "nextjs-toploader/app";
 import { toast } from "sonner";
 import { saveDaggerheartCharacter } from "@/app/campaigns/daggerheart-actions";
-import { Button } from "@/components/ui/button";
-import type { DhCatalog } from "@/lib/daggerheart/catalog";
+import { findEntry, type DhCatalog } from "@/lib/daggerheart/catalog";
 import { dhChoicesSchema, type DhChoices } from "@/lib/daggerheart/choices";
 import { derive, type Issue } from "@/lib/daggerheart/derive";
 import { cn } from "@/lib/utils";
+import { Avviso, Insegna, Listino, Sezione, Voce } from "./kit";
 import {
   ClassStep,
   entriesOf,
@@ -20,7 +20,7 @@ import {
   TraitsStep,
 } from "./builder-steps";
 import { LevelUpStep } from "./level-up-step";
-import { DerivedStats, headingClass, panelClass } from "./sheet";
+import { DefenceList, DerivedStats, traitValues } from "./sheet";
 
 function emptyChoices(catalog: DhCatalog): DhChoices {
   const classes = entriesOf(catalog, "class");
@@ -159,78 +159,151 @@ export function DaggerheartBuilder({
     }
   };
 
+  const incomplete = (id: string) => issuesOf(id).length > 0;
+
+  const stepList = (
+    <ol className="divide-y divide-brass-base/20">
+      {steps.map((s, i) => (
+        <li key={s.id}>
+          <button
+            type="button"
+            aria-current={s.id === step.id ? "step" : undefined}
+            onClick={(e) => {
+              setStepId(s.id);
+              e.currentTarget.closest("details")?.removeAttribute("open");
+            }}
+            className={cn(
+              "flex min-h-10 w-full items-center gap-2 border-l-2 px-2 py-2 text-left text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-brass-base",
+              s.id === step.id
+                ? "border-brass-base bg-guild-oak font-semibold text-barber-gold"
+                : "border-transparent text-barber-paper/70 hover:text-barber-paper"
+            )}
+          >
+            <span className="w-5 shrink-0 text-right tabular-nums">{i + 1}.</span>
+            <span className="min-w-0 flex-1 break-words">{s.title}</span>
+            {incomplete(s.id) ? (
+              <>
+                <span aria-hidden="true" className="text-amber-400">◆</span>
+                <span className="sr-only"> (da completare)</span>
+              </>
+            ) : null}
+          </button>
+        </li>
+      ))}
+    </ol>
+  );
+
   return (
     <div className="space-y-4">
       {restored ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-barber-gold/40 bg-barber-gold/10 px-3 py-2 text-sm text-barber-paper">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-l-[3px] border-brass-base bg-guild-oak px-3 py-2 text-sm text-barber-paper">
           <span>Bozza ripristinata da questo dispositivo.</span>
-          <Button type="button" variant="ghost" size="sm" onClick={discard}>Scarta bozza</Button>
+          <button type="button" className="dh-btn dh-btn-quieto" onClick={discard}>Scarta bozza</button>
         </div>
       ) : null}
 
-      <nav aria-label="Passi della creazione" className="flex flex-wrap gap-1.5">
-        {steps.map((s, i) => (
-          <button
-            key={s.id}
-            type="button"
-            aria-current={s.id === step.id ? "step" : undefined}
-            onClick={() => setStepId(s.id)}
-            className={cn(
-              "rounded-full border px-3 py-1.5 text-xs",
-              s.id === step.id ? "border-barber-gold bg-barber-gold/20 text-barber-gold" : "border-barber-gold/25 text-barber-paper/70"
-            )}
-          >
-            {i + 1}. {s.title}
-            {issuesOf(s.id).length > 0 ? <span className="ml-1 text-amber-400" aria-label="da completare">●</span> : null}
-          </button>
-        ))}
-      </nav>
-
-      {derived ? (
-        <details className={panelClass} open={step.id === "summary" || undefined}>
-          <summary className="cursor-pointer text-sm text-barber-paper">
-            Anteprima: Evasione {derived.evasion} · PF {derived.hp} · Stress {derived.stress} · Soglie {derived.thresholds.major}/
-            {derived.thresholds.severe}
-          </summary>
-          <div className="mt-3">
-            <DerivedStats derived={derived} />
+      <div className="space-y-4 min-[900px]:grid min-[900px]:grid-cols-[13rem_minmax(0,1fr)_16rem] min-[900px]:gap-6 min-[900px]:space-y-0">
+        <nav aria-label="Passi della creazione" className="min-w-0">
+          <div className="space-y-2 min-[900px]:hidden">
+            <p className="text-sm font-semibold text-barber-paper">
+              Passo {index + 1} di {steps.length} · {step.title}
+            </p>
+            <div aria-hidden="true" className="flex h-2 items-center gap-1">
+              {steps.map((s) => (
+                <span
+                  key={s.id}
+                  className={cn(
+                    "min-w-0 flex-1",
+                    s.id === step.id ? "h-2 bg-brass-base" : incomplete(s.id) ? "h-1 bg-amber-400/70" : "h-1 bg-barber-paper/25"
+                  )}
+                />
+              ))}
+            </div>
+            <details>
+              <summary className="min-h-10 cursor-pointer py-2 text-sm text-barber-gold">Tutti i passi</summary>
+              {stepList}
+            </details>
           </div>
-        </details>
-      ) : null}
+          <div className="hidden min-[900px]:sticky min-[900px]:top-24 min-[900px]:block">{stepList}</div>
+        </nav>
 
-      <section className={cn(panelClass, "space-y-3 break-words")}>
-        <h2 className={headingClass}>{step.title}</h2>
-        {shown.length > 0 ? (
-          <ul role="status" className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
-            {shown.map((issue, i) => (
-              <li key={i}>{issue.level ? `Livello ${issue.level}: ` : ""}{issue.message}</li>
-            ))}
-          </ul>
-        ) : null}
-        {step.id === "class" ? <ClassStep {...props} /> : null}
-        {step.id === "heritage" ? <HeritageStep {...props} /> : null}
-        {/* Sempre montato per non perdere il file scelto cambiando passo. */}
-        <div hidden={step.id !== "identity"}>
-          <IdentityStep {...props} onPortrait={setPortrait} />
+        <div className="min-w-0 space-y-4 [&_input]:scroll-mb-24 [&_select]:scroll-mb-24 [&_textarea]:scroll-mb-24">
+          {derived ? (
+            <details className="border-y border-brass-base/30 py-2 min-[900px]:hidden" open={step.id === "summary" || undefined}>
+              <summary className="cursor-pointer text-sm text-barber-paper">
+                Anteprima: Evasione {derived.evasion} · PF {derived.hp} · Stress {derived.stress} · Soglie {derived.thresholds.major}/
+                {derived.thresholds.severe}
+              </summary>
+              <div className="mt-3">
+                <DerivedStats derived={derived} />
+              </div>
+            </details>
+          ) : null}
+
+          <Sezione titolo={step.title} className="break-words">
+            <div className="space-y-4">
+              {shown.length > 0 ? (
+                <Avviso role="status">
+                  <ul className="space-y-1">
+                    {shown.map((issue, i) => (
+                      <li key={i}>{issue.level ? `Livello ${issue.level}: ` : ""}{issue.message}</li>
+                    ))}
+                  </ul>
+                </Avviso>
+              ) : null}
+              {step.id === "class" ? <ClassStep {...props} /> : null}
+              {step.id === "heritage" ? <HeritageStep {...props} /> : null}
+              {/* Sempre montato per non perdere il file scelto cambiando passo. */}
+              <div hidden={step.id !== "identity"}>
+                <IdentityStep {...props} onPortrait={setPortrait} />
+              </div>
+              {step.id === "traits" ? <TraitsStep {...props} /> : null}
+              {step.id === "equipment" ? <EquipmentStep {...props} /> : null}
+              {step.id === "cards" ? <ExperiencesStep {...props} /> : null}
+              {step.id.startsWith("level-") ? <LevelUpStep key={step.id} {...props} level={Number(step.id.slice(6))} /> : null}
+              {step.id === "summary" ? <SummaryStep {...props} derived={derived} /> : null}
+            </div>
+          </Sezione>
+
+          {/* Su telefono il margine destro lascia libero il pulsante delle preferenze cookie. */}
+          <div className="sticky bottom-0 z-10 flex justify-between gap-2 border-t border-brass-base/30 bg-guild-void py-2 pr-14 min-[900px]:pr-0">
+            <button type="button" className="dh-btn" disabled={index === 0} onClick={() => setStepId(steps[index - 1].id)}>
+              Indietro
+            </button>
+            {step.id === "summary" ? (
+              <button type="button" className="dh-btn dh-btn-primario flex-1 min-[900px]:flex-none" disabled={saving || !derived || issues.length > 0} onClick={save}>
+                {saving ? "Salvataggio…" : "Conferma e salva"}
+              </button>
+            ) : (
+              <button type="button" className="dh-btn dh-btn-primario flex-1 min-[900px]:flex-none" onClick={() => setStepId(steps[index + 1].id)}>Avanti</button>
+            )}
+          </div>
         </div>
-        {step.id === "traits" ? <TraitsStep {...props} /> : null}
-        {step.id === "equipment" ? <EquipmentStep {...props} /> : null}
-        {step.id === "cards" ? <ExperiencesStep {...props} /> : null}
-        {step.id.startsWith("level-") ? <LevelUpStep key={step.id} {...props} level={Number(step.id.slice(6))} /> : null}
-        {step.id === "summary" ? <SummaryStep {...props} derived={derived} /> : null}
-      </section>
 
-      <div className="flex flex-wrap justify-between gap-2">
-        <Button type="button" variant="outline" disabled={index === 0} onClick={() => setStepId(steps[index - 1].id)}>
-          Indietro
-        </Button>
-        {step.id === "summary" ? (
-          <Button type="button" disabled={saving || !derived || issues.length > 0} onClick={save}>
-            {saving ? "Salvataggio…" : "Conferma e salva"}
-          </Button>
-        ) : (
-          <Button type="button" onClick={() => setStepId(steps[index + 1].id)}>Avanti</Button>
-        )}
+        <aside aria-label="Anteprima" className="hidden min-w-0 min-[900px]:block">
+          {/* Scorre da sola se è più alta della finestra, anche da tastiera. */}
+          <div
+            tabIndex={0}
+            className="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto overscroll-contain pb-12 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brass-base"
+          >
+            <Insegna>
+              <p className="break-words font-serif text-xl font-bold text-barber-gold">{choices.name.trim() || "Senza nome"}</p>
+              <p className="mb-2 text-sm text-barber-paper/70">
+                {[findEntry(catalog, "class", choices.classSlug)?.name, `Livello ${choices.level}`].filter(Boolean).join(" · ")}
+              </p>
+              {derived ? (
+                <>
+                  <Listino className="border-b border-brass-base/20">
+                    {traitValues(derived).map((t) => (
+                      <Voce key={t.label} etichetta={t.segnato ? `${t.label} ◆ segnato` : t.label} valore={t.value} />
+                    ))}
+                  </Listino>
+                  <DefenceList derived={derived} />
+                </>
+              ) : null}
+            </Insegna>
+          </div>
+        </aside>
       </div>
     </div>
   );

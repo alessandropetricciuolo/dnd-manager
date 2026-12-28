@@ -1,6 +1,7 @@
 "use client";
 
 import { getDhPublicScene } from "@/app/campaigns/daggerheart-scene-actions";
+import { Caselle, Cifra, Insegna } from "@/components/daggerheart/kit";
 import { usePolledData } from "@/components/daggerheart/live-resources";
 
 /** Paura (se mostrata) e conti pubblici, sopra le immagini proiettate. Sola lettura. */
@@ -11,24 +12,30 @@ export function DaggerheartProjectionOverlay({ campaignId, sessionId }: { campai
 
   return (
     <div
-      className="pointer-events-none fixed left-3 top-3 z-50 max-w-[calc(100vw-1.5rem)] rounded-lg bg-black/85 px-4 py-3 text-white shadow-lg ring-2 ring-amber-300/70"
+      className="pointer-events-none fixed left-3 top-3 z-50 max-w-[min(28rem,calc(100vw-1.5rem))] bg-black text-[#f5f2eb]"
       aria-live="polite"
     >
-      {scene.fear !== null ? (
-        <p className="text-lg font-bold text-amber-200">
-          Paura <span className="tabular-nums text-white">{scene.fear}</span>
-        </p>
-      ) : null}
-      {scene.counters.length > 0 ? (
-        <ul className="mt-1 space-y-1 text-base">
-          {scene.counters.map((counter, index) => (
-            <li key={`${index}-${counter.title}`} className="flex items-baseline gap-3">
-              <span className="font-semibold">{counter.title}</span>
-              <span className="tabular-nums text-amber-200">{counter.value}</span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      <Insegna>
+        {scene.fear !== null ? (
+          <div className="space-y-2">
+            <p className="flex items-center gap-4">
+              <span className="font-serif text-3xl font-bold text-[#e05353]">Paura</span>{" "}
+              <Cifra className="text-[length:clamp(4.5rem,7vw,7rem)] tabular-nums">{scene.fear}</Cifra>
+            </p>
+            <Caselle label="Paura" value={scene.fear} max={12} tono="paura" grandezza="grande" />
+          </div>
+        ) : null}
+        {scene.counters.length > 0 ? (
+          <ul className={scene.fear !== null ? "mt-3 divide-y divide-[#c89d49]/35 border-t border-[#c89d49]/35" : "divide-y divide-[#c89d49]/35"}>
+            {scene.counters.map((counter, index) => (
+              <li key={`${index}-${counter.title}`} className="flex items-center justify-between gap-6 py-1">
+                <span className="min-w-0 break-words text-2xl font-semibold">{counter.title}</span>
+                <Cifra className="text-5xl tabular-nums text-[#f1d899]">{counter.value}</Cifra>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </Insegna>
     </div>
   );
 }

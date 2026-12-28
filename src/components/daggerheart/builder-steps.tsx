@@ -1,13 +1,9 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { findEntry, TRAITS, type DhCatalog, type DhEntryKind, type DhEntryOf, type Feature } from "@/lib/daggerheart/catalog";
 import { MAX_LEVEL, type DhChoices } from "@/lib/daggerheart/choices";
 import type { Derived } from "@/lib/daggerheart/derive";
-import { headingClass, panelClass, signed, TRAIT_LABELS } from "./sheet";
+import { signed, TRAIT_LABELS } from "./sheet";
 
 export type StepProps = {
   catalog: DhCatalog;
@@ -51,7 +47,7 @@ export function SelectField({
     <label className="block min-w-0 text-sm text-barber-paper/85">
       <span className="mb-1 block">{label}</span>
       <select
-        className="h-10 w-full min-w-0 rounded-md border border-barber-gold/30 bg-barber-dark px-2 text-sm text-barber-paper"
+        className="dh-campo w-full min-w-0"
         value={value}
         onChange={(e) => onChange(e.target.value)}
       >
@@ -69,7 +65,7 @@ export function SelectField({
 
 export function FeatureList({ features }: { features: (Feature | undefined)[] }) {
   return (
-    <ul className="space-y-1 text-sm text-barber-paper/75">
+    <ul className="max-w-[70ch] space-y-1 text-sm text-barber-paper/75">
       {features.map((f) => (f ? <li key={f.name}><strong>{f.name}.</strong> {f.text}</li> : null))}
     </ul>
   );
@@ -126,9 +122,9 @@ export function ClassStep({ catalog, choices, update }: StepProps) {
         options={Array.from({ length: MAX_LEVEL }, (_, i) => ({ value: String(i + 1), label: `Livello ${i + 1}` }))}
       />
       {extra ? (
-        <Button type="button" variant="outline" size="sm" onClick={() => update({ levelUps: choices.levelUps.filter((u) => u.level <= choices.level) })}>
+        <button type="button" className="dh-btn" onClick={() => update({ levelUps: choices.levelUps.filter((u) => u.level <= choices.level) })}>
           Scarta le scelte dei livelli superiori
-        </Button>
+        </button>
       ) : null}
       <SelectField label="Classe" value={choices.classSlug} options={names(entriesOf(catalog, "class"))} onChange={(classSlug) => update({ classSlug })} />
       <SelectField
@@ -157,28 +153,28 @@ export function IdentityStep({ catalog, choices, update, onPortrait }: StepProps
   const klass = findEntry(catalog, "class", choices.classSlug);
   const area = (field: "description" | "background" | "bonds", label: string, questions: string[] = []) => (
     <div className="space-y-1">
-      <Label htmlFor={`dh-${field}`}>{label}</Label>
+      <label className="block text-sm text-barber-paper/85" htmlFor={`dh-${field}`}>{label}</label>
       {questions.length ? (
         <ul className="list-inside list-disc text-sm text-barber-paper/60">
           {questions.map((q) => <li key={q}>{q}</li>)}
         </ul>
       ) : null}
-      <Textarea id={`dh-${field}`} maxLength={4000} rows={4} value={choices[field]} onChange={(e) => update({ [field]: e.target.value })} />
+      <textarea className="dh-campo w-full" id={`dh-${field}`} maxLength={4000} rows={4} value={choices[field]} onChange={(e) => update({ [field]: e.target.value })} />
     </div>
   );
   return (
     <div className="space-y-3">
       <div className="space-y-1">
-        <Label htmlFor="dh-name">Nome</Label>
-        <Input id="dh-name" maxLength={100} value={choices.name} onChange={(e) => update({ name: e.target.value })} />
+        <label className="block text-sm text-barber-paper/85" htmlFor="dh-name">Nome</label>
+        <input className="dh-campo w-full" id="dh-name" maxLength={100} value={choices.name} onChange={(e) => update({ name: e.target.value })} />
       </div>
       <div className="space-y-1">
-        <Label htmlFor="dh-pronouns">Pronomi</Label>
-        <Input id="dh-pronouns" maxLength={100} value={choices.pronouns} onChange={(e) => update({ pronouns: e.target.value })} />
+        <label className="block text-sm text-barber-paper/85" htmlFor="dh-pronouns">Pronomi</label>
+        <input className="dh-campo w-full" id="dh-pronouns" maxLength={100} value={choices.pronouns} onChange={(e) => update({ pronouns: e.target.value })} />
       </div>
       <div className="space-y-1">
-        <Label htmlFor="dh-image">Ritratto (facoltativo, non salvato nella bozza)</Label>
-        <Input id="dh-image" type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={(e) => onPortrait(e.target.files?.[0] ?? null)} />
+        <label className="block text-sm text-barber-paper/85" htmlFor="dh-image">Ritratto (facoltativo, non salvato nella bozza)</label>
+        <input className="dh-campo w-full" id="dh-image" type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={(e) => onPortrait(e.target.files?.[0] ?? null)} />
       </div>
       {area("description", "Descrizione")}
       {area("background", "Background", klass?.data.backgroundQuestions)}
@@ -192,9 +188,9 @@ export function TraitsStep({ catalog, choices, update }: StepProps) {
   return (
     <div className="space-y-3">
       <p className="text-sm text-barber-paper/70">Assegna i valori −1, 0, 0, +1, +1, +2.</p>
-      <Button type="button" variant="outline" size="sm" disabled={!klass} onClick={() => klass && update({ traits: { ...klass.data.suggestedTraits } })}>
+      <button type="button" className="dh-btn" disabled={!klass} onClick={() => klass && update({ traits: { ...klass.data.suggestedTraits } })}>
         Proponi
-      </Button>
+      </button>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {TRAITS.map((trait) => (
           <SelectField
@@ -256,8 +252,8 @@ export function ExperiencesStep({ catalog, choices, update }: StepProps) {
     <div className="space-y-3">
       {[0, 1].map((i) => (
         <div key={i} className="space-y-1">
-          <Label htmlFor={`dh-exp-${i}`}>Esperienza {i + 1} (+2)</Label>
-          <Input id={`dh-exp-${i}`} maxLength={100} value={choices.experiences[i]} onChange={(e) => update({ experiences: pair(choices.experiences, i, e.target.value) })} />
+          <label className="block text-sm text-barber-paper/85" htmlFor={`dh-exp-${i}`}>Esperienza {i + 1} (+2)</label>
+          <input className="dh-campo w-full" id={`dh-exp-${i}`} maxLength={100} value={choices.experiences[i]} onChange={(e) => update({ experiences: pair(choices.experiences, i, e.target.value) })} />
         </div>
       ))}
       {bonusFeature ? (
@@ -289,9 +285,9 @@ export function SummaryStep({ catalog, choices, update, derived }: StepProps & {
   const stale = choices.vault.some((slug) => !owned.includes(slug));
   return (
     <div className="space-y-3">
-      <section className={panelClass}>
-        <h3 className={headingClass}>Dotazione ({derived?.loadout.length ?? 0}/5) e riserva</h3>
-        <ul className="mt-2 space-y-2">
+      <section>
+        <h3 className="dh-sezione-testa dh-sezione-titolo">Dotazione ({derived?.loadout.length ?? 0}/5) e riserva</h3>
+        <ul className="divide-y divide-brass-base/20">
           {owned.map((slug) => {
             const card = findEntry(catalog, "domain_card", slug);
             const choice = card?.data.permanentChoice;
@@ -301,11 +297,11 @@ export function SummaryStep({ catalog, choices, update, derived }: StepProps & {
             const inVault = Boolean(card?.data.alwaysVault || choices.vault.includes(slug));
             const cardName = card?.name ?? "Carta non presente nel catalogo";
             return (
-              <li key={slug}>
+              <li key={slug} className="py-2">
                 <label className="flex items-center gap-2 text-sm text-barber-paper/85">
                   <input
                     type="checkbox"
-                    className="h-5 w-5 shrink-0"
+                    className="h-5 w-5 shrink-0 accent-[#c89d49]"
                     disabled={card?.data.alwaysVault}
                     checked={inVault}
                     onChange={(e) => update({ vault: e.target.checked ? [...choices.vault, slug] : choices.vault.filter((s) => s !== slug) })}
@@ -319,7 +315,7 @@ export function SummaryStep({ catalog, choices, update, derived }: StepProps & {
                       <label key={option.id} className="flex items-center gap-2 text-sm text-barber-paper/85">
                         <input
                           type="checkbox"
-                          className="h-5 w-5 shrink-0"
+                          className="h-5 w-5 shrink-0 accent-[#c89d49]"
                           checked={valid.includes(option.id)}
                           disabled={!valid.includes(option.id) && valid.length >= choice.pick}
                           onChange={(e) =>
@@ -342,15 +338,15 @@ export function SummaryStep({ catalog, choices, update, derived }: StepProps & {
           {owned.length === 0 ? <li className="text-sm text-barber-paper/60">Nessuna carta scelta.</li> : null}
         </ul>
         {derived && stale ? (
-          <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => update({ vault: choices.vault.filter((s) => owned.includes(s)) })}>
+          <button type="button" className="dh-btn mt-2" onClick={() => update({ vault: choices.vault.filter((s) => owned.includes(s)) })}>
             Togli dalla riserva le carte non possedute
-          </Button>
+          </button>
         ) : null}
       </section>
       {derived ? (
-        <section className={panelClass}>
-          <h3 className={headingClass}>Armi ed Esperienze</h3>
-          <ul className="mt-2 text-sm text-barber-paper/85">
+        <section>
+          <h3 className="dh-sezione-testa dh-sezione-titolo">Armi ed Esperienze</h3>
+          <ul className="text-sm text-barber-paper/85">
             {derived.weapons.map((w) => <li key={w.slug}>{w.name}: danni {w.damage}</li>)}
             {derived.experiences.map((e, i) => <li key={i}>{e.name || "Esperienza senza nome"} {signed(e.bonus)}</li>)}
           </ul>

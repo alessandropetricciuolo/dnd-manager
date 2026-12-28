@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
 import type { DhScenePartyMember } from "@/app/campaigns/daggerheart-scene-actions";
-import { headingClass, panelClass } from "@/components/daggerheart/sheet";
+import { Sezione } from "@/components/daggerheart/kit";
+import { checkClass } from "./ui";
 
 /** Conferma dei PG presenti, all'apertura della scena o per correggerli. */
 export function PresenceForm({
@@ -28,17 +28,17 @@ export function PresenceForm({
   const [selected, setSelected] = useState(initial);
   const present = party.filter((p) => selected.includes(p.id)).map((p) => p.id);
   return (
-    <section className={`${panelClass} space-y-3`}>
-      <h2 className={headingClass}>{title}</h2>
+    <Sezione titolo={title} className="space-y-3">
       {party.length === 0 ? (
-        <p className="text-sm text-barber-paper/70">La campagna non ha ancora personaggi Daggerheart.</p>
+        <p className="text-sm text-[#cdc5b4]">La campagna non ha ancora personaggi Daggerheart.</p>
       ) : (
-        <ul className="space-y-1">
+        <ul className="divide-y divide-[#c89d49]/20">
           {party.map((p) => (
             <li key={p.id}>
-              <label className="flex items-center gap-2 py-1">
+              <label className="flex min-h-11 items-center gap-3 py-1">
                 <input
                   type="checkbox"
+                  className={checkClass}
                   checked={selected.includes(p.id)}
                   onChange={(e) =>
                     setSelected(e.target.checked ? [...selected, p.id] : selected.filter((id) => id !== p.id))
@@ -50,17 +50,17 @@ export function PresenceForm({
           ))}
         </ul>
       )}
-      <p className="text-sm text-barber-paper/70">{hint(present.length)}</p>
+      <p className="text-sm text-[#cdc5b4]">{hint(present.length)}</p>
       <div className="flex gap-2">
-        <Button disabled={disabled || present.length === 0} onClick={() => onConfirm(present)}>
+        <button type="button" className="dh-btn dh-btn-primario" disabled={disabled || present.length === 0} onClick={() => onConfirm(present)}>
           {confirmLabel}
-        </Button>
+        </button>
         {onCancel ? (
-          <Button variant="ghost" onClick={onCancel}>
+          <button type="button" className="dh-btn dh-btn-quieto" onClick={onCancel}>
             Lascia stare
-          </Button>
+          </button>
         ) : null}
       </div>
-    </section>
+    </Sezione>
   );
 }

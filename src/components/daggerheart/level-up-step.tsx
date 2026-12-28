@@ -1,8 +1,5 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { findEntry, TRAITS, type Trait } from "@/lib/daggerheart/catalog";
 import {
   ADVANCEMENT_COST,
@@ -106,8 +103,8 @@ export function LevelUpStep({ catalog, choices, update, level }: StepProps & { l
     <div className="space-y-4">
       {level === 2 || level === 5 ? (
         <div className="space-y-1">
-          <Label htmlFor={`dh-new-exp-${level}`}>Nuova Esperienza (+2)</Label>
-          <Input id={`dh-new-exp-${level}`} maxLength={100} value={up.newExperience ?? ""} onChange={(e) => save({ newExperience: e.target.value })} />
+          <label className="block text-sm text-barber-paper/85" htmlFor={`dh-new-exp-${level}`}>Nuova Esperienza (+2)</label>
+          <input className="dh-campo w-full" id={`dh-new-exp-${level}`} maxLength={100} value={up.newExperience ?? ""} onChange={(e) => save({ newExperience: e.target.value })} />
         </div>
       ) : null}
 
@@ -117,12 +114,12 @@ export function LevelUpStep({ catalog, choices, update, level }: StepProps & { l
           const boxTier = advancement.fromTier ?? up.fromTier;
           const marked = markedBefore(index);
           return (
-            <div key={index} className="space-y-2 rounded-lg border border-barber-gold/20 p-3">
+            <div key={index} className="space-y-2 border-l-2 border-brass-base/40 pl-3">
               <div className="flex items-center justify-between gap-2 text-sm text-barber-paper">
                 <span>{ADVANCEMENT_LABELS[advancement.type]} · rango {boxTier}</span>
-                <Button type="button" variant="ghost" size="sm" onClick={() => save({ advancements: up.advancements.filter((_, i) => i !== index) })}>
+                <button type="button" className="dh-btn dh-btn-quieto" onClick={() => save({ advancements: up.advancements.filter((_, i) => i !== index) })}>
                   Togli
-                </Button>
+                </button>
               </div>
               {advancement.type === "traits" ? (
                 <div className="grid grid-cols-2 gap-2">
@@ -196,7 +193,7 @@ export function LevelUpStep({ catalog, choices, update, level }: StepProps & { l
       <label className="flex items-center gap-2 text-sm text-barber-paper/85">
         <input
           type="checkbox"
-          className="h-5 w-5 shrink-0"
+          className="h-5 w-5 shrink-0 accent-[#c89d49]"
           checked={!!up.swap}
           onChange={(e) => save({ swap: e.target.checked ? { out: "", in: "" } : undefined })}
         />

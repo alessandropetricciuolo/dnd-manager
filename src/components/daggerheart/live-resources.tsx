@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Caselle, Sezione } from "@/components/daggerheart/kit";
 import { getDhMyResources } from "@/app/campaigns/daggerheart-scene-actions";
 
 type PollResult<T> = { success: true; data: T } | { success: false; error: string };
@@ -63,7 +64,8 @@ export function usePolledData<T>(load: () => Promise<PollResult<T>>, intervalMs 
   return data;
 }
 
-const boxClass = "rounded-lg border border-barber-gold/20 px-2 py-1.5 text-center";
+/** Tetto della Speranza (stesso limite delle regole di scena). */
+const HOPE_SLOTS = 6;
 
 /** Sola lettura: risorse correnti del PG nella partita in corso; assente senza uno stato. */
 export function LiveResources({ characterId }: { characterId: string }) {
@@ -71,27 +73,31 @@ export function LiveResources({ characterId }: { characterId: string }) {
   if (!resources) return null;
 
   const { limits } = resources;
-  const boxes: { label: string; value: string }[] = [
-    { label: "PF segnati", value: `${resources.hpMarked} / ${limits.hp}` },
-    { label: "Stress segnati", value: `${resources.stressMarked} / ${limits.stress}` },
-    { label: "Armatura segnata", value: `${resources.armorMarked} / ${limits.armor}` },
-    { label: "Speranza", value: String(resources.hope) },
+  const rows = [
+    { label: "PF segnati", value: resources.hpMarked, max: limits.hp, tono: "neutro" as const },
+    { label: "Stress segnati", value: resources.stressMarked, max: limits.stress, tono: "neutro" as const },
+    { label: "Armatura segnata", value: resources.armorMarked, max: limits.armor, tono: "neutro" as const },
+    { label: "Speranza", value: resources.hope, max: HOPE_SLOTS, tono: "speranza" as const },
   ];
 
   return (
-    <section className="rounded-xl border border-barber-gold/25 bg-barber-dark/60 p-4">
-      <h2 className="font-serif text-base font-bold text-barber-gold">In partita</h2>
-      <dl className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {boxes.map((box) => (
-          <div key={box.label} className={boxClass}>
-            <dt className="text-[11px] uppercase tracking-wide text-barber-paper/60">{box.label}</dt>
-            <dd className="text-lg font-bold text-barber-paper">{box.value}</dd>
+    <Sezione titolo="In partita">
+      <dl className="space-y-2">
+        {rows.map((row) => (
+          <div key={row.label} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <dt className="text-sm text-barber-paper/80">{row.label}</dt>
+            <dd className="flex min-w-0 items-center gap-2">
+              <Caselle label={row.label} value={row.value} max={row.max} tono={row.tono} />
+              <span aria-hidden="true" className="min-w-10 text-right text-sm tabular-nums text-barber-paper/70">
+                {row.value}/{row.max}
+              </span>
+            </dd>
           </div>
         ))}
       </dl>
       {resources.notes.trim() ? (
-        <p className="mt-2 whitespace-pre-line text-sm text-barber-paper/85">{resources.notes}</p>
+        <p className="mt-3 max-w-[70ch] whitespace-pre-line text-sm text-barber-paper/85">{resources.notes}</p>
       ) : null}
-    </section>
+    </Sezione>
   );
 }

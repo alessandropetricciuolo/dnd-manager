@@ -6,8 +6,7 @@ import { useRouter } from "nextjs-toploader/app";
 import { toast } from "sonner";
 import { assignCharacter, deleteCharacter } from "@/app/campaigns/character-actions";
 import type { DaggerheartCharacterList, DaggerheartCharacterSummary } from "@/app/campaigns/daggerheart-actions";
-import { Button } from "@/components/ui/button";
-import { headingClass, panelClass } from "./sheet";
+import { Avviso, Sezione } from "./kit";
 
 export function DaggerheartCharactersSection({
   campaignId,
@@ -48,64 +47,64 @@ export function DaggerheartCharactersSection({
   const characters = list?.characters ?? [];
 
   return (
-    <div className="space-y-4 text-barber-paper">
+    <div className="space-y-6 text-barber-paper">
       {isGm ? (
         <div className="flex justify-end">
-          <Button asChild size="sm">
-            <Link href={`${base}/new`}>Nuovo personaggio</Link>
-          </Button>
+          <Link href={`${base}/new`} className="dh-btn dh-btn-primario">Nuovo personaggio</Link>
         </div>
       ) : null}
 
       {error ? (
-        <p role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">{error}</p>
+        <Avviso role="alert">{error}</Avviso>
       ) : characters.length === 0 ? (
-        <p className={`${panelClass} text-center text-sm text-barber-paper/70`}>
+        <p className="border-y border-brass-base/30 py-6 text-center text-sm text-barber-paper/70">
           {isGm ? "Nessun personaggio Daggerheart." : "Il Master non ti ha ancora assegnato un personaggio."}
         </p>
       ) : (
-        <ul className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">
+        <ul className="min-w-0 divide-y divide-brass-base/30 border-y border-brass-base/30">
           {characters.map((character) => (
-            <li key={character.id} className={`${panelClass} min-w-0 space-y-3`}>
-              <div className="min-w-0 break-words">
-                <h3 className={headingClass}>{character.name}</h3>
+            <li
+              key={character.id}
+              className="flex min-w-0 flex-wrap items-end gap-x-6 gap-y-3 py-4"
+            >
+              <div className="min-w-0 flex-[1_1_16rem] break-words">
+                <h3 className="font-serif text-xl font-bold text-barber-gold">{character.name}</h3>
                 <p className="text-sm text-barber-paper/70">
                   {[`Livello ${character.level}`, character.characterClass, character.classSubclass].filter(Boolean).join(" · ")}
                 </p>
               </div>
-              {isGm ? (
-                <label className="block text-sm">
-                  <span className="mb-1 block">Giocatore assegnato</span>
-                  <select
-                    className="h-10 w-full rounded-md border border-barber-gold/30 bg-barber-dark px-2 text-sm"
-                    value={character.assignedTo ?? ""}
-                    disabled={busy === character.id}
-                    onChange={(e) =>
-                      void run(character.id, () => assignCharacter(character.id, e.target.value || null), "Assegnazione aggiornata.")
-                    }
-                  >
-                    <option value="">Nessuno</option>
-                    {character.assignedTo && !players.some((p) => p.id === character.assignedTo) ? (
-                      <option value={character.assignedTo}>Giocatore non più iscritto</option>
-                    ) : null}
-                    {players.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-                  </select>
-                </label>
-              ) : null}
-              <div className="flex flex-wrap gap-2">
-                <Button asChild size="sm" variant="outline">
-                  <Link href={`${base}/${character.id}`}>Scheda</Link>
-                </Button>
+              {/* Assegnazione e azioni vanno a capo insieme quando il contenitore è stretto. */}
+              <div className="flex min-w-0 max-w-full flex-wrap items-end gap-3">
                 {isGm ? (
-                  <>
-                    <Button asChild size="sm" variant="outline">
-                      <Link href={`${base}/${character.id}/edit`}>Modifica</Link>
-                    </Button>
-                    <Button type="button" size="sm" variant="ghost" disabled={busy === character.id} onClick={() => remove(character)}>
-                      Elimina
-                    </Button>
-                  </>
+                  <label className="block min-w-0 w-64 max-w-full text-sm">
+                    <span className="mb-1 block text-barber-paper/70">Giocatore assegnato</span>
+                    <select
+                      className="dh-campo w-full"
+                      value={character.assignedTo ?? ""}
+                      disabled={busy === character.id}
+                      onChange={(e) =>
+                        void run(character.id, () => assignCharacter(character.id, e.target.value || null), "Assegnazione aggiornata.")
+                      }
+                    >
+                      <option value="">Nessuno</option>
+                      {character.assignedTo && !players.some((p) => p.id === character.assignedTo) ? (
+                        <option value={character.assignedTo}>Giocatore non più iscritto</option>
+                      ) : null}
+                      {players.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+                    </select>
+                  </label>
                 ) : null}
+                <div className="flex flex-wrap gap-2">
+                  <Link href={`${base}/${character.id}`} className="dh-btn">Scheda</Link>
+                  {isGm ? (
+                    <>
+                      <Link href={`${base}/${character.id}/edit`} className="dh-btn">Modifica</Link>
+                      <button type="button" className="dh-btn dh-btn-quieto" disabled={busy === character.id} onClick={() => remove(character)}>
+                        Elimina
+                      </button>
+                    </>
+                  ) : null}
+                </div>
               </div>
             </li>
           ))}
@@ -113,19 +112,18 @@ export function DaggerheartCharactersSection({
       )}
 
       {isGm && list && list.cards.length > 0 ? (
-        <section className={panelClass}>
-          <h3 className={headingClass}>Carte fisiche da preparare</h3>
-          <ul className="mt-2 space-y-1 text-sm">
+        <Sezione titolo="Carte fisiche da preparare">
+          <ul className="divide-y divide-brass-base/20 text-sm">
             {list.cards.map((card, i) => (
-              <li key={`${card.slug}-${i}`} className="break-words">
+              <li key={`${card.slug}-${i}`} className="break-words py-2">
                 <strong>{card.name}</strong>: {card.owners.join(", ")}
                 {card.owners.length > 1 ? (
-                  <span className="ml-2 text-amber-300">Attenzione: serve a {card.owners.length} personaggi.</span>
+                  <Avviso className="mt-1">Attenzione: serve a {card.owners.length} personaggi.</Avviso>
                 ) : null}
               </li>
             ))}
           </ul>
-        </section>
+        </Sezione>
       ) : null}
     </div>
   );
