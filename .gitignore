@@ -64,3 +64,6 @@ next-env.d.ts
 /scratch/
 /tmp/
 /generated/
+
+# Daggerheart: testi del manuale, mai in Git (deposito pubblico)
+/daggerheart-data/
