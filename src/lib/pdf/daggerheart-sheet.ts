@@ -290,8 +290,8 @@ export async function renderDaggerheartSheet(input: DaggerheartSheetPdfInput): P
   const subclass = find("subclass", choices.subclassSlug);
   const ancestry = find("ancestry", choices.ancestrySlug);
   const community = find("community", choices.communitySlug);
-  const armor = find("armor", choices.armor);
-  if (!klass || !subclass || !ancestry || !community || !armor) {
+  const armor = choices.armor ? find("armor", choices.armor) : undefined;
+  if (!klass || !subclass || !ancestry || !community || (choices.armor !== null && !armor)) {
     throw new Error("Voci di catalogo mancanti per la scheda Daggerheart.");
   }
 
@@ -424,10 +424,14 @@ export async function renderDaggerheartSheet(input: DaggerheartSheetPdfInput): P
     if (data?.feature) sheet.note(data.feature);
   }
   sheet.row(
-    [`Armatura: ${armor.name} (soglie base ${armor.data.major} / ${armor.data.severe}, punteggio ${armor.data.score})`],
+    [
+      armor
+        ? `Armatura: ${armor.name} (soglie base ${armor.data.major} / ${armor.data.severe}, punteggio ${armor.data.score})`
+        : "Armatura: nessuna",
+    ],
     [CONTENT]
   );
-  if (armor.data.feature) sheet.note(armor.data.feature);
+  if (armor?.data.feature) sheet.note(armor.data.feature);
 
   sheet.section("Privilegio della Speranza", 30);
   sheet.paragraph(`${klass.data.hopeFeature.name}: ${klass.data.hopeFeature.text}`, { size: 9 });

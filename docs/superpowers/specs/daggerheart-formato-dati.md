@@ -22,6 +22,12 @@ Ogni file `*.json` è un array di voci `{ kind, slug, name, page, data }`.
 
 Il testo estratto dal PDF ha le cifre corrotte: ogni numero va letto sulla pagina resa a immagine (`pdftoppm`).
 
+Controllo a matrice di tutte le classi, sottoclassi e livelli sul catalogo locale:
+
+```sh
+npx tsx scripts/check-daggerheart-matrix.ts
+```
+
 ## Chi scrive quale file
 
 I file esistenti non si riscrivono: si aggiungono file.
@@ -53,8 +59,11 @@ Usato ovunque compaia `features`, `feature`, `base`, ecc.
 | `companionOptions` | intero: opzioni di addestramento del compagno in più (specializzazione, maestria) |
 | `grantsBeastform` | `true` sul privilegio di classe che permette le forme bestiali |
 
-`target` dei modificatori: `evasion`, `hp`, `stress`, `armorScore`, `thresholds` (entrambe le soglie), `severeThreshold`, `physicalDamage`, `trait:<tratto>`.
-`value`: intero, `"level"`, `"proficiency"` oppure `"half:<tratto>"` (metà del tratto per eccesso).
+`target` dei modificatori: `evasion`, `hp`, `stress`, `armorScore`, `thresholds` (entrambe le soglie), `severeThreshold`, `physicalDamage`, `weaponDamage`, `trait:<tratto>`. `weaponDamage` nel privilegio di un'arma vale solo per quell'arma; su carte e altri privilegi per tutte le armi.
+`value`: intero, `"level"`, `"proficiency"`, `"trait:<tratto>"` (il tratto) oppure `"half:<tratto>"` (metà del tratto per eccesso). Un tratto negativo non diventa un malus.
+Facoltativi: `or` (secondo valore, vale il maggiore), `when` (`armored` | `unarmored`), `range` (solo `weaponDamage`: portata delle armi interessate).
+
+Punti Ferita, Stress e Punteggio di Armatura si fermano a 12.
 
 ## Tipi
 
@@ -68,7 +77,7 @@ Usato ovunque compaia `features`, `feature`, `base`, ecc.
 `features`.
 
 ### `domain_card`
-`domain`, `level` (1–10), `cardType`, `recallCost` (intero ≥ 0), `text`; facoltativi: `modifiers` (attivi solo in dotazione), `permanentChoice` `{ pick, options: [{ id, label, modifiers }] }` (vantaggi permanenti a scelta), `alwaysVault` (la carta resta in riserva).
+`domain`, `level` (1–10), `cardType`, `recallCost` (intero ≥ 0), `text`; facoltativi: `modifiers` (attivi solo in dotazione), `permanentChoice` `{ pick, options: [{ id, label, modifiers }] }` (vantaggi permanenti a scelta), `alwaysVault` (la carta resta in riserva), `alwaysLoadout` (resta in dotazione e non conta per il limite), `requiresDomainCards` (i `modifiers` valgono solo con almeno tante carte di quel dominio in dotazione, questa compresa), `unarmored` `{ score, trait, thresholds: [{ major, severe }] × 4 ranghi }` (valori base senza armatura: punteggio `score` + tratto), `experienceBoost` `[{ count, bonus }]` (bonus permanente alle Esperienze: il giocatore sceglie una combinazione).
 
 ### `weapon`
 `tier` (1–4), `slot` (`primary` | `secondary`), `trait` (tratto, oppure `spellcast` per chi usa il tratto da Incantatore), `range` (`Mischia`, `Prossima`, `Ravvicinata`, `Lontana`, `Remota`), `die` (`d4`, `d6`, `d8`, `d10`, `d12`, `d20`), `bonus` (intero, anche 0), `damageType` (`physical` | `magic`), `burden` (1 | 2), `feature` facoltativo.

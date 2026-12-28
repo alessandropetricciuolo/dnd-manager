@@ -10,19 +10,30 @@ const die = z.enum(DICE);
 const text = z.string().min(1);
 const int = z.number().int();
 
-/** «half:<tratto>»: metà del valore finale del tratto, arrotondata per eccesso. */
+/**
+ * «trait:<tratto>»: il valore finale del tratto; «half:<tratto>»: la sua metà per eccesso.
+ * Un tratto negativo non diventa mai un malus.
+ */
 const modifierValue = z.union([
   int,
-  z.enum(["level", "proficiency", ...TRAITS.map((t) => `half:${t}` as const)]),
+  z.enum(["level", "proficiency", ...TRAITS.map((t) => `trait:${t}` as const), ...TRAITS.map((t) => `half:${t}` as const)]),
 ]);
 
 export const modifierSchema = z
   .object({
     target: z.enum([
       "evasion", "hp", "stress", "armorScore", "thresholds", "severeThreshold", "physicalDamage",
+      /** Danni dell'arma che ha il privilegio; su carte e altri privilegi, di tutte le armi. */
+      "weaponDamage",
       "trait:agility", "trait:strength", "trait:finesse", "trait:instinct", "trait:presence", "trait:knowledge",
     ]),
     value: modifierValue,
+    /** Seconda possibilità: vale la maggiore fra le due. */
+    or: modifierValue.optional(),
+    /** Solo con, o solo senza, un'armatura indossata. */
+    when: z.enum(["armored", "unarmored"]).optional(),
+    /** Solo per `weaponDamage`: limita il bonus alle armi di quella portata. */
+    range: text.optional(),
   })
   .strict();
 export type Modifier = z.infer<typeof modifierSchema>;
@@ -98,6 +109,23 @@ const domainCardData = z
       .optional(),
     /** La carta resta sempre in riserva. */
     alwaysVault: z.boolean().optional(),
+    /** La carta resta sempre in dotazione e non conta per il limite. */
+    alwaysLoadout: z.boolean().optional(),
+    /** I `modifiers` valgono solo con almeno tante carte di questo dominio in dotazione (questa compresa). */
+    requiresDomainCards: int.positive().optional(),
+    /** Valori base usati senza armatura, con la carta in dotazione. */
+    unarmored: z
+      .object({
+        /** Punteggio di Armatura: `score` più il valore del tratto. */
+        score: int.min(0),
+        trait: traitSchema,
+        /** Soglie base per rango, dall'1 al 4 (il livello si somma come per le armature). */
+        thresholds: z.array(z.object({ major: int.positive(), severe: int.positive() }).strict()).length(4),
+      })
+      .strict()
+      .optional(),
+    /** Bonus permanente alle Esperienze, da scegliere: una fra le combinazioni. Vale anche dalla riserva. */
+    experienceBoost: z.array(z.object({ count: int.positive(), bonus: int.positive() }).strict()).min(1).optional(),
   })
   .strict();
 

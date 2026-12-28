@@ -75,7 +75,7 @@ export function DaggerheartSheetView({ sheet }: { sheet: DaggerheartSheet }) {
   const subclass = find("subclass", choices.subclassSlug);
   const ancestry = find("ancestry", choices.ancestrySlug);
   const community = find("community", choices.communitySlug);
-  const armor = find("armor", choices.armor);
+  const armor = choices.armor ? find("armor", choices.armor) : undefined;
   const secondClass = derived.multiclass ? find("class", derived.multiclass.classSlug) : undefined;
   const secondSubclass = derived.multiclass ? find("subclass", derived.multiclass.subclassSlug) : undefined;
   const spellcast = (derived.spellcastTraits ?? []).map((t) => TRAIT_LABELS[t]).join(" o ");
@@ -175,7 +175,9 @@ export function DaggerheartSheetView({ sheet }: { sheet: DaggerheartSheet }) {
                   <strong>{armor.name}</strong> · armatura {derived.armorScore}
                   {armor.data.feature ? <p className="text-barber-paper/70">{armor.data.feature.name}. {armor.data.feature.text}</p> : null}
                 </li>
-              ) : null}
+              ) : (
+                <li><strong>Senza armatura</strong> · armatura {derived.armorScore}</li>
+              )}
             </ul>
           </Sezione>
 

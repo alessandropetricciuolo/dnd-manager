@@ -51,6 +51,9 @@ export type Derived = {
 const INITIAL_TRAITS = [-1, 0, 0, 1, 1, 2].join();
 const MAX_LOADOUT = 5;
 const MAX_ARMOR_SCORE = 12;
+/** Caselle disponibili sulla scheda. */
+const MAX_HP = 12;
+const MAX_STRESS = 12;
 const BASE_HOPE_SLOTS = 6;
 /** Livello massimo della carta presa con l'avanzamento, secondo il rango della casella. */
 const CARD_BOX_MAX_LEVEL = { 2: 4, 3: 7, 4: MAX_LEVEL } as const;
@@ -390,9 +393,9 @@ export function derive(catalog: DhCatalog, choices: DhChoices): { derived: Deriv
   const community = findEntry(catalog, "community", choices.communitySlug);
   if (!community) add("community_missing", "Scegli una comunità.");
 
-  const armor = findEntry(catalog, "armor", choices.armor);
-  if (!armor) add("armor_missing", "Scegli un'armatura.");
-  else if (armor.data.tier > tier) add("armor_tier", `${armor.name}: rango superiore a quello del personaggio.`);
+  const armor = choices.armor ? findEntry(catalog, "armor", choices.armor) : undefined;
+  if (choices.armor !== null && !armor) add("armor_missing", "Scegli un'armatura, o nessuna.");
+  else if (armor && armor.data.tier > tier) add("armor_tier", `${armor.name}: rango superiore a quello del personaggio.`);
 
   const multi = multiclassOf(catalog, choices);
   const spellcastTraits = Array.from(
@@ -420,7 +423,10 @@ export function derive(catalog: DhCatalog, choices: DhChoices): { derived: Deriv
   const { cards, traits, marked, experiences, gained } = progress(catalog, choices, add);
 
   const cardData = (slug: string) => findEntry(catalog, "domain_card", slug)?.data;
-  const inVault = (slug: string) => choices.vault.includes(slug) || !!cardData(slug)?.alwaysVault;
+  const inVault = (slug: string) => {
+    const data = cardData(slug);
+    return !data?.alwaysLoadout && (!!data?.alwaysVault || choices.vault.includes(slug));
+  };
   const vault = cards.filter(inVault);
   const loadout = cards.filter((slug) => !inVault(slug));
 
@@ -434,9 +440,18 @@ export function derive(catalog: DhCatalog, choices: DhChoices): { derived: Deriv
       add("card_options", `${card.name}: scegli ${choice.pick} vantaggi permanenti.`);
     return valid.flatMap((o) => o.modifiers);
   });
+  for (const slug of cards) {
+    const card = findEntry(catalog, "domain_card", slug);
+    const variants = card?.data.experienceBoost;
+    if (!card || !variants) continue;
+    const picked = Array.from(new Set(choices.cardExperiences?.[slug] ?? [])).filter((i) => experiences[i]);
+    const variant = variants.find((v) => v.count === picked.length);
+    if (variant) for (const i of picked) experiences[i].bonus += variant.bonus;
+    else add("card_experiences", `${card.name}: scegli le Esperienze da potenziare.`);
+  }
   if (choices.vault.some((slug) => !cards.includes(slug)))
     add("vault_unknown", "In riserva c'è una carta che il personaggio non possiede.");
-  if (loadout.length > MAX_LOADOUT)
+  if (loadout.filter((slug) => !cardData(slug)?.alwaysLoadout).length > MAX_LOADOUT)
     add("loadout_full", `La dotazione ha al massimo ${MAX_LOADOUT} carte: sposta le altre in riserva.`);
 
   if (!klass) return { derived: null, issues };
@@ -459,29 +474,44 @@ export function derive(catalog: DhCatalog, choices: DhChoices): { derived: Deriv
     else add("experience_bonus_missing", "Scegli quale Esperienza iniziale riceve il bonus dell'origine.", 1);
   }
 
-  const modifiers: Modifier[] = [
-    ...sources.flatMap((f) => f?.modifiers ?? []),
-    ...loadout.flatMap((slug) => cardData(slug)?.modifiers ?? []),
+  const inDomain = (domain: string) => loadout.filter((slug) => cardData(slug)?.domain === domain).length;
+  const cardModifiers = loadout.flatMap((slug) => {
+    const data = cardData(slug);
+    if (!data || (data.requiresDomainCards ?? 0) > inDomain(data.domain)) return [];
+    return data.modifiers ?? [];
+  });
+  const worn = armor ? "armored" : "unarmored";
+  const active = (list: Modifier[]) => list.filter((m) => !m.when || m.when === worn);
+  // I danni dell'arma di un'arma restano su quell'arma: si sommano più sotto.
+  const modifiers = active([
+    ...sources.flatMap((f) =>
+      f === primary?.data.feature || f === secondary?.data.feature
+        ? (f?.modifiers ?? []).filter((m) => m.target !== "weaponDamage")
+        : (f?.modifiers ?? []),
+    ),
+    ...cardModifiers,
     ...permanent,
-  ];
+  ]);
   const amount = (value: Modifier["value"]) => {
     if (typeof value === "number") return value;
     if (value === "level") return level;
     if (value === "proficiency") return proficiency;
-    // Metà di un tratto, per eccesso; un tratto negativo non diventa un malus.
-    return Math.max(0, Math.ceil(traits[value.slice("half:".length) as Trait] / 2));
+    const [kind, trait] = value.split(":") as ["trait" | "half", Trait];
+    return Math.max(0, kind === "half" ? Math.ceil(traits[trait] / 2) : traits[trait]);
   };
-  const bonus = (target: Modifier["target"]) =>
-    modifiers
-      .filter((m) => m.target === target)
-      .reduce((sum, m) => sum + amount(m.value), 0);
+  const total = (list: Modifier[]) =>
+    list.reduce((sum, m) => sum + (m.or === undefined ? amount(m.value) : Math.max(amount(m.value), amount(m.or))), 0);
+  const bonus = (target: Modifier["target"]) => total(modifiers.filter((m) => m.target === target));
 
   for (const trait of TRAITS) traits[trait] += bonus(`trait:${trait}`);
 
   const weapons = [primary, secondary].flatMap((weapon) => {
     if (!weapon) return [];
     const { data } = weapon;
-    const flat = data.bonus + (data.damageType === "physical" ? bonus("physicalDamage") : 0);
+    const damage = [...modifiers, ...active(data.feature?.modifiers ?? [])].filter(
+      (m) => m.target === "weaponDamage" && (!m.range || m.range === data.range),
+    );
+    const flat = data.bonus + (data.damageType === "physical" ? bonus("physicalDamage") : 0) + total(damage);
     const sign = flat > 0 ? `+${flat}` : flat < 0 ? `${flat}` : "";
     // Arma che usa il tratto da Incantatore: il migliore fra quelli posseduti.
     const trait =
@@ -495,6 +525,13 @@ export function derive(catalog: DhCatalog, choices: DhChoices): { derived: Deriv
   });
 
   const threshold = level + bonus("thresholds");
+  // Senza armatura: le carte in dotazione possono dare valori base; altrimenti punteggio 0, soglie pari al livello e al doppio.
+  const bare = armor ? undefined : choices.armor === null ? loadout.map((slug) => cardData(slug)?.unarmored).find(Boolean) : undefined;
+  const base = armor
+    ? armor.data
+    : bare
+      ? { score: bare.score + traits[bare.trait], ...bare.thresholds[tier - 1] }
+      : { score: 0, major: 0, severe: level };
   const pet = companionOf(catalog, choices, proficiency, add);
   const beastforms = classFeatures(catalog, choices).some((a) => a.feature.grantsBeastform)
     ? catalog.entries
@@ -510,14 +547,13 @@ export function derive(catalog: DhCatalog, choices: DhChoices): { derived: Deriv
       traits,
       markedTraits: TRAITS.filter((t) => marked.has(t)),
       evasion: klass.data.evasion + gained.evasion + bonus("evasion"),
-      hp: klass.data.hp + gained.hp + bonus("hp"),
-      stress: klass.data.stress + gained.stress + bonus("stress"),
+      hp: Math.min(MAX_HP, klass.data.hp + gained.hp + bonus("hp")),
+      stress: Math.min(MAX_STRESS, klass.data.stress + gained.stress + bonus("stress")),
       hope: 2,
-      armorScore: Math.min(MAX_ARMOR_SCORE, (armor?.data.score ?? 0) + bonus("armorScore")),
-      // Senza armatura (bozza): soglia Maggiore pari al livello, Grave al doppio.
+      armorScore: Math.max(0, Math.min(MAX_ARMOR_SCORE, base.score + bonus("armorScore"))),
       thresholds: {
-        major: (armor?.data.major ?? 0) + threshold,
-        severe: (armor?.data.severe ?? level) + threshold + bonus("severeThreshold"),
+        major: base.major + threshold,
+        severe: base.severe + threshold + bonus("severeThreshold"),
       },
       proficiency,
       experiences,

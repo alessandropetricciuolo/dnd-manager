@@ -58,7 +58,7 @@ function stepOfIssue(issue: Issue, level: number): string {
   if (code === "traits_invalid") return "traits";
   if (code === "ancestry_missing" || code === "community_missing") return "heritage";
   if (code.startsWith("armor") || code.startsWith("weapon")) return "equipment";
-  if (code === "vault_unknown" || code === "loadout_full" || code === "card_options") return "summary";
+  if (code === "vault_unknown" || code === "loadout_full" || code === "card_options" || code === "card_experiences") return "summary";
   return "class";
 }
 

@@ -236,6 +236,9 @@ export function TraitsStep({ catalog, choices, update }: StepProps) {
   );
 }
 
+/** Valore del menu per «senza armatura»: nelle scelte è `null`. */
+const NO_ARMOR = "__nessuna";
+
 export function EquipmentStep({ catalog, choices, update }: StepProps) {
   const tier = tierOfLevel(choices.level);
   const spellcaster = !!derive(catalog, choices).derived?.spellcastTraits?.length;
@@ -261,14 +264,17 @@ export function EquipmentStep({ catalog, choices, update }: StepProps) {
       <FeatureList features={[findEntry(catalog, "weapon", choices.secondaryWeapon ?? "")?.data.feature]} />
       <SelectField
         label="Armatura"
-        value={choices.armor}
-        options={entriesOf(catalog, "armor")
-          .filter((a) => a.slug === choices.armor || a.data.tier <= tier)
-          .sort((a, b) => a.data.tier - b.data.tier)
-          .map((a) => ({ value: a.slug, label: `${a.name} · R${a.data.tier} · soglie ${a.data.major}/${a.data.severe} · armatura ${a.data.score}` }))}
-        onChange={(armor) => update({ armor })}
+        value={choices.armor ?? NO_ARMOR}
+        options={[
+          { value: NO_ARMOR, label: "Nessuna armatura" },
+          ...entriesOf(catalog, "armor")
+            .filter((a) => a.slug === choices.armor || a.data.tier <= tier)
+            .sort((a, b) => a.data.tier - b.data.tier)
+            .map((a) => ({ value: a.slug, label: `${a.name} · R${a.data.tier} · soglie ${a.data.major}/${a.data.severe} · armatura ${a.data.score}` })),
+        ]}
+        onChange={(armor) => update({ armor: armor === NO_ARMOR ? null : armor })}
       />
-      <FeatureList features={[findEntry(catalog, "armor", choices.armor)?.data.feature]} />
+      <FeatureList features={[findEntry(catalog, "armor", choices.armor ?? "")?.data.feature]} />
     </div>
   );
 }
@@ -314,10 +320,11 @@ export function ExperiencesStep({ catalog, choices, update }: StepProps) {
 export function SummaryStep({ catalog, choices, update, derived }: StepProps & { derived: Derived | null }) {
   const owned = derived ? [...derived.loadout, ...derived.vault] : [];
   const stale = choices.vault.some((slug) => !owned.includes(slug));
+  const counted = derived?.loadout.filter((slug) => !findEntry(catalog, "domain_card", slug)?.data.alwaysLoadout).length ?? 0;
   return (
     <div className="space-y-3">
       <section>
-        <h3 className="dh-sezione-testa dh-sezione-titolo">Dotazione ({derived?.loadout.length ?? 0}/5) e riserva</h3>
+        <h3 className="dh-sezione-testa dh-sezione-titolo">Dotazione ({counted}/5) e riserva</h3>
         <ul className="divide-y divide-brass-base/20">
           {owned.map((slug) => {
             const card = findEntry(catalog, "domain_card", slug);
@@ -325,7 +332,11 @@ export function SummaryStep({ catalog, choices, update, derived }: StepProps & {
             const picked = choices.cardOptions?.[slug] ?? [];
             // Scarta gli id che il catalogo non ha più, così non occupano una scelta.
             const valid = choice?.options.map((o) => o.id).filter((id) => picked.includes(id)) ?? [];
-            const inVault = Boolean(card?.data.alwaysVault || choices.vault.includes(slug));
+            const fixed = Boolean(card?.data.alwaysVault || card?.data.alwaysLoadout);
+            const inVault = !card?.data.alwaysLoadout && Boolean(card?.data.alwaysVault || choices.vault.includes(slug));
+            const boost = card?.data.experienceBoost;
+            const experiences = derived?.experiences ?? [];
+            const boosted = (choices.cardExperiences?.[slug] ?? []).filter((i) => experiences[i]);
             const cardName = card?.name ?? "Carta non presente nel catalogo";
             return (
               <li key={slug} className="py-2">
@@ -333,12 +344,40 @@ export function SummaryStep({ catalog, choices, update, derived }: StepProps & {
                   <input
                     type="checkbox"
                     className="h-5 w-5 shrink-0 accent-[#c89d49]"
-                    disabled={card?.data.alwaysVault}
+                    disabled={fixed}
                     checked={inVault}
                     onChange={(e) => update({ vault: e.target.checked ? [...choices.vault, slug] : choices.vault.filter((s) => s !== slug) })}
                   />
-                  <span>{inVault ? `${cardName} · in riserva` : `Metti in riserva: ${cardName}`}</span>
+                  <span>
+                    {inVault ? `${cardName} · in riserva` : card?.data.alwaysLoadout ? `${cardName} · sempre in dotazione` : `Metti in riserva: ${cardName}`}
+                  </span>
                 </label>
+                {boost ? (
+                  <fieldset className="ml-7 mt-1 space-y-1">
+                    <legend className="text-sm text-barber-paper/70">
+                      Esperienze potenziate: {boost.map((v) => `${v.count} con ${signed(v.bonus)}`).join(" oppure ")}
+                    </legend>
+                    {experiences.map((experience, i) => (
+                      <label key={i} className="flex items-center gap-2 text-sm text-barber-paper/85">
+                        <input
+                          type="checkbox"
+                          className="h-5 w-5 shrink-0 accent-[#c89d49]"
+                          checked={boosted.includes(i)}
+                          disabled={!boosted.includes(i) && boosted.length >= Math.max(...boost.map((v) => v.count))}
+                          onChange={(e) =>
+                            update({
+                              cardExperiences: {
+                                ...choices.cardExperiences,
+                                [slug]: e.target.checked ? [...boosted, i] : boosted.filter((n) => n !== i),
+                              },
+                            })
+                          }
+                        />
+                        <span>{experience.name || `Esperienza ${i + 1}`}</span>
+                      </label>
+                    ))}
+                  </fieldset>
+                ) : null}
                 {choice ? (
                   <fieldset className="ml-7 mt-1 space-y-1">
                     <legend className="text-sm text-barber-paper/70">Vantaggi permanenti ({valid.length}/{choice.pick})</legend>

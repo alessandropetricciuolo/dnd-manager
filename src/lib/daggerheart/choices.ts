@@ -84,13 +84,16 @@ export const dhChoicesSchema = z.object({
   }),
   primaryWeapon: slug,
   secondaryWeapon: slug.nullable(),
-  armor: slug,
+  /** `null`: senza armatura; stringa vuota: non ancora scelta. */
+  armor: slug.nullable(),
   experiences: z.tuple([short, short]),
   cards: z.tuple([slug, slug]),
   /** Quale Esperienza iniziale riceve il bonus di un privilegio. */
   bonusExperience: z.union([z.literal(0), z.literal(1)]).optional(),
   /** Vantaggi scelti per le carte che li richiedono: slug della carta → id delle opzioni. */
   cardOptions: z.record(slug, z.array(slug).max(10)).optional(),
+  /** Esperienze potenziate dalle carte che lo richiedono: slug della carta → posizioni delle Esperienze. */
+  cardExperiences: z.record(slug, z.array(z.number().int().min(0)).max(10)).optional(),
   levelUps: z.array(levelUpSchema).max(MAX_LEVEL - 1),
   /** Carte aggiuntive concesse dai privilegi, nell'ordine di `bonusCardSlots`. */
   bonusCards: z.array(slug).max(5).optional(),
