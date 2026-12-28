@@ -1,5 +1,7 @@
 # Audit della scheda PG Long per Antigravity
 
+Per interventi e commit seguire la regola sul registro in [AGENTS.md](../AGENTS.md#registro-delle-funzionalità). Consultare [Funzionalità e rilasci](FUNZIONALITA.md#personaggi-e-regole) e aggiornare le voci della scheda interessate insieme al codice.
+
 Preparato il 25 novembre 2026 dall’audit della copia di lavoro di Barber & Dragons. Il report riguarda la compilazione e l’uso della scheda PG nelle campagne `long` sul sito e nelle app iOS e Android.
 
 **Priorità proposta.** Prima del rifacimento dell’interfaccia, allineare il significato e la provenienza dei dati letti dai tre client. Oggi anagrafica, scheda tecnica e risorse di gioco hanno percorsi di scrittura diversi. Alcuni campi sono duplicati e il sito, l’app e il server possono scegliere valori diversi per lo stesso personaggio.

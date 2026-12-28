@@ -1,5 +1,7 @@
 # Release mobile Android e iOS
 
+Usare il [registro delle funzionalità](FUNZIONALITA.md#rilasci) per verificare il perimetro della candidatura, associare build e commit e registrare la disponibilità confermata per ciascun canale.
+
 Stato: progetto Expo `@alexiit33/barber-and-dragons-mobile` collegato (ID `20cc1c5a-482a-49fd-bf41-cb5f86592eb7`). Firebase Android/FCM V1, firma Android e ambiente preview configurati. Build APK cloud completata con successo: `962faf0b-7568-400d-9613-8b73288d259b`. Backend e scheduler distribuiti dopo approvazione. Nessuna pubblicazione store.
 
 ## Configurazione presente

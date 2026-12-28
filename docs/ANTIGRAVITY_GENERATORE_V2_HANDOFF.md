@@ -4,6 +4,8 @@ Data: 1 novembre 2026. Repository locale: `/Users/alessandropetricciuolo/Desktop
 
 ## Obiettivo e decisioni già prese
 
+Per interventi e commit seguire la regola sul registro in [AGENTS.md](../AGENTS.md#registro-delle-funzionalità). Consultare [Funzionalità e rilasci](FUNZIONALITA.md#personaggi-e-regole) e aggiornare le voci del generatore interessate insieme al codice.
+
 Completare il motore di stampa V2 per tutte le 13 classi, una classe alla volta a partire dal PDF che Alessandro allega. Il generatore precedente è funzionale: conservarlo. La priorità attuale è la correttezza di contenuti, scelte e statistiche; la sistemazione definitiva della grafica verrà dopo.
 
 Il PDF serve soprattutto per la stampa e può essere rigenerato quando cambia il personaggio. Non creare 13 PDF compilabili, nuovi template statici separati, servizi AI o una nuova architettura. Usare il renderer e gli elementi fantasy comuni già presenti. Mantenere logo B&D in alto a sinistra, struttura a tre colonne nella prima pagina e tabella degli incantesimi con la struttura attuale nelle pagine successive.

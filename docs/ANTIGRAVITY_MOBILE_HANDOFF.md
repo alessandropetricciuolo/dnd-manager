@@ -6,6 +6,8 @@ Preparato il 22 novembre 2026. I riscontri sui servizi live e sulla preview Andr
 
 ## Prodotto e perimetro
 
+Per interventi e commit seguire la regola sul registro in [AGENTS.md](../AGENTS.md#registro-delle-funzionalità). Consultare e aggiornare [Funzionalità e rilasci](FUNZIONALITA.md), riportando gli ID nel resoconto e nelle candidature delle build.
+
 L'app è il companion delle campagne D&D 5e della community Barber & Dragons. Per il giocatore il percorso centrale è trovare una sessione, prenotare, usare la scheda e comunicare con il GM. Per il GM è gestire il tavolo e controllare dal telefono il GM Screen sul PC. Conservare la navigazione per ruolo, la palette attuale, i flussi web e la compatibilità con le schede salvate. Iniziativa, audio, presenze e XP vanno verificati nei percorsi già disponibili. Nel flusso di dettatura per le sessioni Long il GM Screen resta responsabile della proposta e dell'applicazione, con testo modificabile e conferma esplicita.
 
 Prima di intervenire leggere `AGENTS.md`, [PRODUCT.md](../PRODUCT.md) e lo stato Git. Al momento dell'audit erano presenti modifiche estranee in `docs/ANTIGRAVITY_GENERATORE_V2_HANDOFF.md` e i file locali `AGENTS.md` e `PRODUCT.md` risultavano non tracciati. Preservare quelle modifiche. Questa consegna definisce il lavoro tecnico da proporre ad Alessandro. Migrazioni live, deploy, build cloud con consumo di quota, invii agli store e rollout richiedono autorizzazione nel relativo incarico.

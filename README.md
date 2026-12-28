@@ -1,5 +1,7 @@
 # Barber & Dragons — D&D Campaign Manager
 
+[Registro delle funzionalità e rilasci](docs/FUNZIONALITA.md)
+
 Piattaforma web per la gestione di campagne D&D 5e: Wiki per i giocatori, strumento di gestione per i Master.
 
 ## Tech Stack
