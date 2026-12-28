@@ -23,6 +23,8 @@ import { JoinLongCampaignButton } from "@/components/campaigns/join-long-campaig
 import { LongRegistrationsToggle } from "@/components/campaigns/long-registrations-toggle";
 import { CampaignPartyMembersPanel } from "@/components/campaigns/campaign-party-members-panel";
 import { DaggerheartComingSoon } from "@/components/daggerheart/daggerheart-coming-soon";
+import { DaggerheartCharactersSection } from "@/components/daggerheart/characters-section";
+import { listDaggerheartCharacters } from "@/app/campaigns/daggerheart-actions";
 import { isDaggerheart } from "@/lib/game-system";
 import { GmHomepage } from "@/components/gm/gm-homepage";
 import { GmScreenLauncher } from "@/components/gm/gm-screen-launcher";
@@ -260,7 +262,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
   const showMappeTab = isGmOrAdmin ? !isTorneo : isLongCampaign;
 
   let hasAssignedCharacter = false;
-  if (!isDh && shouldResolvePlayerDefaultTab(requestedTab, isGmOrAdmin, showMissionsTab, showMappeTab)) {
+  if (shouldResolvePlayerDefaultTab(requestedTab, isGmOrAdmin, showMissionsTab, showMappeTab)) {
     const { data: assignedCharacter } = await supabase
       .from("campaign_characters")
       .select("id")
@@ -410,6 +412,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
     ? await getCampaignCharacters(id)
     : { success: true as const, data: [] };
   const characters = charsResult.success ? charsResult.data ?? [] : [];
+  const dhCharacters = renderPgTab && isDh ? await listDaggerheartCharacters(id) : null;
   let characterAssignees = eligiblePlayers;
   if (canAssignMasters && gmAdminUsers.length > 0) {
     const assigneesById = new Map(eligiblePlayers.map((player) => [player.id, player]));
@@ -811,7 +814,13 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
           }
           pgContent={
             renderPgTab && isDh ? (
-              <DaggerheartComingSoon />
+              <DaggerheartCharactersSection
+                campaignId={campaign.id}
+                list={dhCharacters?.success ? dhCharacters.data : null}
+                error={dhCharacters && !dhCharacters.success ? dhCharacters.error : undefined}
+                players={characterAssignees}
+                isGm={isGmOrAdmin}
+              />
             ) : renderPgTab ? (
               <CharactersSection
               campaignId={campaign.id}

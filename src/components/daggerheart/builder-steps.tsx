@@ -1,0 +1,318 @@
+"use client";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { findEntry, TRAITS, type DhCatalog, type DhEntryKind, type DhEntryOf, type Feature } from "@/lib/daggerheart/catalog";
+import { MAX_LEVEL, type DhChoices } from "@/lib/daggerheart/choices";
+import type { Derived } from "@/lib/daggerheart/derive";
+import { headingClass, panelClass, signed, TRAIT_LABELS } from "./sheet";
+
+export type StepProps = {
+  catalog: DhCatalog;
+  choices: DhChoices;
+  update: (patch: Partial<DhChoices>) => void;
+};
+
+export const tierOfLevel = (level: number) => (level >= 5 ? 3 : level >= 2 ? 2 : 1);
+
+export function entriesOf<K extends DhEntryKind>(catalog: DhCatalog, kind: K): DhEntryOf<K>[] {
+  return catalog.entries
+    .filter((e): e is DhEntryOf<K> => e.kind === kind)
+    .sort((a, b) => a.name.localeCompare(b.name, "it"));
+}
+
+/** Carte dei domini della classe fino a `maxLevel`. */
+export function classCards(catalog: DhCatalog, classSlug: string, maxLevel: number) {
+  const domains: string[] = findEntry(catalog, "class", classSlug)?.data.domains ?? [];
+  return entriesOf(catalog, "domain_card")
+    .filter((c) => domains.includes(c.data.domain) && c.data.level <= maxLevel)
+    .sort((a, b) => a.data.level - b.data.level);
+}
+
+type Option = { value: string; label: string; disabled?: boolean };
+
+export function SelectField({
+  label,
+  value,
+  options,
+  onChange,
+  placeholder = "Scegli…",
+}: {
+  label: string;
+  value: string;
+  options: Option[];
+  onChange: (value: string) => void;
+  placeholder?: string;
+}) {
+  const known = options.some((o) => o.value === value);
+  return (
+    <label className="block min-w-0 text-sm text-barber-paper/85">
+      <span className="mb-1 block">{label}</span>
+      <select
+        className="h-10 w-full min-w-0 rounded-md border border-barber-gold/30 bg-barber-dark px-2 text-sm text-barber-paper"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        <option value="">{placeholder}</option>
+        {!known && value ? <option value={value}>Scelta non più valida</option> : null}
+        {options.map((o) => (
+          <option key={o.value} value={o.value} disabled={o.disabled}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+export function FeatureList({ features }: { features: (Feature | undefined)[] }) {
+  return (
+    <ul className="space-y-1 text-sm text-barber-paper/75">
+      {features.map((f) => (f ? <li key={f.name}><strong>{f.name}.</strong> {f.text}</li> : null))}
+    </ul>
+  );
+}
+
+export function CardSelect({
+  catalog,
+  label,
+  value,
+  cards,
+  taken = [],
+  onChange,
+}: {
+  catalog: DhCatalog;
+  label: string;
+  value: string;
+  cards: DhEntryOf<"domain_card">[];
+  taken?: string[];
+  onChange: (slug: string) => void;
+}) {
+  const selected = findEntry(catalog, "domain_card", value);
+  return (
+    <div className="space-y-1">
+      <SelectField
+        label={label}
+        value={value}
+        onChange={onChange}
+        options={cards.map((c) => ({
+          value: c.slug,
+          label: `${c.name} (${c.data.domain} ${c.data.level})`,
+          disabled: c.slug !== value && taken.includes(c.slug),
+        }))}
+      />
+      {selected ? (
+        <p className="whitespace-pre-line text-sm text-barber-paper/70">
+          Richiamo {selected.data.recallCost}. {selected.data.text}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+const names = (list: { slug: string; name: string }[]) => list.map((e) => ({ value: e.slug, label: e.name }));
+
+export function ClassStep({ catalog, choices, update }: StepProps) {
+  const subclass = findEntry(catalog, "subclass", choices.subclassSlug);
+  const extra = choices.levelUps.some((up) => up.level > choices.level);
+  return (
+    <div className="space-y-3">
+      <SelectField
+        label="Livello finale"
+        value={String(choices.level)}
+        onChange={(v) => v && update({ level: Number(v) })}
+        options={Array.from({ length: MAX_LEVEL }, (_, i) => ({ value: String(i + 1), label: `Livello ${i + 1}` }))}
+      />
+      {extra ? (
+        <Button type="button" variant="outline" size="sm" onClick={() => update({ levelUps: choices.levelUps.filter((u) => u.level <= choices.level) })}>
+          Scarta le scelte dei livelli superiori
+        </Button>
+      ) : null}
+      <SelectField label="Classe" value={choices.classSlug} options={names(entriesOf(catalog, "class"))} onChange={(classSlug) => update({ classSlug })} />
+      <SelectField
+        label="Sottoclasse"
+        value={choices.subclassSlug}
+        options={names(entriesOf(catalog, "subclass").filter((s) => s.data.classSlug === choices.classSlug))}
+        onChange={(subclassSlug) => update({ subclassSlug })}
+      />
+      {subclass ? <FeatureList features={subclass.data.base} /> : null}
+    </div>
+  );
+}
+
+export function HeritageStep({ catalog, choices, update }: StepProps) {
+  return (
+    <div className="space-y-3">
+      <SelectField label="Origine" value={choices.ancestrySlug} options={names(entriesOf(catalog, "ancestry"))} onChange={(ancestrySlug) => update({ ancestrySlug })} />
+      <FeatureList features={findEntry(catalog, "ancestry", choices.ancestrySlug)?.data.features ?? []} />
+      <SelectField label="Comunità" value={choices.communitySlug} options={names(entriesOf(catalog, "community"))} onChange={(communitySlug) => update({ communitySlug })} />
+      <FeatureList features={findEntry(catalog, "community", choices.communitySlug)?.data.features ?? []} />
+    </div>
+  );
+}
+
+export function IdentityStep({ catalog, choices, update, onPortrait }: StepProps & { onPortrait: (file: File | null) => void }) {
+  const klass = findEntry(catalog, "class", choices.classSlug);
+  const area = (field: "description" | "background" | "bonds", label: string, questions: string[] = []) => (
+    <div className="space-y-1">
+      <Label htmlFor={`dh-${field}`}>{label}</Label>
+      {questions.length ? (
+        <ul className="list-inside list-disc text-sm text-barber-paper/60">
+          {questions.map((q) => <li key={q}>{q}</li>)}
+        </ul>
+      ) : null}
+      <Textarea id={`dh-${field}`} maxLength={4000} rows={4} value={choices[field]} onChange={(e) => update({ [field]: e.target.value })} />
+    </div>
+  );
+  return (
+    <div className="space-y-3">
+      <div className="space-y-1">
+        <Label htmlFor="dh-name">Nome</Label>
+        <Input id="dh-name" maxLength={100} value={choices.name} onChange={(e) => update({ name: e.target.value })} />
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor="dh-pronouns">Pronomi</Label>
+        <Input id="dh-pronouns" maxLength={100} value={choices.pronouns} onChange={(e) => update({ pronouns: e.target.value })} />
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor="dh-image">Ritratto (facoltativo, non salvato nella bozza)</Label>
+        <Input id="dh-image" type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={(e) => onPortrait(e.target.files?.[0] ?? null)} />
+      </div>
+      {area("description", "Descrizione")}
+      {area("background", "Background", klass?.data.backgroundQuestions)}
+      {area("bonds", "Legami", klass?.data.bonds)}
+    </div>
+  );
+}
+
+export function TraitsStep({ catalog, choices, update }: StepProps) {
+  const klass = findEntry(catalog, "class", choices.classSlug);
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-barber-paper/70">Assegna i valori −1, 0, 0, +1, +1, +2.</p>
+      <Button type="button" variant="outline" size="sm" disabled={!klass} onClick={() => klass && update({ traits: { ...klass.data.suggestedTraits } })}>
+        Proponi
+      </Button>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        {TRAITS.map((trait) => (
+          <SelectField
+            key={trait}
+            label={TRAIT_LABELS[trait]}
+            value={String(choices.traits[trait])}
+            options={[-1, 0, 1, 2].map((v) => ({ value: String(v), label: signed(v) }))}
+            onChange={(v) => v && update({ traits: { ...choices.traits, [trait]: Number(v) } })}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function EquipmentStep({ catalog, choices, update }: StepProps) {
+  const tier = tierOfLevel(choices.level);
+  const spellcaster = !!findEntry(catalog, "subclass", choices.subclassSlug)?.data.spellcastTrait;
+  const weapons = (slot: "primary" | "secondary", current: string | null) =>
+    entriesOf(catalog, "weapon")
+      .filter((w) => w.slug === current || (w.data.slot === slot && w.data.tier <= tier && (spellcaster || w.data.damageType === "physical")))
+      .sort((a, b) => a.data.tier - b.data.tier)
+      .map((w) => ({
+        value: w.slug,
+        label: `${w.name} · R${w.data.tier} · ${w.data.die}${w.data.bonus ? signed(w.data.bonus) : ""} · ${w.data.burden === 2 ? "due mani" : "una mano"}`,
+      }));
+  return (
+    <div className="space-y-3">
+      <SelectField label="Arma primaria" value={choices.primaryWeapon} options={weapons("primary", choices.primaryWeapon)} onChange={(primaryWeapon) => update({ primaryWeapon })} />
+      <FeatureList features={[findEntry(catalog, "weapon", choices.primaryWeapon)?.data.feature]} />
+      <SelectField
+        label="Arma secondaria"
+        placeholder="Nessuna"
+        value={choices.secondaryWeapon ?? ""}
+        options={weapons("secondary", choices.secondaryWeapon)}
+        onChange={(v) => update({ secondaryWeapon: v || null })}
+      />
+      <FeatureList features={[findEntry(catalog, "weapon", choices.secondaryWeapon ?? "")?.data.feature]} />
+      <SelectField
+        label="Armatura"
+        value={choices.armor}
+        options={entriesOf(catalog, "armor")
+          .filter((a) => a.slug === choices.armor || a.data.tier <= tier)
+          .sort((a, b) => a.data.tier - b.data.tier)
+          .map((a) => ({ value: a.slug, label: `${a.name} · R${a.data.tier} · soglie ${a.data.major}/${a.data.severe} · armatura ${a.data.score}` }))}
+        onChange={(armor) => update({ armor })}
+      />
+      <FeatureList features={[findEntry(catalog, "armor", choices.armor)?.data.feature]} />
+    </div>
+  );
+}
+
+export function ExperiencesStep({ catalog, choices, update }: StepProps) {
+  const cards = classCards(catalog, choices.classSlug, 1);
+  const pair = (value: [string, string], index: number, next: string): [string, string] =>
+    index === 0 ? [next, value[1]] : [value[0], next];
+  return (
+    <div className="space-y-3">
+      {[0, 1].map((i) => (
+        <div key={i} className="space-y-1">
+          <Label htmlFor={`dh-exp-${i}`}>Esperienza {i + 1} (+2)</Label>
+          <Input id={`dh-exp-${i}`} maxLength={100} value={choices.experiences[i]} onChange={(e) => update({ experiences: pair(choices.experiences, i, e.target.value) })} />
+        </div>
+      ))}
+      {[0, 1].map((i) => (
+        <CardSelect
+          key={i}
+          catalog={catalog}
+          label={`Carta dominio ${i + 1}`}
+          value={choices.cards[i]}
+          cards={cards}
+          taken={choices.cards}
+          onChange={(slug) => update({ cards: pair(choices.cards, i, slug) })}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** Dotazione e riserva. Il riepilogo dei valori è sempre visibile sopra i passi. */
+export function SummaryStep({ catalog, choices, update, derived }: StepProps & { derived: Derived | null }) {
+  const owned = derived ? [...derived.loadout, ...derived.vault] : [];
+  const stale = choices.vault.some((slug) => !owned.includes(slug));
+  return (
+    <div className="space-y-3">
+      <section className={panelClass}>
+        <h3 className={headingClass}>Dotazione ({derived?.loadout.length ?? 0}/5) e riserva</h3>
+        <ul className="mt-2 space-y-2">
+          {owned.map((slug) => (
+            <li key={slug}>
+              <label className="flex items-center gap-2 text-sm text-barber-paper/85">
+                <input
+                  type="checkbox"
+                  className="h-5 w-5 shrink-0"
+                  checked={choices.vault.includes(slug)}
+                  onChange={(e) => update({ vault: e.target.checked ? [...choices.vault, slug] : choices.vault.filter((s) => s !== slug) })}
+                />
+                <span>{findEntry(catalog, "domain_card", slug)?.name ?? "Carta non presente nel catalogo"} · in riserva</span>
+              </label>
+            </li>
+          ))}
+          {owned.length === 0 ? <li className="text-sm text-barber-paper/60">Nessuna carta scelta.</li> : null}
+        </ul>
+        {derived && stale ? (
+          <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => update({ vault: choices.vault.filter((s) => owned.includes(s)) })}>
+            Togli dalla riserva le carte non possedute
+          </Button>
+        ) : null}
+      </section>
+      {derived ? (
+        <section className={panelClass}>
+          <h3 className={headingClass}>Armi ed Esperienze</h3>
+          <ul className="mt-2 text-sm text-barber-paper/85">
+            {derived.weapons.map((w) => <li key={w.slug}>{w.name}: danni {w.damage}</li>)}
+            {derived.experiences.map((e, i) => <li key={i}>{e.name || "Esperienza senza nome"} {signed(e.bonus)}</li>)}
+          </ul>
+        </section>
+      ) : null}
+    </div>
+  );
+}
