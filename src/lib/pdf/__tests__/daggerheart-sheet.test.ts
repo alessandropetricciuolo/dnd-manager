@@ -1,0 +1,63 @@
+// Solo dati inventati: la fixture non proviene da alcun manuale.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { inflateSync } from "node:zlib";
+import { PDFArray, PDFDocument, PDFRawStream } from "pdf-lib";
+import { usedEntries } from "@/lib/daggerheart/access";
+import { catalog, level1, level5 } from "@/lib/daggerheart/__tests__/fixture";
+import type { DhChoices } from "@/lib/daggerheart/choices";
+import { derive } from "@/lib/daggerheart/derive";
+import { renderDaggerheartSheet } from "@/lib/pdf/daggerheart-sheet";
+
+async function render(choices: DhChoices) {
+  const { derived } = derive(catalog, choices);
+  assert.ok(derived);
+  const entries = usedEntries(catalog, choices, derived);
+  assert.ok(entries);
+  const doc = await PDFDocument.load(await renderDaggerheartSheet({ choices, derived, entries }));
+  // Testo delle pagine: pdf-lib scrive ogni riga come stringa esadecimale seguita da Tj.
+  const text = doc.getPages().flatMap((page) => {
+    const contents = page.node.Contents();
+    const streams = contents instanceof PDFArray ? contents.asArray().map((ref) => doc.context.lookup(ref)) : [contents];
+    return streams.flatMap((stream) => {
+      assert.ok(stream instanceof PDFRawStream);
+      const source = inflateSync(Buffer.from(stream.contents)).toString("latin1");
+      return Array.from(source.matchAll(/<([0-9A-F]*)> Tj/g), (m) => Buffer.from(m[1], "hex").toString("latin1"));
+    });
+  }).join(" ");
+  return { pages: doc.getPageCount(), text };
+}
+
+test("due pagine per PG base", async () => {
+  const { pages, text } = await render(level1());
+  assert.equal(pages, 2);
+  for (const expected of ["Zeno di Prova", "Foglio tavolo", "Foglio preparazione", "Colpo finto", "Carta rosso 1.1"]) {
+    assert.ok(text.includes(expected), expected);
+  }
+  // Delle carte dominio si stampano nome, livello e costo, non il testo.
+  assert.ok(!text.includes("Testo finto. Carta"));
+});
+
+test("PG di livello 5 con riserva", async () => {
+  const { text } = await render(level5());
+  for (const expected of ["Specializzazione", "Spec finta", "Riserva", "Cantare"]) assert.ok(text.includes(expected), expected);
+  assert.ok(!text.includes("Maestria finta"));
+});
+
+test("testi lunghi e nomi accentati aggiungono pagine senza errori", async () => {
+  const long = (prefix: string, count: number) => Array.from({ length: count }, (_, i) => `${prefix}${i}`).join(" ");
+  const { pages, text } = await render(
+    level1({
+      name: "Éowÿn Àè’ìòù “la Lunghissima” di Valle Profonda e delle Sette Colline Ventose 🐉",
+      experiences: [long("esperienza", 9), "Ω≈ç" + "x".repeat(90)],
+      description: long("aspetto", 300),
+      background: long("storia", 390),
+      bonds: `${long("legame", 300)}\n\n\tfine-legami`,
+    })
+  );
+  assert.ok(pages > 2);
+  for (const expected of ["Éowÿn", "Ventose", "esperienza8", "aspetto299", "storia389", "legame299", "fine-legami"]) {
+    assert.ok(text.includes(expected), expected);
+  }
+  assert.equal(text.split("x").length - 1 >= 90, true);
+});
