@@ -7,7 +7,12 @@ import { syncCampaignMetaToCampaignMemory } from "@/lib/campaign-memory-indexer"
 import { uploadToTelegram } from "@/lib/telegram-storage";
 import { parseSafeExternalUrl } from "@/lib/security/url";
 import { CAMPAIGN_TYPE_VALUES, type CampaignType } from "@/lib/campaign-type";
-import { gameSystemIdOf, isValidSystemFormat, parseGameSystem } from "@/lib/game-system";
+import {
+  DAGGERHEART_FORMAT_ERROR,
+  gameSystemIdOf,
+  isValidSystemFormat,
+  parseGameSystem,
+} from "@/lib/game-system";
 
 export type CreateCampaignResult = {
   success: boolean;
@@ -43,11 +48,8 @@ export async function createCampaign(
   if (!gameSystem) {
     return { success: false, message: "Sistema di gioco non valido." };
   }
-  if (!isValidSystemFormat(gameSystem, type) || (gameSystem === "daggerheart" && isLongCampaign)) {
-    return {
-      success: false,
-      message: "Per ora Daggerheart è disponibile solo come One Shot.",
-    };
+  if (!isValidSystemFormat(gameSystem, type, isLongCampaign)) {
+    return { success: false, message: DAGGERHEART_FORMAT_ERROR };
   }
 
   try {

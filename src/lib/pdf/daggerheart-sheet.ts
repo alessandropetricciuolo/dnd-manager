@@ -4,12 +4,15 @@
 // né rimpicciolito: quello che non sta in un foglio prosegue nel successivo.
 import { LineCapStyle, PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
 import { TRAITS, type DhEntry, type DhEntryKind, type DhEntryOf, type Feature } from "@/lib/daggerheart/catalog";
-import type { DhChoices } from "@/lib/daggerheart/choices";
-import type { Derived } from "@/lib/daggerheart/derive";
+import type { SheetChoices, SheetDerived } from "@/lib/daggerheart/derive";
+import type { DhManual } from "@/lib/daggerheart/manual";
 import { beastformLines, TRAIT_LABELS } from "@/lib/daggerheart/describe";
 import { sanitizeTextForStandardPdfFont } from "@/lib/pdf/winansi-text";
 
-export type DaggerheartSheetPdfInput = { choices: DhChoices; derived: Derived; entries: DhEntry[] };
+/** `manual` è presente per le schede trascritte: i valori `null` si stampano come mancanti, da completare a matita. */
+export type DaggerheartSheetPdfInput = { choices: SheetChoices; derived: SheetDerived; entries: DhEntry[]; manual?: DhManual };
+
+const DASH = "—";
 
 const SUBCLASS_TIER_LABELS = { base: "Base", specialization: "Specializzazione", mastery: "Maestria" } as const;
 const HOPE_SLOTS = 6;
@@ -24,7 +27,8 @@ const MUTED = rgb(0.32, 0.32, 0.32);
 const RULE = rgb(0.65, 0.65, 0.65);
 const WHITE = rgb(1, 1, 1);
 
-const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+const signed = (n: number | null) => (n === null ? DASH : n > 0 ? `+${n}` : `${n}`);
+const shown = (n: number | null) => (n === null ? DASH : String(n));
 
 /** A capo per parole; le parole più larghe della colonna si spezzano per caratteri. */
 function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
@@ -244,15 +248,16 @@ class Sheet {
   }
 
   /** Caselle a rombo da segnare a matita, al massimo 12 per riga. Ritorna l'altezza occupata. */
-  track(label: string, count: number, x: number, note = "") {
+  track(label: string, total: number | null, x: number, note = "") {
+    const count = total ?? 0;
     const perRow = 12;
     const start = x + 76;
     this.draw(label, x, this.y - 12, { size: 9.5, bold: true });
     for (let i = 0; i < count; i++) {
       this.diamond(start + 7 + (i % perRow) * 17.5, this.y - 8.5 - Math.floor(i / perRow) * 17, 7.5, false);
     }
-    if (count === 0) this.draw("nessuna casella", start, this.y - 12, { size: 8.5, color: MUTED });
-    if (note) this.draw(note, start + 6 + Math.min(count, perRow) * 17.5, this.y - 11.5, { size: 8, color: MUTED });
+    if (count === 0) this.draw(total === null ? "non compilato" : "nessuna casella", start, this.y - 12, { size: 8.5, color: MUTED });
+    if (note && total !== null) this.draw(note, start + 6 + Math.min(count, perRow) * 17.5, this.y - 11.5, { size: 8, color: MUTED });
     const height = Math.max(1, Math.ceil(count / perRow)) * 17 + 4;
     this.y -= height;
     return height;
@@ -282,7 +287,7 @@ class Sheet {
 }
 
 export async function renderDaggerheartSheet(input: DaggerheartSheetPdfInput): Promise<Uint8Array> {
-  const { choices, derived, entries } = input;
+  const { choices, derived, entries, manual } = input;
   const find = <K extends DhEntryKind>(kind: K, slug: string | null) =>
     entries.find((e): e is DhEntryOf<K> => e.kind === kind && e.slug === slug);
 
@@ -291,7 +296,12 @@ export async function renderDaggerheartSheet(input: DaggerheartSheetPdfInput): P
   const ancestry = find("ancestry", choices.ancestrySlug);
   const community = find("community", choices.communitySlug);
   const armor = choices.armor ? find("armor", choices.armor) : undefined;
-  if (!klass || !subclass || !ancestry || !community || (choices.armor !== null && !armor)) {
+  // Una scheda trascritta può non avere sottoclasse, origine, comunità o armatura: mancano solo se indicate e assenti.
+  const absent = (slug: string | null, entry: unknown) => !!slug && !entry;
+  if (
+    !klass || absent(choices.subclassSlug, subclass) || absent(choices.ancestrySlug, ancestry) ||
+    absent(choices.communitySlug, community) || absent(choices.armor, armor)
+  ) {
     throw new Error("Voci di catalogo mancanti per la scheda Daggerheart.");
   }
 
@@ -326,12 +336,13 @@ export async function renderDaggerheartSheet(input: DaggerheartSheetPdfInput): P
     [choices.name, { size: 23, serif: true }, 25],
   ];
   if (choices.pronouns.trim()) identity.push([choices.pronouns, { size: 8.5, italic: true }, 11]);
+  const tierLabel = derived.subclassTier ? ` (${SUBCLASS_TIER_LABELS[derived.subclassTier]})` : "";
   identity.push(
-    [`${klass.name}  -  ${subclass.name} (${SUBCLASS_TIER_LABELS[derived.subclassTier]})`, { size: 10, bold: true }, 14],
+    [`${klass.name}  -  ${subclass ? `${subclass.name}${tierLabel}` : "sottoclasse non compilata"}`, { size: 10, bold: true }, 14],
     ...(secondClass && secondSubclass
       ? [[`Multiclasse: ${secondClass.name}  -  ${secondSubclass.name} (${multi!.domain})`, { size: 9.5, bold: true }, 13] as [string, TextStyle, number]]
       : []),
-    [`Retaggio: ${ancestry.name}  -  ${community.name}`, { size: 9.5 }, 12]
+    [`Retaggio: ${ancestry?.name ?? DASH}  -  ${community?.name ?? DASH}`, { size: 9.5 }, 12]
   );
   if (spellcast) identity.push([`Tratto da Incantatore: ${spellcast}`, { size: 9 }, 12]);
   const rows = identity.flatMap(([text, style, step]) =>
@@ -380,7 +391,7 @@ export async function renderDaggerheartSheet(input: DaggerheartSheetPdfInput): P
   sheet.heading("Risorse", rightX, WIDTH - MARGIN - rightX);
 
   sheet.y -= 24;
-  const stats: [string, number][] = [
+  const stats: [string, number | null][] = [
     ["Evasione", derived.evasion],
     ["Soglia Maggiore", derived.thresholds.major],
     ["Soglia Grave", derived.thresholds.severe],
@@ -388,25 +399,35 @@ export async function renderDaggerheartSheet(input: DaggerheartSheetPdfInput): P
     ["Competenza", derived.proficiency],
   ];
   for (const [label, value] of stats) {
-    sheet.entry(label, String(value), MARGIN, leftWidth, sheet.y - 11);
+    sheet.entry(label, shown(value), MARGIN, leftWidth, sheet.y - 11);
     sheet.y -= 17;
   }
   sheet.y -= 3;
+  const { major, severe } = derived.thresholds;
   sheet.paragraph(
-    `Danni subiti: sotto ${derived.thresholds.major} segna 1 PF; da ${derived.thresholds.major} segna 2 PF; ` +
-      `da ${derived.thresholds.severe} segna 3 PF.`,
+    major === null || severe === null
+      ? "Soglie di danno non compilate."
+      : `Danni subiti: sotto ${major} segna 1 PF; da ${major} segna 2 PF; da ${severe} segna 3 PF.`,
     { size: 8, color: MUTED }, MARGIN, leftWidth
   );
   const leftBottom = sheet.y;
 
   sheet.y = columnsTop - 24;
-  sheet.track("Punti Ferita", derived.hp, rightX);
-  sheet.track("Stress", derived.stress, rightX);
-  sheet.track("Speranza", derived.hopeMax ?? HOPE_SLOTS, rightX, `si parte con ${derived.hope}`);
-  sheet.track("Armatura", derived.armorScore, rightX);
+  const marked = (value: number | null | undefined) =>
+    value === null || value === undefined ? "" : `segnate: ${value}`;
+  sheet.track("Punti Ferita", derived.hp, rightX, marked(manual?.current.hpMarked));
+  sheet.track("Stress", derived.stress, rightX, marked(manual?.current.stressMarked));
+  sheet.track(
+    "Speranza",
+    derived.hopeMax ?? HOPE_SLOTS,
+    rightX,
+    derived.hope === null ? "" : manual ? `sulla scheda: ${derived.hope}` : `si parte con ${derived.hope}`
+  );
+  sheet.track("Armatura", derived.armorScore, rightX, marked(manual?.current.armorMarked));
   sheet.y = Math.min(sheet.y, leftBottom) - 2;
 
   sheet.section("Esperienze", 34);
+  if (!derived.experiences.length) sheet.paragraph("Non compilate.", { color: MUTED });
   for (const experience of derived.experiences) {
     sheet.row([signed(experience.bonus), experience.name], [40, CONTENT - 40], { size: 10 });
   }
@@ -416,9 +437,15 @@ export async function renderDaggerheartSheet(input: DaggerheartSheetPdfInput): P
   sheet.row(["Arma", "Tratto", "Portata", "Danni", "Mani"], widths, { size: 8, bold: true });
   for (const weapon of derived.weapons) {
     const data = find("weapon", weapon.slug)?.data;
-    const type = data?.damageType === "magic" ? "magico" : "fisico";
+    const type = data ? (data.damageType === "magic" ? " magico" : " fisico") : "";
     sheet.row(
-      [weapon.name, TRAIT_LABELS[weapon.trait], weapon.range, `${weapon.damage} ${type}`, String(weapon.burden)],
+      [
+        weapon.name || DASH,
+        weapon.trait ? TRAIT_LABELS[weapon.trait] : DASH,
+        weapon.range || DASH,
+        weapon.damage ? `${weapon.damage}${type}` : DASH,
+        shown(weapon.burden),
+      ],
       widths
     );
     if (data?.feature) sheet.note(data.feature);
@@ -427,7 +454,9 @@ export async function renderDaggerheartSheet(input: DaggerheartSheetPdfInput): P
     [
       armor
         ? `Armatura: ${armor.name} (soglie base ${armor.data.major} / ${armor.data.severe}, punteggio ${armor.data.score})`
-        : "Armatura: nessuna",
+        : choices.armor === null
+          ? "Armatura: nessuna"
+          : `Armatura: ${manual?.armorName.trim() || "non compilata"}`,
     ],
     [CONTENT]
   );
@@ -448,17 +477,17 @@ export async function renderDaggerheartSheet(input: DaggerheartSheetPdfInput): P
   sheet.section("Privilegi", 40);
   for (const feature of klass.data.features) sheet.feature(feature, klass.name);
   const subclassTiers = (["base", "specialization", "mastery"] as const).slice(
-    0, ["base", "specialization", "mastery"].indexOf(derived.subclassTier) + 1
+    0, ["base", "specialization", "mastery"].indexOf(derived.subclassTier ?? "base") + 1
   );
-  for (const tier of subclassTiers) {
-    for (const feature of subclass.data[tier]) sheet.feature(feature, `${subclass.name}, ${SUBCLASS_TIER_LABELS[tier]}`);
+  for (const tier of subclass ? subclassTiers : []) {
+    for (const feature of subclass!.data[tier]) sheet.feature(feature, `${subclass!.name}, ${SUBCLASS_TIER_LABELS[tier]}`);
   }
   if (secondClass && secondSubclass) {
     for (const feature of secondClass.data.features) sheet.feature(feature, `${secondClass.name} (multiclasse)`);
     for (const feature of secondSubclass.data.base) sheet.feature(feature, `${secondSubclass.name}, Base (multiclasse)`);
   }
-  for (const feature of ancestry.data.features) sheet.feature(feature, ancestry.name);
-  for (const feature of community.data.features) sheet.feature(feature, community.name);
+  for (const feature of ancestry?.data.features ?? []) sheet.feature(feature, ancestry!.name);
+  for (const feature of community?.data.features ?? []) sheet.feature(feature, community!.name);
 
   sheet.section("Carte dominio", 40);
   const cardWidths = [250, 100, 50, 60, CONTENT - 460];
@@ -479,9 +508,16 @@ export async function renderDaggerheartSheet(input: DaggerheartSheetPdfInput): P
   sheet.writingLines(1);
   sheet.ensure(20);
   sheet.y -= 17;
-  ["Manciate", "Borse", "Forzieri"].forEach((label, i) => {
+  (
+    [
+      ["Manciate", manual?.gold.handfuls],
+      ["Borse", manual?.gold.bags],
+      ["Forzieri", manual?.gold.chests],
+    ] as const
+  ).forEach(([label, value], i) => {
     const x = MARGIN + i * (CONTENT / 3);
-    sheet.draw(`${label} d'oro`, x, sheet.y + 3, { size: 8.5, bold: true });
+    const known = value !== null && value !== undefined;
+    sheet.draw(known ? `${label}: ${value}` : `${label} d'oro`, x, sheet.y + 3, { size: 8.5, bold: true });
     sheet.line(x + 85, sheet.y, x + CONTENT / 3 - 12, sheet.y);
   });
 
@@ -500,6 +536,15 @@ export async function renderDaggerheartSheet(input: DaggerheartSheetPdfInput): P
   }
   story("Storia", klass.data.backgroundQuestions, choices.background, 3);
   story("Legami", klass.data.bonds, choices.bonds, 3);
+
+  for (const [title, text] of [
+    ["Avanzamenti noti", manual?.advancements],
+    ["Appunti del Master", manual?.notes],
+  ] as const) {
+    if (!text?.trim()) continue;
+    sheet.section(title, 30);
+    sheet.paragraph(text.trim());
+  }
 
   // Solo nello spazio che resta: un foglio di soli appunti non serve.
   if (sheet.y - 57 >= BOTTOM) {
@@ -520,7 +565,7 @@ export async function renderDaggerheartSheet(input: DaggerheartSheetPdfInput): P
       { size: 8, bold: true },
     );
     sheet.row(
-      [String(companion.evasion), companion.attack || "-", companion.range, companion.damage],
+      [shown(companion.evasion), companion.attack || "-", companion.range || "-", companion.damage || "-"],
       [90, CONTENT - 290, 100, 100],
       { size: 10 },
     );

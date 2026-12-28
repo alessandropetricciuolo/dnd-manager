@@ -28,6 +28,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { updateCampaign } from "@/app/campaigns/actions";
 import { CAMPAIGN_TYPE_OPTIONS, type CampaignType } from "@/lib/campaign-type";
+import { isValidSystemFormat, type GameSystem } from "@/lib/game-system";
 
 export type CampaignForEdit = {
   id: string;
@@ -41,13 +42,16 @@ export type CampaignForEdit = {
 
 type EditCampaignDialogProps = {
   campaign: CampaignForEdit;
+  gameSystem?: GameSystem;
 };
 
-export function EditCampaignDialog({ campaign }: EditCampaignDialogProps) {
+export function EditCampaignDialog({ campaign, gameSystem = "dnd5e" }: EditCampaignDialogProps) {
   const [open, setOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [campaignType, setCampaignType] = useState<string>(campaign.type ?? "quest");
   const [isLongCampaign, setIsLongCampaign] = useState<boolean>(campaign.is_long_campaign ?? false);
+
+  const longAllowed = isValidSystemFormat(gameSystem, campaignType, true);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -57,7 +61,7 @@ export function EditCampaignDialog({ campaign }: EditCampaignDialogProps) {
     const formData = new FormData(form);
     formData.set("campaign_id", campaign.id);
     formData.set("type", campaignType);
-    formData.set("is_long_campaign", isLongCampaign ? "on" : "");
+    formData.set("is_long_campaign", isLongCampaign && longAllowed ? "on" : "");
 
     setIsLoading(true);
     try {
@@ -135,7 +139,12 @@ export function EditCampaignDialog({ campaign }: EditCampaignDialogProps) {
               </SelectTrigger>
               <SelectContent className="border-slate-700 bg-slate-900">
                 {CAMPAIGN_TYPE_OPTIONS.map((t) => (
-                  <SelectItem key={t.value} value={t.value} className="text-slate-50">
+                  <SelectItem
+                    key={t.value}
+                    value={t.value}
+                    disabled={!isValidSystemFormat(gameSystem, t.value)}
+                    className="text-slate-50"
+                  >
                     {t.label}
                   </SelectItem>
                 ))}
@@ -153,19 +162,21 @@ export function EditCampaignDialog({ campaign }: EditCampaignDialogProps) {
               disabled={isLoading}
             />
           </div>
-          <div className="flex items-center justify-between rounded-lg border border-slate-700 bg-slate-900/50 p-4">
-            <div className="space-y-0.5">
-              <Label htmlFor="edit-campaign-long" className="text-slate-50">Campagna lunga (Abilita Guida del Giocatore)</Label>
-              <p className="text-xs text-slate-400">Se attivo, potrai compilare la Bibbia di Campagna visibile ai giocatori.</p>
+          {longAllowed && (
+            <div className="flex items-center justify-between rounded-lg border border-slate-700 bg-slate-900/50 p-4">
+              <div className="space-y-0.5">
+                <Label htmlFor="edit-campaign-long" className="text-slate-50">Campagna lunga (Abilita Guida del Giocatore)</Label>
+                <p className="text-xs text-slate-400">Se attivo, potrai compilare la Bibbia di Campagna visibile ai giocatori.</p>
+              </div>
+              <Switch
+                id="edit-campaign-long"
+                checked={isLongCampaign}
+                onCheckedChange={setIsLongCampaign}
+                disabled={isLoading}
+              />
             </div>
-            <Switch
-              id="edit-campaign-long"
-              checked={isLongCampaign}
-              onCheckedChange={setIsLongCampaign}
-              disabled={isLoading}
-            />
-          </div>
-          {isLongCampaign && (
+          )}
+          {isLongCampaign && longAllowed && (
             <div className="space-y-2">
               <Label htmlFor="edit-campaign-primer">Bibbia di Campagna / Guida del Giocatore</Label>
               <Textarea

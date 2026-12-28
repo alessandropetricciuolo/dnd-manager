@@ -85,16 +85,23 @@ export function GroupPanel({
               {pc.hpMarked >= limits.hp ? (
                 <p className="text-sm font-bold text-[#e05353]">Ultimo PF segnato: fai scegliere la mossa finale.</p>
               ) : null}
-              <p className="text-xs text-[#ada28d]">
-                Soglie: maggiore {limits.major}, grave {limits.severe}
-              </p>
-              <DamageHelper
-                major={limits.major}
-                severe={limits.severe}
-                armorFree={limits.armor - pc.armorMarked}
-                disabled={disabled}
-                onApply={(amount, useArmor) => send({ type: "damage", target: { pc: member.id }, amount, useArmor })}
-              />
+              {limits.unknown ? (
+                <Avviso>Sulla scheda mancano: {limits.unknown.join(", ")}. Le caselle arrivano al massimo di regola.</Avviso>
+              ) : null}
+              {limits.noThresholds ? null : (
+                <>
+                  <p className="text-xs text-[#ada28d]">
+                    Soglie: maggiore {limits.major}, grave {limits.severe}
+                  </p>
+                  <DamageHelper
+                    major={limits.major}
+                    severe={limits.severe}
+                    armorFree={limits.armor - pc.armorMarked}
+                    disabled={disabled}
+                    onApply={(amount, useArmor) => send({ type: "damage", target: { pc: member.id }, amount, useArmor })}
+                  />
+                </>
+              )}
               <Field label="Note sul personaggio (visibili al giocatore)">
                 <textarea
                   key={pc.notes}

@@ -31,7 +31,12 @@ import { NameGeneratorField } from "@/components/name-generator/name-generator-f
 import { Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CAMPAIGN_TYPE_OPTIONS } from "@/lib/campaign-type";
-import { GAME_SYSTEM_LABELS, type GameSystem } from "@/lib/game-system";
+import {
+  DAGGERHEART_FORMAT_ERROR,
+  GAME_SYSTEM_LABELS,
+  isValidSystemFormat,
+  type GameSystem,
+} from "@/lib/game-system";
 
 type CreateCampaignDialogProps = {
   /** In sidebar collassata: solo icona, etichetta visibile al hover del menu. */
@@ -49,14 +54,18 @@ export function CreateCampaignDialog({ collapsibleSidebar = false }: CreateCampa
   const [isLongCampaign, setIsLongCampaign] = useState(false);
   const [titleValue, setTitleValue] = useState("");
   const isDaggerheart = gameSystem === "daggerheart";
+  const longAllowed = isValidSystemFormat(gameSystem, campaignType, true);
 
   function handleGameSystemChange(value: string) {
     const next = value as GameSystem;
     setGameSystem(next);
-    if (next === "daggerheart") {
-      setCampaignType("oneshot");
-      setIsLongCampaign(false);
-    }
+    if (!isValidSystemFormat(next, campaignType)) setCampaignType("oneshot");
+    if (!isValidSystemFormat(next, campaignType, isLongCampaign)) setIsLongCampaign(false);
+  }
+
+  function handleTypeChange(value: string) {
+    setCampaignType(value);
+    if (!isValidSystemFormat(gameSystem, value, isLongCampaign)) setIsLongCampaign(false);
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -67,7 +76,7 @@ export function CreateCampaignDialog({ collapsibleSidebar = false }: CreateCampa
     const formData = new FormData(form);
     formData.set("game_system", gameSystem);
     formData.set("type", campaignType);
-    formData.set("is_long_campaign", isLongCampaign && !isDaggerheart ? "on" : "");
+    formData.set("is_long_campaign", isLongCampaign && longAllowed ? "on" : "");
 
     setIsLoading(true);
     try {
@@ -157,7 +166,7 @@ export function CreateCampaignDialog({ collapsibleSidebar = false }: CreateCampa
             <Label htmlFor="campaign-type">Tipo campagna</Label>
             <Select
               value={campaignType}
-              onValueChange={setCampaignType}
+              onValueChange={handleTypeChange}
               disabled={isLoading}
             >
               <SelectTrigger
@@ -171,7 +180,7 @@ export function CreateCampaignDialog({ collapsibleSidebar = false }: CreateCampa
                   <SelectItem
                     key={t.value}
                     value={t.value}
-                    disabled={isDaggerheart && t.value !== "oneshot"}
+                    disabled={!isValidSystemFormat(gameSystem, t.value)}
                     className="text-barber-paper"
                   >
                     {t.label}
@@ -181,7 +190,7 @@ export function CreateCampaignDialog({ collapsibleSidebar = false }: CreateCampa
             </Select>
             {isDaggerheart && (
               <p className="text-xs text-amber-200/90">
-                Per ora Daggerheart è disponibile solo come One Shot.
+                {DAGGERHEART_FORMAT_ERROR}
               </p>
             )}
           </div>
@@ -195,7 +204,7 @@ export function CreateCampaignDialog({ collapsibleSidebar = false }: CreateCampa
               disabled={isLoading}
             />
           </div>
-          {!isDaggerheart && (
+          {longAllowed && (
             <div className="flex items-center justify-between rounded-lg border border-barber-gold/30 bg-barber-dark/80 p-4">
               <div className="space-y-0.5">
                 <Label htmlFor="campaign-long" className="text-barber-paper">Campagna lunga (Abilita Guida del Giocatore)</Label>
@@ -209,7 +218,7 @@ export function CreateCampaignDialog({ collapsibleSidebar = false }: CreateCampa
               />
             </div>
           )}
-          {isLongCampaign && !isDaggerheart && (
+          {isLongCampaign && longAllowed && (
             <div className="space-y-2">
               <Label htmlFor="campaign-primer">Bibbia di Campagna / Guida del Giocatore</Label>
               <Textarea

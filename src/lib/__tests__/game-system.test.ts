@@ -28,9 +28,15 @@ test("system ids map to the documented values", () => {
   assert.equal(gameSystemOf(null), "dnd5e");
 });
 
-test("Daggerheart only accepts the one-shot format", () => {
-  assert.equal(isValidSystemFormat("daggerheart", "oneshot"), true);
-  assert.equal(isValidSystemFormat("daggerheart", "quest"), false);
-  assert.equal(isValidSystemFormat("daggerheart", "long"), false);
-  assert.equal(isValidSystemFormat("dnd5e", "quest"), true);
+test("Daggerheart accepts one shot, quest and long, never torneo or a missing format", () => {
+  for (const type of ["oneshot", "quest", "long"]) assert.equal(isValidSystemFormat("daggerheart", type), true, type);
+  for (const type of ["torneo", null]) assert.equal(isValidSystemFormat("daggerheart", type), false);
+  assert.equal(isValidSystemFormat("dnd5e", "torneo"), true);
+});
+
+test("the long-campaign flag on Daggerheart is only valid with the long format", () => {
+  assert.equal(isValidSystemFormat("daggerheart", "long", true), true);
+  assert.equal(isValidSystemFormat("daggerheart", "oneshot", true), false);
+  assert.equal(isValidSystemFormat("daggerheart", "quest", true), false);
+  assert.equal(isValidSystemFormat("dnd5e", "quest", true), true);
 });

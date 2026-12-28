@@ -3,16 +3,24 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   canReadDhCharacter,
-  currentDerived,
   DH_CATALOG_MISSING_ERROR,
   isDaggerheartSnapshot,
-  parseDhSnapshot,
+  readDhSheet,
 } from "@/lib/daggerheart/access";
 import { loadDhCatalog } from "@/lib/daggerheart/catalog.server";
-import type { DhChoices } from "@/lib/daggerheart/choices";
-import type { Derived } from "@/lib/daggerheart/derive";
-import { clampScene, emptyScene, publicScene, type PcLimits, type SceneAction, type SceneState } from "@/lib/daggerheart/scene";
+import type { SheetChoices, SheetDerived } from "@/lib/daggerheart/derive";
+import { manualStart } from "@/lib/daggerheart/manual";
 import {
+  clampScene,
+  emptyScene,
+  publicScene,
+  type PcLimits,
+  type SceneAction,
+  type SceneCarry,
+  type SceneState,
+} from "@/lib/daggerheart/scene";
+import {
+  buildCarry,
   checkSceneSession,
   latestPcResources,
   limitsFromDerived,
@@ -30,11 +38,20 @@ export type DhScenePartyMember = {
   id: string;
   name: string;
   limits: PcLimits[string];
-  derived: Derived;
-  choices: DhChoices;
+  derived: SheetDerived;
+  choices: SheetChoices;
+  /** Risorse annotate sulla scheda trascritta. */
+  start?: ReturnType<typeof manualStart>;
 };
 
-export type DhScene = { revision: number; state: SceneState; readOnly: boolean; party: DhScenePartyMember[] };
+export type DhScene = {
+  revision: number;
+  state: SceneState;
+  readOnly: boolean;
+  party: DhScenePartyMember[];
+  /** Long: la Paura che l'apertura riprenderà; `null` se la partita parte dai presenti. */
+  carriedFear: number | null;
+};
 
 export type DhPublicScene = { fear: number | null; counters: { title: string; value: number }[] };
 
@@ -62,23 +79,25 @@ async function requireDhSession(campaignId: string, sessionId: string) {
   if (!viewer.isGmOrAdmin) return { error: "Solo il Master può usare la Regia." } as const;
   const { data: campaign } = await viewer.supabase
     .from("campaigns")
-    .select("game_system_id")
+    .select("game_system_id, type")
     .eq("id", campaignId)
     .maybeSingle();
   if (!campaign) return { error: "Campagna non trovata." } as const;
-  if (!isDaggerheart((campaign as { game_system_id?: string | null }).game_system_id)) {
+  const { game_system_id: systemId, type } = campaign as { game_system_id?: string | null; type?: string | null };
+  if (!isDaggerheart(systemId)) {
     return { error: "Questa campagna non usa Daggerheart." } as const;
   }
   const db = adminDb();
   const { data: session, error } = await db
     .from("sessions")
-    .select("campaign_id, status")
+    .select("campaign_id, status, party_id")
     .eq("id", sessionId)
     .maybeSingle();
   if (error) throw new Error(error.message);
   const check = checkSceneSession(session, campaignId);
   if (!check.ok) return { error: check.error } as const;
-  return { viewer, db, readOnly: check.readOnly } as const;
+  const partyId = (session as { party_id?: string | null }).party_id ?? null;
+  return { viewer, db, readOnly: check.readOnly, isLong: type === "long", partyId } as const;
 }
 
 async function readRow(db: SupabaseClient<any, any, any>, sessionId: string): Promise<SceneRow | null> {
@@ -107,11 +126,33 @@ async function readParty(
   const catalog = await loadDhCatalog(createSupabaseAdminClient());
   if (!catalog) return null;
   return rows.flatMap((row) => {
-    const snapshot = parseDhSnapshot(row.rules_snapshot);
-    if (!snapshot) return [];
-    const derived = currentDerived(catalog, snapshot);
-    return [{ id: row.id, name: row.name, limits: limitsFromDerived(derived), derived, choices: snapshot.choices }];
+    const sheet = readDhSheet(catalog, row.rules_snapshot);
+    if (!sheet) return [];
+    const { derived, choices } = sheet;
+    const start = sheet.mode === "manual" ? { start: manualStart(sheet.manual) } : {};
+    return [{ id: row.id, name: row.name, limits: limitsFromDerived(derived), derived, choices, ...start }];
   });
+}
+
+/** Solo Long: Paura e risorse lasciate dalle altre sessioni della campagna. One Shot e Quest partono pulite. */
+async function readCarry(
+  db: SupabaseClient<any, any, any>,
+  campaignId: string,
+  sessionId: string,
+  partyId: string | null,
+  party: DhScenePartyMember[]
+): Promise<SceneCarry> {
+  const { data, error } = await db
+    .from("dh_scene_states")
+    .select("state, sessions!inner(party_id)")
+    .eq("campaign_id", campaignId)
+    .neq("session_id", sessionId)
+    .order("updated_at", { ascending: false });
+  if (error) throw new Error(error.message);
+  const previous = ((data ?? []) as unknown as { state: SceneState; sessions: { party_id: string | null } }[]).map(
+    (row) => ({ state: row.state, partyId: row.sessions.party_id })
+  );
+  return buildCarry(previous, partyId, Object.fromEntries(party.map((p) => [p.id, p.start ?? {}])));
 }
 
 const limitsOf = (party: DhScenePartyMember[]): PcLimits => Object.fromEntries(party.map((p) => [p.id, p.limits]));
@@ -123,9 +164,14 @@ export async function getDhScene(campaignId: string, sessionId: string): Promise
     if ("error" in auth) return { success: false, error: auth.error! };
     const [row, party] = await Promise.all([readRow(auth.db, sessionId), readParty(auth.viewer, campaignId)]);
     if (!party) return { success: false, error: DH_CATALOG_MISSING_ERROR };
+    const carry =
+      auth.isLong && !row?.state.opened
+        ? await readCarry(auth.db, campaignId, sessionId, auth.partyId, party)
+        : undefined;
     return {
       success: true,
       data: {
+        carriedFear: carry?.fear ?? null,
         revision: row?.revision ?? 0,
         state: clampScene(row?.state ?? emptyScene(), limitsOf(party)),
         readOnly: auth.readOnly,
@@ -151,7 +197,12 @@ export async function applyDhSceneAction(
     const [row, party] = await Promise.all([readRow(auth.db, sessionId), readParty(auth.viewer, campaignId)]);
     if (!party) return { success: false, error: DH_CATALOG_MISSING_ERROR };
 
-    const plan = planSceneChange(row, revision, action, limitsOf(party));
+    // Il riporto serve solo quando un PG entra in scena.
+    const carry =
+      auth.isLong && (action?.type === "open" || action?.type === "setPresent")
+        ? await readCarry(auth.db, campaignId, sessionId, auth.partyId, party)
+        : undefined;
+    const plan = planSceneChange(row, revision, action, limitsOf(party), carry);
     if (!plan.ok) return { success: false, error: plan.error };
     const data = { revision: plan.revision, state: plan.state };
     if (!plan.write) return { success: true, data };
@@ -208,23 +259,26 @@ export async function getDhMyResources(characterId: string): Promise<CharResult<
       return { success: false, error: "Personaggio non trovato." };
     }
 
-    const db = adminDb();
-    // Solo sessioni ancora programmate: a partita chiusa non ci sono risorse correnti.
-    const { data: scenes, error } = await db
+    // Long: le risorse restano fra una sessione e l'altra. Altrimenti solo la partita in corso.
+    const { data: campaign } = await viewer.supabase.from("campaigns").select("type").eq("id", row.campaign_id).maybeSingle();
+    const isLong = (campaign as { type?: string | null } | null)?.type === "long";
+    let query = adminDb()
       .from("dh_scene_states")
       .select("state, sessions!inner(status)")
-      .eq("campaign_id", row.campaign_id)
-      .eq("sessions.status", "scheduled")
-      .order("updated_at", { ascending: false });
+      .eq("campaign_id", row.campaign_id);
+    if (!isLong) query = query.eq("sessions.status", "scheduled");
+    const { data: scenes, error } = await query.order("updated_at", { ascending: false });
     if (error) return failure("getDhMyResources", error);
     const states = (scenes ?? []).map((s) => s.state as SceneState);
-    if (!states.some((s) => s.present.includes(characterId))) return { success: true, data: null };
+    if (!states.some((s) => (isLong || s.present.includes(characterId)) && Object.hasOwn(s.pcs, characterId))) {
+      return { success: true, data: null };
+    }
 
-    const snapshot = parseDhSnapshot(row.rules_snapshot);
     const catalog = await loadDhCatalog(createSupabaseAdminClient());
-    if (!snapshot || !catalog) return { success: true, data: null };
-    const limits = limitsFromDerived(currentDerived(catalog, snapshot));
-    return { success: true, data: latestPcResources(states, characterId, limits) };
+    const sheet = catalog ? readDhSheet(catalog, row.rules_snapshot) : null;
+    if (!sheet) return { success: true, data: null };
+    const limits = limitsFromDerived(sheet.derived);
+    return { success: true, data: latestPcResources(states, characterId, limits, isLong) };
   } catch (error) {
     return failure("getDhMyResources", error);
   }

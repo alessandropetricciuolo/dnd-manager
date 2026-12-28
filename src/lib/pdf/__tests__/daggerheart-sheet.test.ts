@@ -7,6 +7,7 @@ import { usedEntries } from "@/lib/daggerheart/access";
 import { catalog, level1, level5, lv2, lv3, lv4, lv5, upTo } from "@/lib/daggerheart/__tests__/fixture";
 import type { DhChoices } from "@/lib/daggerheart/choices";
 import { derive } from "@/lib/daggerheart/derive";
+import { emptyManual, manualView, type DhManual } from "@/lib/daggerheart/manual";
 import { renderDaggerheartSheet } from "@/lib/pdf/daggerheart-sheet";
 
 async function render(choices: DhChoices) {
@@ -14,7 +15,18 @@ async function render(choices: DhChoices) {
   assert.ok(derived);
   const entries = usedEntries(catalog, choices, derived);
   assert.ok(entries);
-  const doc = await PDFDocument.load(await renderDaggerheartSheet({ choices, derived, entries }));
+  return read(await renderDaggerheartSheet({ choices, derived, entries }));
+}
+
+async function renderManual(manual: DhManual) {
+  const { choices, derived } = manualView(catalog, manual);
+  const entries = usedEntries(catalog, choices, derived);
+  assert.ok(entries);
+  return read(await renderDaggerheartSheet({ choices, derived, entries, manual }));
+}
+
+async function read(bytes: Uint8Array) {
+  const doc = await PDFDocument.load(bytes);
   // Testo delle pagine: pdf-lib scrive ogni riga come stringa esadecimale seguita da Tj.
   const text = doc.getPages().flatMap((page) => {
     const contents = page.node.Contents();
@@ -90,4 +102,32 @@ test("compagno e rango 4", async () => {
   for (const expected of ["Briciola", "Morso finto", "Volteggiare", "Conforto finto", "Regola finta", "Rango 4"]) {
     assert.ok(text.includes(expected), expected);
   }
+});
+
+test("scheda trascritta appena iniziata: i dati mancanti non diventano zero", async () => {
+  const { pages, text } = await renderManual({ ...emptyManual(), name: "Nila di Prova", classSlug: "alfa", level: 6 });
+  assert.ok(pages >= 2);
+  for (const expected of ["Nila di Prova", "Classe alfa", "non compilat"]) assert.ok(text.includes(expected), expected);
+  assert.ok(!text.includes("sotto 0"));
+});
+
+test("scheda trascritta: valori, arma a mano, armatura a mano, oro, avanzamenti e appunti", async () => {
+  const { text } = await renderManual({
+    ...emptyManual(),
+    name: "Nila di Prova",
+    classSlug: "alfa",
+    level: 6,
+    hp: 7,
+    armorName: "Gilet della nonna",
+    weapons: [{ slot: "primary", slug: "", name: "Pugnale di famiglia", trait: null, range: "", damage: "2d6+1", burden: null }],
+    gold: { handfuls: 4, bags: 0, chests: null },
+    current: { hpMarked: 3, stressMarked: null, armorMarked: null, hope: 1 },
+    cards: [{ slug: "rosso-2-1", place: "vault" }],
+    advancements: "Due PF in più",
+    notes: "Appunto di prova",
+  });
+  for (const expected of [
+    "Gilet della nonna", "Pugnale di famiglia", "2d6+1", "Manciate: 4", "Borse: 0", "Due PF in più", "Appunto di prova",
+    "segnate: 3", "Carta rosso 2.1", "Riserva",
+  ]) assert.ok(text.includes(expected), expected);
 });

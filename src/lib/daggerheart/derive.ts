@@ -48,6 +48,44 @@ export type Derived = {
   beastforms?: string[];
 };
 
+/**
+ * I valori che scheda, PDF, elenco carte e Regia mostrano. Per le schede calcolate (`Derived`) ci sono tutti;
+ * in quelle trascritte a mano `null` significa «non compilato».
+ */
+export type SheetDerived = Omit<
+  Derived,
+  | "traits" | "evasion" | "hp" | "stress" | "hope" | "armorScore" | "thresholds" | "proficiency"
+  | "experiences" | "subclassTier" | "weapons" | "companion"
+> & {
+  traits: Record<Trait, number | null>;
+  evasion: number | null;
+  hp: number | null;
+  stress: number | null;
+  hope: number | null;
+  armorScore: number | null;
+  thresholds: { major: number | null; severe: number | null };
+  proficiency: number | null;
+  experiences: { name: string; bonus: number | null }[];
+  subclassTier: Derived["subclassTier"] | null;
+  weapons: { slug: string; name: string; trait: Trait | null; range: string; damage: string; burden: 1 | 2 | null }[];
+  companion?: {
+    name: string;
+    attack: string;
+    evasion: number | null;
+    stress: number | null;
+    damage: string;
+    range: string;
+    experiences: { name: string; bonus: number | null }[];
+    options: string[];
+  };
+};
+
+/** Identità e voci di catalogo scelte, comuni alle schede guidate e a quelle trascritte. */
+export type SheetChoices = Pick<
+  DhChoices,
+  "name" | "pronouns" | "description" | "background" | "bonds" | "classSlug" | "subclassSlug" | "ancestrySlug" | "communitySlug" | "armor"
+>;
+
 const INITIAL_TRAITS = [-1, 0, 0, 1, 1, 2].join();
 const MAX_LOADOUT = 5;
 const MAX_ARMOR_SCORE = 12;
@@ -575,7 +613,7 @@ export function derive(catalog: DhCatalog, choices: DhChoices): { derived: Deriv
 
 /** Carte fisiche richieste dal gruppo: origine, comunità, sottoclasse e carte dominio (dotazione e riserva). */
 export function cardDemand(
-  list: { characterName: string; choices: DhChoices; derived: Derived }[],
+  list: { characterName: string; choices: SheetChoices; derived: SheetDerived }[],
   catalog: DhCatalog
 ): { slug: string; name: string; owners: string[] }[] {
   const demand = new Map<string, { slug: string; name: string; owners: string[] }>();

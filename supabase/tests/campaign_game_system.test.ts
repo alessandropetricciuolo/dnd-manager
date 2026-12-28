@@ -15,8 +15,12 @@ import {
 const player = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const id = (n: number) => `cccccccc-cccc-4ccc-8ccc-${String(n).padStart(12, "0")}`;
 const pg = (n: number) => `eeeeeeee-eeee-4eee-8eee-${String(n).padStart(12, "0")}`;
-const migration = () =>
-  readFile(new URL("../migrations/20261228120000_campaign_game_system_daggerheart.sql", import.meta.url), "utf8");
+const migration = async () =>
+  (await Promise.all(
+    ["20261228120000_campaign_game_system_daggerheart.sql", "20261229210000_daggerheart_formats.sql"].map((name) =>
+      readFile(new URL(`../migrations/${name}`, import.meta.url), "utf8"),
+    ),
+  )).join("\n");
 
 /** Schema versionato minimo; `production` aggiunge il residuo presente solo sul database reale. */
 async function setup({ production = false } = {}) {
@@ -98,17 +102,24 @@ for (const production of [false, true]) {
     }
   });
 
-  test(`${label}: Daggerheart solo one shot, sistema immutabile, nessun PG D&D`, async () => {
+  test(`${label}: Daggerheart in one shot, quest e long, sistema immutabile, nessun PG D&D`, async () => {
     const db = await setup({ production });
     try {
       await campaign(db, 10, DH, "oneshot");
+      await campaign(db, 12, DH, "quest");
+      await campaign(db, 13, DH, "long");
+      await campaign(db, 14, DH, "long", true);
       await db.query("UPDATE campaigns SET name = 'Rinominata' WHERE id = $1", [id(10)]);
+      await db.query("UPDATE campaigns SET type = 'long', is_long_campaign = true WHERE id = $1", [id(12)]);
 
-      for (const [type, long] of [["quest", false], ["long", false], ["torneo", false], [null, false], ["oneshot", true]] as const) {
-        await assert.rejects(() => campaign(db, 11, DH, type, long), /daggerheart_oneshot_only/);
+      for (const [type, long] of [["torneo", false], [null, false], ["oneshot", true], ["quest", true]] as const) {
+        await assert.rejects(() => campaign(db, 11, DH, type, long), /daggerheart_format_not_allowed/);
       }
-      for (const patch of ["type = 'quest'", "type = NULL", "is_long_campaign = true"]) {
-        await assert.rejects(() => db.exec(`UPDATE campaigns SET ${patch} WHERE id = '${id(10)}'`), /daggerheart_oneshot_only/);
+      for (const patch of ["type = 'torneo'", "type = NULL", "is_long_campaign = true"]) {
+        await assert.rejects(
+          () => db.exec(`UPDATE campaigns SET ${patch} WHERE id = '${id(10)}'`),
+          /daggerheart_format_not_allowed/,
+        );
       }
       await assert.rejects(
         () => db.query("UPDATE campaigns SET game_system_id = $1 WHERE id = $2", [DH, id(1)]),
@@ -153,7 +164,7 @@ for (const production of [false, true]) {
         () => db.query("UPDATE campaign_characters SET campaign_id = $1 WHERE id = $2", [id(10), pg(1)]),
         /daggerheart_dnd_character_blocked/,
       );
-      await assert.rejects(() => campaign(db, 11, DH, "long"), /daggerheart_oneshot_only/);
+      await assert.rejects(() => campaign(db, 11, DH, "torneo"), /daggerheart_format_not_allowed/);
       await db.query("INSERT INTO campaign_characters VALUES ($1, $2, 'PG')", [pg(4), id(1)]);
     } finally {
       await db.close();
@@ -221,8 +232,8 @@ test("helper del sistema di gioco", () => {
   assert.deepEqual(GAME_SYSTEM_LABELS, { dnd5e: "D&D 5e", daggerheart: "Daggerheart" });
   assert.equal(gameSystemIdOf("dnd5e"), DND);
   assert.equal(gameSystemIdOf("daggerheart"), DH);
-  assert.equal(isValidSystemFormat("daggerheart", "oneshot"), true);
-  for (const type of ["quest", "long", "torneo", null]) {
+  for (const type of ["oneshot", "quest", "long"]) assert.equal(isValidSystemFormat("daggerheart", type), true);
+  for (const type of ["torneo", null]) {
     assert.equal(isValidSystemFormat("daggerheart", type), false);
     assert.equal(isValidSystemFormat("dnd5e", type), true);
   }

@@ -17,10 +17,10 @@ export default async function DaggerheartRegiaPage({ params, searchParams }: Pro
 
   const { data: campaign } = await supabase
     .from("campaigns")
-    .select("name, game_system_id")
+    .select("name, game_system_id, type")
     .eq("id", campaignId)
     .maybeSingle();
-  const row = campaign as { name: string; game_system_id?: string | null } | null;
+  const row = campaign as { name: string; game_system_id?: string | null; type?: string | null } | null;
   if (!row || !isDaggerheart(row.game_system_id)) notFound();
 
   if (!sessionId) return <DaggerheartSessionPicker campaignId={campaignId} />;
@@ -36,6 +36,7 @@ export default async function DaggerheartRegiaPage({ params, searchParams }: Pro
   return (
     <DaggerheartRegia
       key={sessionId}
+      campaignType={row.type === "long" || row.type === "quest" ? row.type : "oneshot"}
       campaignId={campaignId}
       sessionId={sessionId}
       resumeClose={Boolean(resume)}

@@ -21,9 +21,15 @@ export function gameSystemIdOf(system: GameSystem): string {
   return system === "daggerheart" ? DAGGERHEART_SYSTEM_ID : DND5E_SYSTEM_ID;
 }
 
-/** Daggerheart, per ora, esiste solo come One Shot. */
-export function isValidSystemFormat(system: GameSystem, type: string | null): boolean {
-  return system !== "daggerheart" || type === "oneshot";
+export const DAGGERHEART_FORMATS = ["oneshot", "quest", "long"] as const;
+export const DAGGERHEART_FORMAT_ERROR =
+  "Daggerheart è disponibile per One Shot, Quest e Long. La Guida del Giocatore richiede il formato Long.";
+
+/** Daggerheart non esiste come Torneo; il flag «campagna lunga» (Guida) vale solo col formato Long. */
+export function isValidSystemFormat(system: GameSystem, type: string | null, isLongCampaign = false): boolean {
+  if (system !== "daggerheart") return true;
+  if (!(DAGGERHEART_FORMATS as readonly (string | null)[]).includes(type)) return false;
+  return !isLongCampaign || type === "long";
 }
 
 /** Valore del campo di form `game_system`; assente o vuoto = D&D 5e (comportamento storico). */

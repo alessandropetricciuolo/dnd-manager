@@ -3,19 +3,21 @@
 import { revalidatePath } from "next/cache";
 import {
   buildDhCharacterRow,
+  buildDhManualRow,
   canReadDhCharacter,
-  currentDerived,
   DH_CATALOG_INCOMPLETE_ERROR,
   DH_CATALOG_MISSING_ERROR,
   DH_INVALID_SHEET_ERROR,
   isDaggerheartSnapshot,
-  parseDhSnapshot,
+  readDhSheet,
   usedEntries,
+  type DhSheetData,
 } from "@/lib/daggerheart/access";
 import type { DhCatalog, DhEntry } from "@/lib/daggerheart/catalog";
 import { loadDhCatalog } from "@/lib/daggerheart/catalog.server";
 import type { DhChoices } from "@/lib/daggerheart/choices";
-import { cardDemand, type Derived } from "@/lib/daggerheart/derive";
+import { cardDemand, type SheetChoices, type SheetDerived } from "@/lib/daggerheart/derive";
+import type { DhManual } from "@/lib/daggerheart/manual";
 import { nextMonotonicTimestamp } from "@/lib/character-sheet-mutations";
 import { isDaggerheart } from "@/lib/game-system";
 import { uploadToTelegram } from "@/lib/telegram-storage";
@@ -29,9 +31,11 @@ export type DaggerheartSheet = {
   id: string;
   campaignId: string;
   imageUrl: string | null;
-  choices: DhChoices;
-  derived: Derived;
+  choices: SheetChoices;
+  derived: SheetDerived;
   entries: DhEntry[];
+  /** Presente per le schede trascritte a mano (Long). */
+  manual?: DhManual;
 };
 
 export type DaggerheartCharacterSummary = {
@@ -42,8 +46,10 @@ export type DaggerheartCharacterSummary = {
   classSubclass: string | null;
   imageUrl: string | null;
   assignedTo: string | null;
+  /** Serve a rifiutare una modifica partita da una versione superata. */
+  updatedAt: string;
   /** `null` se la scheda salvata non è leggibile. */
-  sheet: { choices: DhChoices; derived: Derived } | null;
+  sheet: DhSheetData | null;
 };
 
 export type DaggerheartCharacterList = {
@@ -72,14 +78,14 @@ async function requireDhMaster(campaignId: string) {
   if (!viewer.isGmOrAdmin) return { error: "Solo il Master può creare o modificare personaggi." } as const;
   const { data: campaign } = await viewer.supabase
     .from("campaigns")
-    .select("game_system_id")
+    .select("game_system_id, type")
     .eq("id", campaignId)
     .maybeSingle();
   if (!campaign) return { error: "Campagna non trovata." } as const;
-  if (!isDaggerheart((campaign as { game_system_id?: string | null }).game_system_id)) {
-    return { error: "Questa campagna non usa Daggerheart." } as const;
-  }
-  return { viewer } as const;
+  const { game_system_id: systemId, type } = campaign as { game_system_id?: string | null; type?: string | null };
+  if (!isDaggerheart(systemId)) return { error: "Questa campagna non usa Daggerheart." } as const;
+  /** Nelle Long i nuovi personaggi si trascrivono dalla scheda cartacea; altrove si creano guidati. */
+  return { viewer, isLong: type === "long" } as const;
 }
 
 function failure(context: string, error: unknown): { success: false; error: string } {
@@ -87,34 +93,38 @@ function failure(context: string, error: unknown): { success: false; error: stri
   return { success: false, error: "Operazione Daggerheart non riuscita. Riprova." };
 }
 
-export async function getDaggerheartCreationCatalog(campaignId: string): Promise<CharResult<DhCatalog>> {
+export async function getDaggerheartCreationCatalog(
+  campaignId: string
+): Promise<CharResult<{ catalog: DhCatalog; manualEntry: boolean }>> {
   try {
     const auth = await requireDhMaster(campaignId);
     if ("error" in auth) return { success: false, error: auth.error! };
     const catalog = await readCatalog();
     if (!catalog) return { success: false, error: DH_CATALOG_MISSING_ERROR };
-    return { success: true, data: catalog };
+    return { success: true, data: { catalog, manualEntry: auth.isLong } };
   } catch (error) {
     return failure("getDaggerheartCreationCatalog", error);
   }
 }
 
+type BuiltRow = ReturnType<typeof buildDhCharacterRow> | ReturnType<typeof buildDhManualRow>;
+
 /**
- * Crea (senza `characterId`) o aggiorna un PG Daggerheart. Solo GM/Admin.
- * `portrait`: FormData facoltativo con il file nel campo `image`; senza, il ritratto resta com'è.
+ * Scrittura comune a creazione guidata e trascrizione, dopo il controllo di GM/Admin. La modalità di un PG
+ * esistente non cambia; quella di un PG nuovo dipende dal formato della campagna.
  */
-export async function saveDaggerheartCharacter(
+async function writeDhCharacter(
+  context: string,
   campaignId: string,
-  input: { characterId?: string; choices: DhChoices },
+  input: { characterId?: string; baseUpdatedAt?: string },
+  mode: DhSheetData["mode"],
+  build: (catalog: DhCatalog | null) => BuiltRow,
   portrait?: FormData
 ): Promise<CharResult<{ id: string }>> {
   try {
     const auth = await requireDhMaster(campaignId);
     if ("error" in auth) return { success: false, error: auth.error! };
     const { supabase } = auth.viewer;
-
-    const built = buildDhCharacterRow(await readCatalog(), input?.choices);
-    if (!built.ok) return { success: false, error: built.error };
 
     let previousUpdatedAt: string | null = null;
     if (input.characterId) {
@@ -127,8 +137,26 @@ export async function saveDaggerheartCharacter(
       if (!existing || !isDaggerheartSnapshot(existing.rules_snapshot)) {
         return { success: false, error: "Personaggio non trovato." };
       }
+      const current = (existing.rules_snapshot as { mode?: unknown }).mode === "manual" ? "manual" : "guided";
+      if (current !== mode) {
+        return { success: false, error: "Questa scheda si modifica con l'altro percorso. Ricarica la pagina." };
+      }
+      // Il confronto prima/dopo vale solo per la versione che il GM ha davanti.
+      if (input.baseUpdatedAt && input.baseUpdatedAt !== existing.updated_at) {
+        return { success: false, error: "Il personaggio è stato aggiornato altrove. Ricarica e riprova." };
+      }
       previousUpdatedAt = existing.updated_at;
+    } else if (auth.isLong !== (mode === "manual")) {
+      return {
+        success: false,
+        error: auth.isLong
+          ? "Nelle campagne Long il personaggio si trascrive dalla scheda cartacea."
+          : "La trascrizione manuale è disponibile solo nelle campagne Long.",
+      };
     }
+
+    const built = build(await readCatalog());
+    if (!built.ok) return { success: false, error: built.error };
 
     const image = portrait?.get("image");
     let imagePatch: { image_url?: string } = {};
@@ -150,7 +178,7 @@ export async function saveDaggerheartCharacter(
         .eq("updated_at", previousUpdatedAt)
         .select("id")
         .maybeSingle();
-      if (error) return failure("saveDaggerheartCharacter", error);
+      if (error) return failure(context, error);
       if (!data) return { success: false, error: "Il personaggio è stato aggiornato altrove. Ricarica e riprova." };
       id = data.id;
     } else {
@@ -159,15 +187,43 @@ export async function saveDaggerheartCharacter(
         .insert({ ...values, campaign_id: campaignId, assigned_to: null })
         .select("id")
         .single();
-      if (error) return failure("saveDaggerheartCharacter", error);
+      if (error) return failure(context, error);
       id = data.id;
     }
 
     revalidatePath(`/campaigns/${campaignId}`);
     return { success: true, data: { id } };
   } catch (error) {
-    return failure("saveDaggerheartCharacter", error);
+    return failure(context, error);
   }
+}
+
+/**
+ * Crea (senza `characterId`) o aggiorna un PG Daggerheart guidato (One Shot e Quest). Solo GM/Admin.
+ * `portrait`: FormData facoltativo con il file nel campo `image`; senza, il ritratto resta com'è.
+ */
+export async function saveDaggerheartCharacter(
+  campaignId: string,
+  input: { characterId?: string; choices: DhChoices },
+  portrait?: FormData
+): Promise<CharResult<{ id: string }>> {
+  return writeDhCharacter(
+    "saveDaggerheartCharacter", campaignId, { characterId: input?.characterId }, "guided",
+    (catalog) => buildDhCharacterRow(catalog, input?.choices), portrait
+  );
+}
+
+/** Trascrizione della scheda cartacea (campagne Long): valori finali, senza ricalcoli. Solo GM/Admin. */
+export async function saveDaggerheartManualCharacter(
+  campaignId: string,
+  input: { characterId?: string; baseUpdatedAt?: string; manual: DhManual },
+  portrait?: FormData
+): Promise<CharResult<{ id: string }>> {
+  return writeDhCharacter(
+    "saveDaggerheartManualCharacter", campaignId,
+    { characterId: input?.characterId, baseUpdatedAt: input?.baseUpdatedAt }, "manual",
+    (catalog) => buildDhManualRow(catalog, input?.manual), portrait
+  );
 }
 
 /** GM/Admin o giocatore assegnato. Restituisce solo le voci di catalogo usate dal PG. */
@@ -184,12 +240,12 @@ export async function getDaggerheartSheet(characterId: string): Promise<CharResu
     if (!row || !canReadDhCharacter(viewer, row) || !isDaggerheartSnapshot(row.rules_snapshot)) {
       return { success: false, error: "Personaggio non trovato." };
     }
-    const snapshot = parseDhSnapshot(row.rules_snapshot);
-    if (!snapshot) return { success: false, error: DH_INVALID_SHEET_ERROR };
     const catalog = await readCatalog();
     if (!catalog) return { success: false, error: DH_CATALOG_MISSING_ERROR };
-    const derived = currentDerived(catalog, snapshot);
-    const entries = usedEntries(catalog, snapshot.choices, derived);
+    const sheet = readDhSheet(catalog, row.rules_snapshot);
+    if (!sheet) return { success: false, error: DH_INVALID_SHEET_ERROR };
+    const { choices, derived } = sheet;
+    const entries = usedEntries(catalog, choices, derived);
     if (!entries) return { success: false, error: DH_CATALOG_INCOMPLETE_ERROR };
     return {
       success: true,
@@ -197,9 +253,10 @@ export async function getDaggerheartSheet(characterId: string): Promise<CharResu
         id: row.id,
         campaignId: row.campaign_id,
         imageUrl: row.image_url,
-        choices: snapshot.choices,
+        choices,
         derived,
         entries,
+        ...(sheet.mode === "manual" ? { manual: sheet.manual } : {}),
       },
     };
   } catch (error) {
@@ -225,7 +282,6 @@ export async function listDaggerheartCharacters(campaignId: string): Promise<Cha
     if (!catalog) return { success: false, error: DH_CATALOG_MISSING_ERROR };
 
     const characters: DaggerheartCharacterSummary[] = rows.map((row) => {
-      const snapshot = parseDhSnapshot(row.rules_snapshot);
       return {
         id: row.id,
         name: row.name,
@@ -234,7 +290,8 @@ export async function listDaggerheartCharacters(campaignId: string): Promise<Cha
         classSubclass: row.class_subclass,
         imageUrl: row.image_url,
         assignedTo: row.assigned_to,
-        sheet: snapshot ? { choices: snapshot.choices, derived: currentDerived(catalog, snapshot) } : null,
+        updatedAt: row.updated_at,
+        sheet: readDhSheet(catalog, row.rules_snapshot),
       };
     });
     const cards = viewer.isGmOrAdmin

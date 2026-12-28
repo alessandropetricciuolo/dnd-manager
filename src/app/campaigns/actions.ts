@@ -2,7 +2,7 @@
 
 import { resolveXpPayload } from "@/lib/gm/session-xp-draft";
 import { daggerheartSessionXpError } from "@/lib/daggerheart-guard";
-import { isDaggerheart } from "@/lib/game-system";
+import { DAGGERHEART_FORMAT_ERROR, gameSystemOf, isDaggerheart, isValidSystemFormat } from "@/lib/game-system";
 import { readSessionXpDraft, writeSessionXpDraft } from "@/lib/gm/session-xp-draft-server";
 import { revalidatePath } from "next/cache";
 import { format } from "date-fns";
@@ -3494,9 +3494,13 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
 
     const { data: existing } = await supabase
       .from("campaigns")
-      .select("image_url")
+      .select("image_url, type, game_system_id")
       .eq("id", campaignId)
       .single();
+    const current = existing as { type?: string | null; game_system_id?: string | null } | null;
+    if (!isValidSystemFormat(gameSystemOf(current?.game_system_id), type ?? current?.type ?? null, isLongCampaign)) {
+      return { success: false, message: DAGGERHEART_FORMAT_ERROR };
+    }
 
     const payload: {
       name: string;

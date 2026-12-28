@@ -26,6 +26,7 @@ import { GmFiles } from "@/components/gm/gm-files";
 import { GmNotes } from "@/components/gm/gm-notes";
 import { DaggerheartSessionPicker } from "@/components/daggerheart/regia/session-picker";
 import { DaggerheartCharactersSection } from "@/components/daggerheart/characters-section";
+import { DaggerheartLongTools } from "@/components/daggerheart/long-tools";
 import { listDaggerheartCharacters } from "@/app/campaigns/daggerheart-actions";
 import { isDaggerheart } from "@/lib/game-system";
 import { GmHomepage } from "@/components/gm/gm-homepage";
@@ -464,6 +465,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
   const campaignManagementActions = isGmOrAdmin ? (
     <div className="flex max-w-[min(100%,20rem)] flex-wrap justify-end gap-1.5 sm:max-w-none">
       <EditCampaignDialog
+        gameSystem={isDh ? "daggerheart" : "dnd5e"}
         campaign={{
           id: campaign.id,
           name: campaign.name,
@@ -844,6 +846,15 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
               <>
                 <DaggerheartSessionPicker campaignId={campaign.id} />
                 <div className="m-4 space-y-6">
+                  {isLongCampaign ? (
+                    <DaggerheartLongTools
+                      campaignId={campaign.id}
+                      joinEmailSettings={joinEmailSettings}
+                      bulkEmailTemplates={bulkEmailTemplates}
+                      initialPlayerPrimer={campaign.player_primer ?? null}
+                      initialTypography={campaign.primer_typography ?? null}
+                    />
+                  ) : null}
                   <GmNotes campaignId={campaign.id} />
                   <GmFiles campaignId={campaign.id} />
                 </div>

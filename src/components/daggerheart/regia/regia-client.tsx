@@ -20,7 +20,9 @@ export function DaggerheartRegia({
   sessionId,
   sessionLabel,
   resumeClose,
+  campaignType,
 }: {
+  campaignType: "oneshot" | "quest" | "long";
   campaignId: string;
   sessionId: string;
   sessionLabel: string;
@@ -111,7 +113,11 @@ export function DaggerheartRegia({
                 <PresenceForm
                   title="Chi è al tavolo?"
                   confirmLabel="Apri la scena"
-                  hint={(count) => `La Paura partirà da ${Math.min(count, 12)}.`}
+                  hint={(count) =>
+                    scene.carriedFear === null
+                      ? `La Paura partirà da ${Math.min(count, 12)}.`
+                      : `La Paura riprende da ${scene.carriedFear}, come le risorse dei personaggi dall'ultima sessione.`
+                  }
                   party={scene.party}
                   initial={scene.party.map((p) => p.id)}
                   disabled={pending}
@@ -131,7 +137,7 @@ export function DaggerheartRegia({
           </>
         )}
 
-        <RegiaSheet sessionId={sessionId} campaignId={campaignId} campaignType="oneshot" open={imagesOpen} onOpenChange={setImagesOpen} />
+        <RegiaSheet sessionId={sessionId} campaignId={campaignId} campaignType={campaignType} open={imagesOpen} onOpenChange={setImagesOpen} />
         <GmAudioForgeSheet
           open={audioOpen}
           onOpenChange={setAudioOpen}
@@ -145,7 +151,7 @@ export function DaggerheartRegia({
           onOpenChange={setCloseOpen}
           sessionId={sessionId}
           campaignId={campaignId}
-          campaignType="oneshot"
+          campaignType={campaignType}
           sessionLabel={sessionLabel}
           initialXpGained={0}
         />

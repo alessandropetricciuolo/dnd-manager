@@ -1,6 +1,6 @@
 import type { DaggerheartSheet } from "@/app/campaigns/daggerheart-actions";
 import { TRAITS, type DhCatalog, type DhEntry, type DhEntryKind, type DhEntryOf, type Feature, type Trait } from "@/lib/daggerheart/catalog";
-import type { Derived } from "@/lib/daggerheart/derive";
+import type { Derived, SheetDerived } from "@/lib/daggerheart/derive";
 import { beastformLines, TRAIT_LABELS } from "@/lib/daggerheart/describe";
 import { Insegna, Listino, Sezione, Tratti, Voce } from "@/components/daggerheart/kit";
 import { LiveResources } from "@/components/daggerheart/live-resources";
@@ -11,30 +11,69 @@ export const SUBCLASS_TIER_LABELS: Record<Derived["subclassTier"], string> = {
   specialization: "Specializzazione",
   mastery: "Maestria",
 };
-export const signed = (value: number) => (value > 0 ? `+${value}` : String(value));
+const DASH = "—";
+export const signed = (value: number | null) => (value === null ? DASH : value > 0 ? `+${value}` : String(value));
 
 export const panelClass = "rounded-xl border border-barber-gold/25 bg-barber-dark/60 p-4";
 export const headingClass = "font-serif text-base font-bold text-barber-gold";
 
-export const traitValues = (derived: Derived) =>
+export const traitValues = (derived: SheetDerived) =>
   TRAITS.map((trait) => ({
     label: TRAIT_LABELS[trait],
     value: signed(derived.traits[trait]),
     segnato: derived.markedTraits.includes(trait),
   }));
 
-export function DefenceList({ derived, className }: { derived: Derived; className?: string }) {
+export function DefenceList({ derived, className }: { derived: SheetDerived; className?: string }) {
   return (
     <Listino className={className}>
-      <Voce etichetta="Evasione" valore={derived.evasion} />
-      <Voce etichetta="PF" valore={derived.hp} />
-      <Voce etichetta="Stress" valore={derived.stress} />
-      <Voce etichetta="Speranza" valore={derived.hope} />
-      <Voce etichetta="Armatura" valore={derived.armorScore} />
-      <Voce etichetta="Soglia maggiore" valore={derived.thresholds.major} />
-      <Voce etichetta="Soglia grave" valore={derived.thresholds.severe} />
-      <Voce etichetta="Competenza" valore={derived.proficiency} />
+      <Voce etichetta="Evasione" valore={derived.evasion ?? DASH} />
+      <Voce etichetta="PF" valore={derived.hp ?? DASH} />
+      <Voce etichetta="Stress" valore={derived.stress ?? DASH} />
+      <Voce etichetta="Speranza" valore={derived.hope ?? DASH} />
+      <Voce etichetta="Armatura" valore={derived.armorScore ?? DASH} />
+      <Voce etichetta="Soglia maggiore" valore={derived.thresholds.major ?? DASH} />
+      <Voce etichetta="Soglia grave" valore={derived.thresholds.severe ?? DASH} />
+      <Voce etichetta="Competenza" valore={derived.proficiency ?? DASH} />
     </Listino>
+  );
+}
+
+/** Dati che esistono solo sulla scheda trascritta: oro, avanzamenti noti, appunti del Master. */
+function ManualRecord({ manual }: { manual: NonNullable<DaggerheartSheet["manual"]> }) {
+  const { current, gold } = manual;
+  const marks = [
+    ["PF segnati", current.hpMarked],
+    ["Stress segnati", current.stressMarked],
+    ["Armatura segnata", current.armorMarked],
+  ] as const;
+  return (
+    <>
+      <Sezione titolo="Oro">
+        <Listino>
+          <Voce etichetta="Manciate" valore={gold.handfuls ?? DASH} />
+          <Voce etichetta="Borse" valore={gold.bags ?? DASH} />
+          <Voce etichetta="Forzieri" valore={gold.chests ?? DASH} />
+        </Listino>
+      </Sezione>
+      {marks.some(([, value]) => value !== null) ? (
+        <Sezione titolo="Segnati sulla scheda cartacea">
+          <Listino>
+            {marks.map(([label, value]) => <Voce key={label} etichetta={label} valore={value ?? DASH} />)}
+          </Listino>
+        </Sezione>
+      ) : null}
+      {[
+        ["Avanzamenti noti", manual.advancements],
+        ["Appunti del Master", manual.notes],
+      ].map(([title, text]) =>
+        text ? (
+          <Sezione key={title} titolo={title}>
+            <p className="whitespace-pre-line text-sm text-barber-paper/85">{text}</p>
+          </Sezione>
+        ) : null
+      )}
+    </>
   );
 }
 
@@ -66,7 +105,7 @@ function Features({ items }: { items: (Feature | undefined)[] }) {
 }
 
 export function DaggerheartSheetView({ sheet }: { sheet: DaggerheartSheet }) {
-  const { choices, derived } = sheet;
+  const { choices, derived, manual } = sheet;
   const catalog: DhCatalog = { version: "", entries: sheet.entries };
   const find = <K extends DhEntryKind>(kind: K, slug: string | null) =>
     catalog.entries.find((e: DhEntry): e is DhEntryOf<K> => e.kind === kind && e.slug === slug);
@@ -126,7 +165,9 @@ export function DaggerheartSheetView({ sheet }: { sheet: DaggerheartSheet }) {
                   choices.pronouns,
                   `Livello ${derived.level}`,
                   klass?.name,
-                  subclass ? `${subclass.name} (${SUBCLASS_TIER_LABELS[derived.subclassTier]})` : null,
+                  subclass
+                    ? `${subclass.name}${derived.subclassTier ? ` (${SUBCLASS_TIER_LABELS[derived.subclassTier]})` : ""}`
+                    : null,
                   secondClass ? `multiclasse ${secondClass.name} (${secondSubclass?.name ?? ""}, ${derived.multiclass!.domain})` : null,
                   ancestry?.name,
                   community?.name,
@@ -156,27 +197,39 @@ export function DaggerheartSheetView({ sheet }: { sheet: DaggerheartSheet }) {
           <Sezione titolo="Difesa">
             <DefenceList derived={derived} />
           </Sezione>
+          {manual ? <ManualRecord manual={manual} /> : null}
         </div>
         <div className="min-w-0 space-y-6">
           <Sezione titolo="Armi e armatura">
             <ul className="max-w-[70ch] space-y-2 text-sm text-barber-paper/85">
-              {derived.weapons.map((weapon) => {
+              {derived.weapons.map((weapon, index) => {
                 const feature = find("weapon", weapon.slug)?.data.feature;
                 return (
-                  <li key={weapon.slug}>
-                    <strong>{weapon.name}</strong> · {TRAIT_LABELS[weapon.trait]} · {weapon.range} · danni {weapon.damage} ·{" "}
-                    {weapon.burden === 2 ? "due mani" : "una mano"}
+                  <li key={`${weapon.slug}-${index}`}>
+                    <strong>{weapon.name || "Arma senza nome"}</strong>
+                    {[
+                      weapon.trait ? TRAIT_LABELS[weapon.trait] : "",
+                      weapon.range,
+                      weapon.damage ? `danni ${weapon.damage}` : "",
+                      weapon.burden === null ? "" : weapon.burden === 2 ? "due mani" : "una mano",
+                    ]
+                      .filter(Boolean)
+                      .map((part) => ` · ${part}`)
+                      .join("")}
                     {feature ? <p className="text-barber-paper/70">{feature.name}. {feature.text}</p> : null}
                   </li>
                 );
               })}
               {armor ? (
                 <li>
-                  <strong>{armor.name}</strong> · armatura {derived.armorScore}
+                  <strong>{armor.name}</strong> · armatura {derived.armorScore ?? DASH}
                   {armor.data.feature ? <p className="text-barber-paper/70">{armor.data.feature.name}. {armor.data.feature.text}</p> : null}
                 </li>
               ) : (
-                <li><strong>Senza armatura</strong> · armatura {derived.armorScore}</li>
+                <li>
+                  <strong>{choices.armor === null ? "Senza armatura" : manual?.armorName.trim() || "Armatura non compilata"}</strong> · armatura{" "}
+                  {derived.armorScore ?? DASH}
+                </li>
               )}
             </ul>
           </Sezione>
@@ -196,7 +249,7 @@ export function DaggerheartSheetView({ sheet }: { sheet: DaggerheartSheet }) {
             <Features
               items={[
                 ...(subclass?.data.base ?? []),
-                ...(derived.subclassTier !== "base" ? (subclass?.data.specialization ?? []) : []),
+                ...(derived.subclassTier && derived.subclassTier !== "base" ? (subclass?.data.specialization ?? []) : []),
                 ...(derived.subclassTier === "mastery" ? (subclass?.data.mastery ?? []) : []),
               ]}
             />
@@ -210,8 +263,8 @@ export function DaggerheartSheetView({ sheet }: { sheet: DaggerheartSheet }) {
             <Sezione titolo={`Compagno: ${companion.name}`}>
               <div className="max-w-[70ch] space-y-2 text-sm text-barber-paper/85">
                 <p>
-                  Evasione {companion.evasion} · Stress {companion.stress} · {companion.attack || "Attacco"}: {companion.range}, danni{" "}
-                  {companion.damage}
+                  Evasione {companion.evasion ?? DASH} · Stress {companion.stress ?? DASH} · {companion.attack || "Attacco"}:{" "}
+                  {companion.range || DASH}, danni {companion.damage || DASH}
                 </p>
                 <ul>
                   {companion.experiences.map((e, i) => <li key={i}>{e.name} {signed(e.bonus)}</li>)}

@@ -41,7 +41,24 @@ export type SceneState = {
   history: Omit<SceneState, "history">[];
 };
 
-export type PcLimits = Record<string, { hp: number; stress: number; armor: number; major: number; severe: number; hope?: number }>;
+export type PcLimits = Record<
+  string,
+  {
+    hp: number;
+    stress: number;
+    armor: number;
+    major: number;
+    severe: number;
+    hope?: number;
+    /** Scheda trascritta senza soglie: il danno non si calcola. */
+    noThresholds?: boolean;
+    /** Valori non compilati sulla scheda: il massimo mostrato è quello di regola. */
+    unknown?: string[];
+  }
+>;
+
+/** Ciò che una campagna Long riporta dalle partite precedenti. */
+export type SceneCarry = { fear?: number; pcs: Record<string, PcState> };
 
 const MAX_FEAR = 12;
 const MAX_HOPE = 6;
@@ -137,7 +154,7 @@ export type SceneAction = z.infer<typeof sceneActionSchema>;
 
 const clamp = (value: number, max: number) => Math.min(Math.max(value, 0), max);
 
-const freshPc = (): PcState => ({ hpMarked: 0, stressMarked: 0, armorMarked: 0, hope: STARTING_HOPE, notes: "" });
+export const freshPc = (): PcState => ({ hpMarked: 0, stressMarked: 0, armorMarked: 0, hope: STARTING_HOPE, notes: "" });
 
 export function emptyScene(): SceneState {
   return { opened: false, fear: 0, showFear: true, present: [], pcs: {}, counters: [], adversaries: [], history: [] };
@@ -226,13 +243,20 @@ const withCounter = (state: SceneState, counterId: string, change: (c: Counter) 
   }),
 });
 
-function reduce(state: SceneState, action: Exclude<SceneAction, { type: "undo" }>, limits: PcLimits): SceneState {
+function reduce(
+  state: SceneState,
+  action: Exclude<SceneAction, { type: "undo" }>,
+  limits: PcLimits,
+  carry?: SceneCarry,
+): SceneState {
+  const starting = (key: string) => (carry && Object.hasOwn(carry.pcs, key) ? { ...carry.pcs[key] } : freshPc());
   switch (action.type) {
     case "open": {
       if (state.opened) return state;
       const present = Array.from(new Set(action.present));
-      const pcs = Object.fromEntries(present.map((key) => [key, freshPc()]));
-      return { ...state, opened: true, present, pcs, fear: clamp(present.length, MAX_FEAR) };
+      const pcs = Object.fromEntries(present.map((key) => [key, starting(key)]));
+      const fear = clamp(carry?.fear ?? present.length, MAX_FEAR);
+      return clampScene({ ...state, opened: true, present, pcs, fear }, limits);
     }
     case "setPresent": {
       // Correzione dei presenti: la Paura resta, e chi esce conserva i segni per un eventuale rientro.
@@ -240,7 +264,8 @@ function reduce(state: SceneState, action: Exclude<SceneAction, { type: "undo" }
       const present = Array.from(new Set(action.present));
       if (present.length === state.present.length && present.every((key) => state.present.includes(key))) return state;
       const added = present.filter((key) => !Object.hasOwn(state.pcs, key));
-      return { ...state, present, pcs: { ...state.pcs, ...Object.fromEntries(added.map((key) => [key, freshPc()])) } };
+      const pcs = { ...state.pcs, ...Object.fromEntries(added.map((key) => [key, starting(key)])) };
+      return clampScene({ ...state, present, pcs }, limits);
     }
     case "fear":
       return { ...state, fear: clamp(state.fear + action.delta, MAX_FEAR) };
@@ -305,6 +330,7 @@ function reduce(state: SceneState, action: Exclude<SceneAction, { type: "undo" }
           hpMarked: a.hpMarked + damageToHp(amount, a.major, a.severe),
         }));
       return withPc(state, target.pc, limits, (pc, max) => {
+        if (max.noThresholds) return pc;
         let hp: number = damageToHp(amount, max.major, max.severe);
         const armored = Boolean(action.useArmor) && hp > 0 && pc.armorMarked < max.armor;
         if (armored) hp -= 1;
@@ -318,7 +344,12 @@ function reduce(state: SceneState, action: Exclude<SceneAction, { type: "undo" }
  * Applica un'azione senza toccare lo stato ricevuto. Se l'azione non cambia nulla
  * (e i segni sono già entro i limiti) restituisce lo stesso oggetto.
  */
-export function applySceneAction(state: SceneState, action: SceneAction, limits: PcLimits): SceneState {
+export function applySceneAction(
+  state: SceneState,
+  action: SceneAction,
+  limits: PcLimits,
+  carry?: SceneCarry,
+): SceneState {
   const base = clampScene(state, limits);
   const { history, ...before } = base;
 
@@ -327,7 +358,7 @@ export function applySceneAction(state: SceneState, action: SceneAction, limits:
     return previous ? clampScene({ ...previous, history: history.slice(0, -1) }, limits) : base;
   }
 
-  const next = reduce(base, action, limits);
+  const next = reduce(base, action, limits, carry);
   const { history: _history, ...after } = next;
   if (JSON.stringify(after) === JSON.stringify(before)) return base;
   return { ...next, history: [...history, before].slice(-MAX_HISTORY) };
