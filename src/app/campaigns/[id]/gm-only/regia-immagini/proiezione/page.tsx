@@ -7,6 +7,8 @@ import { createSupabaseServerClient } from "@/utils/supabase/server";
 import { DualSourceImage } from "@/components/dual-source-image";
 import { ProjectionPresence } from "@/components/gm/projection-presence";
 import { mapProjectionImageUrl, parseMapProjectionKey } from "@/lib/maps/projection";
+import { DaggerheartProjectionOverlay } from "@/components/daggerheart/projection-overlay";
+import { isDaggerheart } from "@/lib/game-system";
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -100,7 +102,7 @@ export default async function MultiImageProjectionPage({
         .eq("campaign_id", campaignId).in("id", mapIds)
     : null;
   if (mapQuery && profile?.role !== "admin") mapQuery = mapQuery.eq("admin_only", false);
-  const [wikiRes, charRes, mapRes, portraitRes] = await Promise.all([
+  const [wikiRes, charRes, mapRes, portraitRes, campaignRes] = await Promise.all([
     wikiQuery ?? Promise.resolve({ data: [] }),
     characterIds.length > 0
       ? supabase
@@ -112,7 +114,14 @@ export default async function MultiImageProjectionPage({
     mapQuery ?? Promise.resolve({ data: [] }),
     portraitIds.length ? supabase.from("regia_extras").select("id,name,image_url")
       .eq("campaign_id",campaignId).in("id",portraitIds) : Promise.resolve({data:[]}),
+    session
+      ? supabase.from("campaigns").select("game_system_id").eq("id", campaignId).maybeSingle()
+      : Promise.resolve({ data: null }),
   ]);
+  // Paura e conti Daggerheart sono sopra la proiezione solo con una sessione valida.
+  const dhOverlay =
+    session !== "" &&
+    isDaggerheart((campaignRes.data as { game_system_id?: string | null } | null)?.game_system_id);
 
   const portraits = new Map((portraitRes.data ?? []).map(row => [row.id,row]));
   const wikiById = new Map(
@@ -186,6 +195,14 @@ export default async function MultiImageProjectionPage({
     }
   }
 
+  if (images.length === 0 && dhOverlay) {
+    return (
+      <div className="relative min-h-dvh bg-black">
+        <DaggerheartProjectionOverlay key={session} campaignId={campaignId} sessionId={session} />
+      </div>
+    );
+  }
+
   if (images.length === 0) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-black">
@@ -203,6 +220,7 @@ export default async function MultiImageProjectionPage({
         campaignId={campaignId}
         itemIds={images.map((image) => image.key)}
       />
+      {dhOverlay ? <DaggerheartProjectionOverlay key={session} campaignId={campaignId} sessionId={session} /> : null}
       <div
         className="grid h-dvh w-screen gap-1 bg-black p-1"
         style={{

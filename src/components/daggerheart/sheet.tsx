@@ -2,6 +2,7 @@ import type { DaggerheartSheet } from "@/app/campaigns/daggerheart-actions";
 import { Button } from "@/components/ui/button";
 import { TRAITS, type DhCatalog, type DhEntry, type DhEntryKind, type DhEntryOf, type Feature, type Trait } from "@/lib/daggerheart/catalog";
 import type { Derived } from "@/lib/daggerheart/derive";
+import { LiveResources } from "@/components/daggerheart/live-resources";
 
 export const TRAIT_LABELS: Record<Trait, string> = {
   agility: "Agilità",
@@ -145,6 +146,8 @@ export function DaggerheartSheetView({ sheet }: { sheet: DaggerheartSheet }) {
       </header>
 
       <DerivedStats derived={derived} />
+
+      <LiveResources characterId={sheet.id} />
 
       <Section title="Armi e armatura">
         <ul className="mt-2 space-y-2 text-sm text-barber-paper/85">
