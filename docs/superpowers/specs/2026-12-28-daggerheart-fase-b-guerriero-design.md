@@ -1,6 +1,6 @@
 # Daggerheart · Passo B, primo traguardo: il Guerriero
 
-ID: CAM-06, PG-01–03, PG-06, PG-07. Fonti: note Obsidian DH 01, 03–07, 12. Stato: **da approvare**.
+ID: CAM-06, PG-01–03, PG-06, PG-07. Fonti: note Obsidian DH 01, 03–07, 12. Stato: approvato il 28 dicembre 2026.
 
 ## Obiettivo e perché
 Due personaggi dimostrativi di classe Guerriero, uno di livello 1 e uno di livello 5, passano da scelte guidate a scheda digitale, PDF Barber & Dragons e assegnazione a un giocatore. Serve a trovare presto gli errori di dati e di regole, prima di estendere il lavoro alle nove classi.

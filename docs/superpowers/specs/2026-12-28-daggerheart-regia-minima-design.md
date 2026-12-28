@@ -1,6 +1,6 @@
 # Daggerheart · Regia minima (passo D ridotto)
 
-ID: CAM-06, con GM-01, GM-02, PG-02, PG-05, SES-05. Fonti: note Obsidian DH 06, 08, 09. Stato: **da approvare**.
+ID: CAM-06, con GM-01, GM-02, PG-02, PG-05, SES-05. Fonti: note Obsidian DH 06, 08, 09. Stato: approvato il 28 dicembre 2026.
 
 ## Obiettivo e perché
 Giocare una One Shot Daggerheart vera con dadi, carte e schede stampate, mentre il GM tiene sul sito Paura, conti, avversari e risorse del gruppo. Serve a provare il lavoro al tavolo prima di estenderlo alle altre classi.
