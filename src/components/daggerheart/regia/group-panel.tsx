@@ -80,7 +80,7 @@ export function GroupPanel({
                 </button>
               ) : null}
               <Contatore label="Armatura segnata" value={pc.armorMarked} max={limits.armor} disabled={disabled} onMeno={() => step("armorMarked")(-1)} onPiu={() => step("armorMarked")(1)} />
-              <Contatore label="Speranza" value={pc.hope} max={6} tono="speranza" disabled={disabled} onMeno={() => step("hope")(-1)} onPiu={() => step("hope")(1)} />
+              <Contatore label="Speranza" value={pc.hope} max={limits.hope ?? 6} tono="speranza" disabled={disabled} onMeno={() => step("hope")(-1)} onPiu={() => step("hope")(1)} />
               {pc.stressMarked >= limits.stress ? <Avviso className="font-bold">Vulnerabile</Avviso> : null}
               {pc.hpMarked >= limits.hp ? (
                 <p className="text-sm font-bold text-[#e05353]">Ultimo PF segnato: fai scegliere la mossa finale.</p>

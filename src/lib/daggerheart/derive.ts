@@ -1,11 +1,20 @@
-import { findEntry, TRAITS, type DhCatalog, type DhEntryOf, type Feature, type Modifier, type Trait } from "./catalog";
-import { ADVANCEMENT_COST, ADVANCEMENT_LIMITS, MAX_LEVEL, type DhChoices } from "./choices";
+import { DICE, findEntry, TRAITS, type DhCatalog, type DhEntryOf, type Feature, type Modifier, type Trait } from "./catalog";
+import {
+  ADVANCEMENT_COST,
+  ADVANCEMENT_LIMITS,
+  EXPERIENCE_LEVELS,
+  MAX_LEVEL,
+  tierOfLevel,
+  type Advancement,
+  type DhChoices,
+  type Tier,
+} from "./choices";
 
 export type Issue = { code: string; message: string; level?: number };
 
 export type Derived = {
   level: number;
-  tier: 1 | 2 | 3;
+  tier: Tier;
   traits: Record<Trait, number>;
   markedTraits: Trait[];
   evasion: number;
@@ -20,16 +29,114 @@ export type Derived = {
   weapons: { slug: string; name: string; trait: Trait; range: string; damage: string; burden: 1 | 2 }[];
   loadout: string[];
   vault: string[];
+  // Campi assenti nelle schede salvate prima del livello 10: sempre controllare prima di usarli.
+  spellcastTraits?: Trait[];
+  multiclass?: { classSlug: string; subclassSlug: string; domain: string };
+  companion?: {
+    name: string;
+    attack: string;
+    evasion: number;
+    stress: number;
+    damage: string;
+    range: string;
+    experiences: { name: string; bonus: number }[];
+    options: string[];
+  };
+  /** Solo se supera il tetto normale della Speranza. */
+  hopeMax?: number;
+  /** Forme bestiali disponibili (slug). */
+  beastforms?: string[];
 };
 
 const INITIAL_TRAITS = [-1, 0, 0, 1, 1, 2].join();
 const MAX_LOADOUT = 5;
 const MAX_ARMOR_SCORE = 12;
+const BASE_HOPE_SLOTS = 6;
 /** Livello massimo della carta presa con l'avanzamento, secondo il rango della casella. */
-const CARD_BOX_MAX_LEVEL = { 2: 4, 3: 7 } as const;
+const CARD_BOX_MAX_LEVEL = { 2: 4, 3: 7, 4: MAX_LEVEL } as const;
 
-const tierOf = (level: number): 1 | 2 | 3 => (level >= 5 ? 3 : level >= 2 ? 2 : 1);
+type Multiclass = Extract<Advancement, { type: "multiclass" }>;
+/** Privilegio e livello a cui il personaggio lo ottiene. */
+type Acquired = { feature: Feature; level: number };
 
+/** Gli avanzamenti che cambiano privilegi e domini, con il livello in cui si prendono. */
+function milestones(choices: DhChoices) {
+  const taken = choices.levelUps
+    .filter((u) => u.level <= choices.level)
+    .sort((a, b) => a.level - b.level)
+    .flatMap((u) => u.advancements.map((advancement) => ({ level: u.level, advancement })));
+  const found = taken.find((t) => t.advancement.type === "multiclass" && t.level >= 5);
+  return {
+    subclassLevels: taken.filter((t) => t.advancement.type === "subclass").map((t) => t.level),
+    multiclass: found ? { level: found.level, ...(found.advancement as Multiclass) } : undefined,
+  };
+}
+
+/** Il multiclasse, se le scelte sono coerenti col catalogo. */
+function multiclassOf(catalog: DhCatalog, choices: DhChoices) {
+  const { multiclass } = milestones(choices);
+  if (!multiclass || multiclass.classSlug === choices.classSlug) return;
+  const klass = findEntry(catalog, "class", multiclass.classSlug);
+  if (!klass) return;
+  const own: string[] = findEntry(catalog, "class", choices.classSlug)?.data.domains ?? [];
+  const domains: string[] = klass.data.domains;
+  const subclass = findEntry(catalog, "subclass", multiclass.subclassSlug);
+  return {
+    level: multiclass.level,
+    klass,
+    domain: domains.includes(multiclass.domain) && !own.includes(multiclass.domain) ? multiclass.domain : undefined,
+    subclass: subclass?.data.classSlug === klass.slug ? subclass : undefined,
+  };
+}
+
+/** Privilegi di classe, sottoclasse e multiclasse, in ordine di acquisizione. */
+function classFeatures(catalog: DhCatalog, choices: DhChoices): Acquired[] {
+  const at = (level: number) => (feature: Feature) => ({ feature, level });
+  const klass = findEntry(catalog, "class", choices.classSlug);
+  const found = findEntry(catalog, "subclass", choices.subclassSlug);
+  const subclass = found?.data.classSlug === choices.classSlug ? found : undefined;
+  const [specialization, mastery] = milestones(choices).subclassLevels;
+  const multi = multiclassOf(catalog, choices);
+  return [
+    ...(klass ? [klass.data.hopeFeature, ...klass.data.features].map(at(1)) : []),
+    ...(subclass?.data.base.map(at(1)) ?? []),
+    ...(specialization ? (subclass?.data.specialization.map(at(specialization)) ?? []) : []),
+    ...(mastery ? (subclass?.data.mastery.map(at(mastery)) ?? []) : []),
+    // Della seconda classe: privilegi di classe (non quello della Speranza) e base della sottoclasse.
+    ...(multi ? [...multi.klass.data.features, ...(multi.subclass?.data.base ?? [])].map(at(multi.level)) : []),
+  ].sort((a, b) => a.level - b.level);
+}
+
+/** Domini da cui si possono prendere carte a un dato livello, con il livello massimo delle carte. */
+export function cardAccess(catalog: DhCatalog, choices: DhChoices, level: number): { domain: string; maxLevel: number }[] {
+  const own: string[] = findEntry(catalog, "class", choices.classSlug)?.data.domains ?? [];
+  const access = own.map((domain) => ({ domain, maxLevel: level }));
+  const multi = multiclassOf(catalog, choices);
+  if (multi?.domain && multi.level <= level) access.push({ domain: multi.domain, maxLevel: Math.ceil(level / 2) });
+  return access;
+}
+
+/** Carte aggiuntive da scegliere: una voce per ognuna, col livello in cui si ottiene. */
+export function bonusCardSlots(catalog: DhCatalog, choices: DhChoices): { level: number; source: string }[] {
+  return classFeatures(catalog, choices).flatMap(({ feature, level }) =>
+    Array.from({ length: feature.extraCards ?? 0 }, () => ({ level, source: feature.name })),
+  );
+}
+
+/** Livello da cui il personaggio ha il compagno, se ne ha uno. */
+export function companionSince(catalog: DhCatalog, choices: DhChoices): number | undefined {
+  return classFeatures(catalog, choices).find((a) => a.feature.grantsCompanion)?.level;
+}
+
+/** Scelte di addestramento del compagno: il livello di ciascuna. */
+export function companionSlots(catalog: DhCatalog, choices: DhChoices): number[] {
+  const since = companionSince(catalog, choices);
+  if (since === undefined) return [];
+  const slots = Array.from({ length: Math.max(0, choices.level - since) }, (_, i) => since + i + 1);
+  for (const { feature, level } of classFeatures(catalog, choices))
+    for (let i = 0; i < (feature.companionOptions ?? 0); i++) slots.push(level);
+  return slots.sort((a, b) => a - b);
+}
 /** Carte possedute (dotazione e riserva) e avanzamenti, ripercorrendo i livelli in ordine. */
 function progress(catalog: DhCatalog, choices: DhChoices, add: (code: string, message: string, level?: number) => void) {
   const klass = findEntry(catalog, "class", choices.classSlug);
@@ -38,15 +145,19 @@ function progress(catalog: DhCatalog, choices: DhChoices, add: (code: string, me
   const marked = new Set<Trait>();
   const experiences = choices.experiences.map((name) => ({ name: name.trim(), bonus: 2 }));
   const used: Record<string, number> = {};
-  const gained = { hp: 0, stress: 0, evasion: 0, proficiency: 0, subclass: 0 };
+  const gained = { hp: 0, stress: 0, evasion: 0, proficiency: 0, subclass: 0, multiclass: 0 };
+  const subclassBoxes = new Set<number>();
+  const multiclassBoxes = new Set<number>();
+  const bonusSlots = bonusCardSlots(catalog, choices);
 
   const usableCard = (slug: string, maxLevel: number, level: number) => {
     if (!slug) return add("card_missing", "Scegli una carta dominio.", level);
     const card = findEntry(catalog, "domain_card", slug);
     if (!card) return add("card_missing", "Una carta dominio scelta non è nel catalogo.", level);
-    if (!klass?.data.domains.includes(card.data.domain))
-      add("card_domain", `${card.name}: il dominio non appartiene alla classe.`, level);
-    if (card.data.level > maxLevel) add("card_level", `${card.name}: livello troppo alto.`, level);
+    const access = cardAccess(catalog, choices, level).find((a) => a.domain === card.data.domain);
+    if (!access) add("card_domain", `${card.name}: il dominio non appartiene alla classe.`, level);
+    if (card.data.level > Math.min(maxLevel, access?.maxLevel ?? maxLevel))
+      add("card_level", `${card.name}: livello troppo alto.`, level);
   };
   const takeCard = (slug: string, maxLevel: number, level: number) => {
     usableCard(slug, maxLevel, level);
@@ -56,10 +167,15 @@ function progress(catalog: DhCatalog, choices: DhChoices, add: (code: string, me
   };
 
   if (experiences.some((e) => !e.name)) add("experience_missing", "Scrivi le due Esperienze iniziali.", 1);
+  const takeBonusCards = (level: number) =>
+    bonusSlots.forEach((slot, i) => {
+      if (slot.level === level) takeCard(choices.bonusCards?.[i] ?? "", level, level);
+    });
   for (const slug of choices.cards) takeCard(slug, 1, 1);
+  takeBonusCards(1);
 
   for (let level = 2; level <= choices.level; level++) {
-    if (level === 5) marked.clear();
+    if (level === 5 || level === 8) marked.clear();
     const matches = choices.levelUps.filter((l) => l.level === level);
     const up = matches[0];
     if (!up) {
@@ -68,7 +184,7 @@ function progress(catalog: DhCatalog, choices: DhChoices, add: (code: string, me
     }
     if (matches.length > 1) add("levelup_duplicate", `Il livello ${level} compare due volte.`, level);
 
-    if (level === 2 || level === 5) {
+    if (EXPERIENCE_LEVELS.includes(level)) {
       const name = up.newExperience?.trim() ?? "";
       if (!name) add("experience_missing", "Scrivi la nuova Esperienza.", level);
       experiences.push({ name, bonus: 2 });
@@ -79,7 +195,7 @@ function progress(catalog: DhCatalog, choices: DhChoices, add: (code: string, me
 
     for (const advancement of up.advancements) {
       const boxTier = advancement.fromTier ?? up.fromTier;
-      if (boxTier > tierOf(level)) {
+      if (boxTier > tierOfLevel(level)) {
         add("tier_unavailable", "Le caselle di quel rango non sono ancora disponibili.", level);
         continue;
       }
@@ -91,6 +207,11 @@ function progress(catalog: DhCatalog, choices: DhChoices, add: (code: string, me
         continue;
       }
       if (used[key] > limit) add("advancement_limit", "Le caselle di questo avanzamento sono esaurite.", level);
+      if (
+        (advancement.type === "multiclass" && subclassBoxes.has(boxTier)) ||
+        (advancement.type === "subclass" && multiclassBoxes.has(boxTier))
+      )
+        add("multiclass_subclass_box", "Nello stesso rango sottoclasse superiore e multiclasse si escludono.", level);
 
       switch (advancement.type) {
         case "traits": {
@@ -116,11 +237,30 @@ function progress(catalog: DhCatalog, choices: DhChoices, add: (code: string, me
         case "card":
           takeCard(advancement.slug, Math.min(level, CARD_BOX_MAX_LEVEL[boxTier]), level);
           break;
+        case "multiclass": {
+          if (gained.multiclass++) add("multiclass_twice", "Si può multiclassare una sola volta.", level);
+          multiclassBoxes.add(boxTier);
+          const second = findEntry(catalog, "class", advancement.classSlug);
+          if (!second || advancement.classSlug === choices.classSlug) {
+            add("multiclass_class", "Scegli una seconda classe diversa dalla tua.", level);
+            break;
+          }
+          if (!second.data.domains.includes(advancement.domain) || klass?.data.domains.includes(advancement.domain))
+            add("multiclass_domain", "Scegli un dominio della seconda classe che non hai già.", level);
+          if (findEntry(catalog, "subclass", advancement.subclassSlug)?.data.classSlug !== second.slug)
+            add("multiclass_subclass", "Scegli una sottoclasse della seconda classe.", level);
+          break;
+        }
+        case "subclass":
+          subclassBoxes.add(boxTier);
+          gained.subclass += 1;
+          break;
         default:
           gained[advancement.type] += 1;
       }
     }
 
+    takeBonusCards(level);
     takeCard(up.newCard, level, level);
 
     if (up.swap) {
@@ -145,6 +285,79 @@ function progress(catalog: DhCatalog, choices: DhChoices, add: (code: string, me
   return { cards, traits, marked, experiences, gained };
 }
 
+type AddIssue = (code: string, message: string, level?: number) => void;
+
+/** Compagno: valori calcolati da scelte e voce di catalogo. */
+function companionOf(catalog: DhCatalog, choices: DhChoices, proficiency: number, add: AddIssue) {
+  const since = companionSince(catalog, choices);
+  if (since === undefined) return;
+  const entry = catalog.entries.find((e): e is DhEntryOf<"companion"> => e.kind === "companion");
+  if (!entry) {
+    add("companion_catalog", "Il compagno non è nel catalogo.");
+    return;
+  }
+  const chosen = choices.companion;
+  if (!chosen?.name.trim() || chosen.experiences.some((e) => !e.trim()))
+    add("companion_missing", "Dai un nome al compagno e scrivi le sue due Esperienze.");
+
+  const { data } = entry;
+  const newNames = EXPERIENCE_LEVELS.filter((l) => l > since && l <= choices.level).map(
+    (_, i) => chosen?.newExperiences?.[i]?.trim() ?? "",
+  );
+  if (newNames.some((name) => !name)) add("companion_experience", "Scrivi le nuove Esperienze del compagno.");
+  const experiences = [...(chosen?.experiences ?? ["", ""]), ...newNames].map((name) => ({ name: name.trim(), bonus: 2 }));
+
+  const slots = companionSlots(catalog, choices);
+  const picks = chosen?.picks ?? [];
+  const levels = (list: number[]) => [...list].sort((a, b) => a - b).join();
+  if (levels(picks.map((p) => p.level)) !== levels(slots))
+    add("companion_picks", `Scegli ${slots.length} opzioni di addestramento del compagno, una per ogni posto.`);
+
+  let { evasion, stress } = data;
+  let die = DICE.indexOf(data.damageDie);
+  let range = data.ranges.indexOf(data.range);
+  let hope = 0;
+  const used: Record<string, number> = {};
+  const options: string[] = [];
+  for (const pick of picks) {
+    const option = data.options.find((o) => o.id === pick.option);
+    const invalid = () => add("companion_option", `Livello ${pick.level}: completa l'addestramento del compagno.`);
+    if (!option) {
+      invalid();
+      continue;
+    }
+    options.push(option.name);
+    used[option.id] = (used[option.id] ?? 0) + 1;
+    if (used[option.id] > option.max) add("companion_limit", `${option.name}: le caselle sono esaurite.`);
+    const amount = option.amount ?? 1;
+    if (option.effect === "evasion") evasion += amount;
+    else if (option.effect === "stress") stress += amount;
+    else if (option.effect === "hope") hope += amount;
+    else if (option.effect === "experience") {
+      const target = pick.experience === undefined ? undefined : experiences[pick.experience];
+      if (target) target.bonus += amount;
+      else invalid();
+    } else if (option.effect === "attack") {
+      if (pick.attack === "die") die = Math.min(die + 1, DICE.indexOf("d12"));
+      else if (pick.attack === "range") range = Math.min(range + 1, data.ranges.length - 1);
+      else invalid();
+    }
+  }
+  return {
+    companion: {
+      name: chosen?.name.trim() ?? "",
+      attack: chosen?.attack.trim() ?? "",
+      evasion,
+      stress,
+      damage: `${proficiency}${DICE[die]}`,
+      range: data.ranges[range] ?? data.range,
+      experiences,
+      options,
+    },
+    hope,
+  };
+}
+
 export function derive(catalog: DhCatalog, choices: DhChoices): { derived: Derived | null; issues: Issue[] } {
   const issues: Issue[] = [];
   const add = (code: string, message: string, level?: number) => {
@@ -156,7 +369,7 @@ export function derive(catalog: DhCatalog, choices: DhChoices): { derived: Deriv
     add("level_unsupported", `Sono disponibili solo i livelli da 1 a ${MAX_LEVEL}.`);
     return { derived: null, issues };
   }
-  const tier = tierOf(level);
+  const tier = tierOfLevel(level);
 
   if (!choices.name.trim()) add("name_missing", "Scrivi il nome del personaggio.");
 
@@ -181,6 +394,12 @@ export function derive(catalog: DhCatalog, choices: DhChoices): { derived: Deriv
   if (!armor) add("armor_missing", "Scegli un'armatura.");
   else if (armor.data.tier > tier) add("armor_tier", `${armor.name}: rango superiore a quello del personaggio.`);
 
+  const multi = multiclassOf(catalog, choices);
+  const spellcastTraits = Array.from(
+    new Set([subclass, multi?.subclass].flatMap((s) => (s?.data.spellcastTrait ? [s.data.spellcastTrait] : []))),
+  );
+  const ignoresBurden = klass?.data.ignoresBurden || multi?.klass.data.ignoresBurden;
+
   const equip = (slug: string, slot: "primary" | "secondary"): DhEntryOf<"weapon"> | undefined => {
     const weapon = findEntry(catalog, "weapon", slug);
     if (!weapon) {
@@ -189,13 +408,13 @@ export function derive(catalog: DhCatalog, choices: DhChoices): { derived: Deriv
     }
     if (weapon.data.slot !== slot) add("weapon_slot", `${weapon.name}: non va in quella posizione.`);
     if (weapon.data.tier > tier) add("weapon_tier", `${weapon.name}: rango superiore a quello del personaggio.`);
-    if (weapon.data.damageType === "magic" && !subclass?.data.spellcastTrait)
+    if ((weapon.data.damageType === "magic" || weapon.data.trait === "spellcast") && !spellcastTraits.length)
       add("weapon_magic", `${weapon.name}: le armi magiche richiedono un tratto da Incantatore.`);
     return weapon;
   };
   const primary = equip(choices.primaryWeapon, "primary");
   const secondary = choices.secondaryWeapon ? equip(choices.secondaryWeapon, "secondary") : undefined;
-  if (primary?.data.burden === 2 && choices.secondaryWeapon && !klass?.data.ignoresBurden)
+  if (primary?.data.burden === 2 && choices.secondaryWeapon && !ignoresBurden)
     add("weapon_burden", "Un'arma a due mani esclude l'arma secondaria.");
 
   const { cards, traits, marked, experiences, gained } = progress(catalog, choices, add);
@@ -223,14 +442,10 @@ export function derive(catalog: DhCatalog, choices: DhChoices): { derived: Deriv
   if (!klass) return { derived: null, issues };
 
   const subclassTier = gained.subclass >= 2 ? "mastery" : gained.subclass === 1 ? "specialization" : "base";
-  const proficiency = 1 + (level >= 2 ? 1 : 0) + (level >= 5 ? 1 : 0) + gained.proficiency;
+  const proficiency = tier + gained.proficiency;
 
   const sources: (Feature | undefined)[] = [
-    klass.data.hopeFeature,
-    ...klass.data.features,
-    ...(subclass?.data.base ?? []),
-    ...(subclassTier !== "base" ? (subclass?.data.specialization ?? []) : []),
-    ...(subclassTier === "mastery" ? (subclass?.data.mastery ?? []) : []),
+    ...classFeatures(catalog, choices).map((a) => a.feature),
     ...(ancestry?.data.features ?? []),
     ...(community?.data.features ?? []),
     armor?.data.feature,
@@ -268,13 +483,25 @@ export function derive(catalog: DhCatalog, choices: DhChoices): { derived: Deriv
     const { data } = weapon;
     const flat = data.bonus + (data.damageType === "physical" ? bonus("physicalDamage") : 0);
     const sign = flat > 0 ? `+${flat}` : flat < 0 ? `${flat}` : "";
+    // Arma che usa il tratto da Incantatore: il migliore fra quelli posseduti.
+    const trait =
+      data.trait === "spellcast"
+        ? ([...spellcastTraits].sort((a, b) => traits[b] - traits[a])[0] ?? "knowledge")
+        : data.trait;
     return [{
-      slug: weapon.slug, name: weapon.name, trait: data.trait, range: data.range,
+      slug: weapon.slug, name: weapon.name, trait, range: data.range,
       damage: `${proficiency}${data.die}${sign}`, burden: data.burden,
     }];
   });
 
   const threshold = level + bonus("thresholds");
+  const pet = companionOf(catalog, choices, proficiency, add);
+  const beastforms = classFeatures(catalog, choices).some((a) => a.feature.grantsBeastform)
+    ? catalog.entries
+        .filter((e): e is DhEntryOf<"beastform"> => e.kind === "beastform" && e.data.tier <= tier)
+        .sort((a, b) => a.data.tier - b.data.tier || a.name.localeCompare(b.name, "it"))
+        .map((e) => e.slug)
+    : [];
 
   return {
     derived: {
@@ -298,6 +525,13 @@ export function derive(catalog: DhCatalog, choices: DhChoices): { derived: Deriv
       weapons,
       loadout,
       vault,
+      spellcastTraits,
+      ...(multi?.domain && multi.subclass
+        ? { multiclass: { classSlug: multi.klass.slug, subclassSlug: multi.subclass.slug, domain: multi.domain } }
+        : {}),
+      ...(pet ? { companion: pet.companion } : {}),
+      ...(pet?.hope ? { hopeMax: BASE_HOPE_SLOTS + pet.hope } : {}),
+      beastforms,
     },
     issues,
   };
@@ -314,6 +548,7 @@ export function cardDemand(
       ["ancestry", choices.ancestrySlug],
       ["community", choices.communitySlug],
       ["subclass", choices.subclassSlug],
+      ["subclass", derived.multiclass?.subclassSlug ?? ""],
       ...[...derived.loadout, ...derived.vault].map((slug) => ["domain_card", slug] as const),
     ] as const;
     for (const [kind, slug] of wanted) {

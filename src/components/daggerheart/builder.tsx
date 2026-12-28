@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { saveDaggerheartCharacter } from "@/app/campaigns/daggerheart-actions";
 import { findEntry, type DhCatalog } from "@/lib/daggerheart/catalog";
 import { dhChoicesSchema, type DhChoices } from "@/lib/daggerheart/choices";
-import { derive, type Issue } from "@/lib/daggerheart/derive";
+import { companionSince, derive, type Issue } from "@/lib/daggerheart/derive";
 import { cn } from "@/lib/utils";
 import { Avviso, Insegna, Listino, Sezione, Voce } from "./kit";
 import {
@@ -19,6 +19,7 @@ import {
   SummaryStep,
   TraitsStep,
 } from "./builder-steps";
+import { CompanionStep } from "./companion-step";
 import { LevelUpStep } from "./level-up-step";
 import { DefenceList, DerivedStats, traitValues } from "./sheet";
 
@@ -52,6 +53,7 @@ function stepOfIssue(issue: Issue, level: number): string {
     if (issue.level > level) return "class";
     return issue.level === 1 ? "cards" : `level-${issue.level}`;
   }
+  if (code.startsWith("companion")) return "companion";
   if (code === "name_missing") return "identity";
   if (code === "traits_invalid") return "traits";
   if (code === "ancestry_missing" || code === "community_missing") return "heritage";
@@ -119,6 +121,7 @@ export function DaggerheartBuilder({
     { id: "equipment", title: "Armi e armatura" },
     { id: "cards", title: "Esperienze e carte" },
     ...Array.from({ length: choices.level - 1 }, (_, i) => ({ id: `level-${i + 2}`, title: `Livello ${i + 2}` })),
+    ...(companionSince(catalog, choices) !== undefined ? [{ id: "companion", title: "Compagno" }] : []),
     { id: "summary", title: "Riepilogo" },
   ];
   const index = Math.max(0, steps.findIndex((s) => s.id === stepId));
@@ -261,6 +264,7 @@ export function DaggerheartBuilder({
               {step.id === "equipment" ? <EquipmentStep {...props} /> : null}
               {step.id === "cards" ? <ExperiencesStep {...props} /> : null}
               {step.id.startsWith("level-") ? <LevelUpStep key={step.id} {...props} level={Number(step.id.slice(6))} /> : null}
+              {step.id === "companion" ? <CompanionStep {...props} /> : null}
               {step.id === "summary" ? <SummaryStep {...props} derived={derived} /> : null}
             </div>
           </Sezione>

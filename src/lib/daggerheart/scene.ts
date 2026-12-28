@@ -41,7 +41,7 @@ export type SceneState = {
   history: Omit<SceneState, "history">[];
 };
 
-export type PcLimits = Record<string, { hp: number; stress: number; armor: number; major: number; severe: number }>;
+export type PcLimits = Record<string, { hp: number; stress: number; armor: number; major: number; severe: number; hope?: number }>;
 
 const MAX_FEAR = 12;
 const MAX_HOPE = 6;
@@ -288,7 +288,7 @@ function reduce(state: SceneState, action: Exclude<SceneAction, { type: "undo" }
     case "pc":
       return withPc(state, action.characterId, limits, (pc, max) => {
         const value = pc[action.field] + action.delta;
-        if (action.field === "hope") return { ...pc, hope: clamp(value, MAX_HOPE) };
+        if (action.field === "hope") return { ...pc, hope: clamp(value, max.hope ?? MAX_HOPE) };
         if (action.field === "hpMarked") return { ...pc, hpMarked: clamp(value, max.hp) };
         if (action.field === "armorMarked") return { ...pc, armorMarked: clamp(value, max.armor) };
         // Stress forzato oltre il massimo: si segnano le caselle libere e un solo PF.

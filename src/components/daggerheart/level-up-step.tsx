@@ -5,11 +5,15 @@ import {
   ADVANCEMENT_COST,
   ADVANCEMENT_LIMITS,
   type Advancement,
+  EXPERIENCE_LEVELS,
+  MAX_LEVEL,
+  tierOfLevel,
   type AdvancementType,
+  type BoxTier,
   type LevelUp,
 } from "@/lib/daggerheart/choices";
 import { derive } from "@/lib/daggerheart/derive";
-import { CardSelect, classCards, SelectField, tierOfLevel, type StepProps } from "./builder-steps";
+import { accessibleCards, BonusCards, CardSelect, entriesOf, SelectField, type StepProps } from "./builder-steps";
 import { TRAIT_LABELS } from "./sheet";
 
 const ADVANCEMENT_LABELS: Record<AdvancementType, string> = {
@@ -21,10 +25,13 @@ const ADVANCEMENT_LABELS: Record<AdvancementType, string> = {
   evasion: "+1 Evasione",
   subclass: "Sottoclasse superiore",
   proficiency: "+1 Competenza (vale due scelte)",
+  multiclass: "Multiclasse (vale due scelte)",
 };
 
+const CARD_BOX_CAP: Record<BoxTier, number> = { 2: 4, 3: 7, 4: MAX_LEVEL };
+
 export function LevelUpStep({ catalog, choices, update, level }: StepProps & { level: number }) {
-  const tier = tierOfLevel(level) as 2 | 3;
+  const tier = tierOfLevel(level) as BoxTier;
   const up: LevelUp = choices.levelUps.find((u) => u.level === level) ?? { level, fromTier: tier, advancements: [], newCard: "" };
   const save = (patch: Partial<LevelUp>) =>
     update({
@@ -38,20 +45,20 @@ export function LevelUpStep({ catalog, choices, update, level }: StepProps & { l
   const owned = before ? [...before.loadout, ...before.vault] : [...choices.cards];
   const advancementCards = up.advancements.flatMap((a) => (a.type === "card" && a.slug ? [a.slug] : []));
 
-  // Esperienze nello stesso ordine del calcolo: le due iniziali, poi quelle dei livelli 2 e 5.
+  // Esperienze nello stesso ordine del calcolo: le due iniziali, poi quelle dei livelli 2, 5 e 8.
   const experiences = [
     ...choices.experiences,
-    ...[2, 5].filter((l) => l <= level).flatMap((l) => {
+    ...EXPERIENCE_LEVELS.filter((l) => l <= level).flatMap((l) => {
       const step = choices.levelUps.find((u) => u.level === l);
       return step || l === level ? [step?.newExperience ?? ""] : [];
     }),
   ];
 
-  // Tratti già segnati (i segni si cancellano al livello 5).
+  // Tratti già segnati (i segni si cancellano ai livelli 5 e 8).
   const markedBefore = (index: number) => {
     const marked = new Set<Trait>();
     for (const step of choices.levelUps) {
-      if (step.level < (level >= 5 ? 5 : 2) || step.level > level) continue;
+      if (step.level < (level >= 8 ? 8 : level >= 5 ? 5 : 2) || step.level > level) continue;
       step.advancements.forEach((a, i) => {
         if (a.type === "traits" && (step.level < level || i < index)) a.traits.forEach((t) => marked.add(t));
       });
@@ -59,7 +66,7 @@ export function LevelUpStep({ catalog, choices, update, level }: StepProps & { l
     return marked;
   };
 
-  const remaining = (boxTier: 2 | 3, type: AdvancementType) =>
+  const remaining = (boxTier: BoxTier, type: AdvancementType) =>
     ADVANCEMENT_LIMITS[boxTier][type] -
     choices.levelUps
       .filter((u) => u.level <= choices.level)
@@ -67,22 +74,29 @@ export function LevelUpStep({ catalog, choices, update, level }: StepProps & { l
       .filter((key) => key === `${boxTier}:${type}`).length;
 
   const cost = up.advancements.reduce((sum, a) => sum + ADVANCEMENT_COST[a.type], 0);
-  const boxes = ([2, 3] as const)
+  // Il multiclasse è uno solo e occupa anche la casella di sottoclasse del suo rango.
+  const taken = choices.levelUps
+    .filter((u) => u.level <= choices.level)
+    .flatMap((u) => u.advancements.map((a) => ({ type: a.type, tier: a.fromTier ?? u.fromTier })));
+  const blocked = (boxTier: BoxTier, type: AdvancementType) =>
+    (type === "multiclass" && taken.some((t) => t.type === "multiclass" || (t.type === "subclass" && t.tier === boxTier))) ||
+    (type === "subclass" && taken.some((t) => t.type === "multiclass" && t.tier === boxTier));
+  const boxes = ([2, 3, 4] as const)
     .filter((boxTier) => boxTier <= tier)
     .flatMap((boxTier) =>
       (Object.keys(ADVANCEMENT_LIMITS[boxTier]) as AdvancementType[])
         .filter((type) => ADVANCEMENT_LIMITS[boxTier][type] > 0)
         .map((type) => ({
           value: `${boxTier}:${type}`,
-          label: `${ADVANCEMENT_LABELS[type]}${tier === 3 ? ` · rango ${boxTier}` : ""} (${Math.max(0, remaining(boxTier, type))} libere)`,
-          disabled: remaining(boxTier, type) <= 0 || ADVANCEMENT_COST[type] > 2 - cost,
+          label: `${ADVANCEMENT_LABELS[type]}${tier > 2 ? ` · rango ${boxTier}` : ""} (${Math.max(0, remaining(boxTier, type))} libere)`,
+          disabled: remaining(boxTier, type) <= 0 || ADVANCEMENT_COST[type] > 2 - cost || blocked(boxTier, type),
         }))
     );
 
   const add = (value: string) => {
     if (!value) return;
     const [rank, type] = value.split(":") as [string, AdvancementType];
-    const fromTier = Number(rank) as 2 | 3;
+    const fromTier = Number(rank) as BoxTier;
     let next: Advancement;
     if (type === "traits") {
       const marked = markedBefore(up.advancements.length);
@@ -90,18 +104,21 @@ export function LevelUpStep({ catalog, choices, update, level }: StepProps & { l
       next = { type, fromTier, traits: [a, b] };
     } else if (type === "experiences") next = { type, fromTier, indexes: [0, 1] };
     else if (type === "card") next = { type, fromTier, slug: "" };
+    else if (type === "multiclass") next = { type, fromTier, classSlug: "", domain: "", subclassSlug: "" };
     else next = { type, fromTier };
     save({ advancements: [...up.advancements, next] });
   };
 
-  const newCards = classCards(catalog, choices.classSlug, level);
+  const newCards = accessibleCards(catalog, choices, level);
+  const ownDomains: string[] = findEntry(catalog, "class", choices.classSlug)?.data.domains ?? [];
+  const bonusCards = choices.bonusCards?.filter(Boolean) ?? [];
   const nameOf = (slug: string) => findEntry(catalog, "domain_card", slug)?.name ?? "Carta non presente nel catalogo";
   const swappable = [...owned, ...advancementCards, ...(up.newCard ? [up.newCard] : [])];
   const outLevel = up.swap ? (findEntry(catalog, "domain_card", up.swap.out)?.data.level ?? level) : level;
 
   return (
     <div className="space-y-4">
-      {level === 2 || level === 5 ? (
+      {EXPERIENCE_LEVELS.includes(level) ? (
         <div className="space-y-1">
           <label className="block text-sm text-barber-paper/85" htmlFor={`dh-new-exp-${level}`}>Nuova Esperienza (+2)</label>
           <input className="dh-campo w-full" id={`dh-new-exp-${level}`} maxLength={100} value={up.newExperience ?? ""} onChange={(e) => save({ newExperience: e.target.value })} />
@@ -165,13 +182,41 @@ export function LevelUpStep({ catalog, choices, update, level }: StepProps & { l
                   ))}
                 </div>
               ) : null}
+              {advancement.type === "multiclass" ? (
+                <div className="space-y-2">
+                  <SelectField
+                    label="Seconda classe"
+                    value={advancement.classSlug}
+                    options={entriesOf(catalog, "class")
+                      .filter((c) => c.slug !== choices.classSlug)
+                      .map((c) => ({ value: c.slug, label: c.name }))}
+                    onChange={(classSlug) => setAdvancement(index, { ...advancement, classSlug, domain: "", subclassSlug: "" })}
+                  />
+                  <SelectField
+                    label="Nuovo dominio"
+                    value={advancement.domain}
+                    options={(findEntry(catalog, "class", advancement.classSlug)?.data.domains ?? [])
+                      .filter((d) => !ownDomains.includes(d))
+                      .map((d) => ({ value: d, label: d }))}
+                    onChange={(domain) => setAdvancement(index, { ...advancement, domain })}
+                  />
+                  <SelectField
+                    label="Sottoclasse della seconda classe"
+                    value={advancement.subclassSlug}
+                    options={entriesOf(catalog, "subclass")
+                      .filter((s) => s.data.classSlug === advancement.classSlug)
+                      .map((s) => ({ value: s.slug, label: s.name }))}
+                    onChange={(subclassSlug) => setAdvancement(index, { ...advancement, subclassSlug })}
+                  />
+                </div>
+              ) : null}
               {advancement.type === "card" ? (
                 <CardSelect
                   catalog={catalog}
                   label="Carta aggiuntiva"
                   value={advancement.slug}
-                  cards={classCards(catalog, choices.classSlug, Math.min(level, boxTier === 2 ? 4 : 7))}
-                  taken={[...owned, up.newCard]}
+                  cards={accessibleCards(catalog, choices, level, CARD_BOX_CAP[boxTier])}
+                  taken={[...owned, ...bonusCards, up.newCard]}
                   onChange={(slug) => setAdvancement(index, { ...advancement, slug })}
                 />
               ) : null}
@@ -181,12 +226,14 @@ export function LevelUpStep({ catalog, choices, update, level }: StepProps & { l
         {cost < 2 ? <SelectField label="Aggiungi avanzamento" value="" options={boxes} onChange={add} /> : null}
       </fieldset>
 
+      <BonusCards catalog={catalog} choices={choices} update={update} level={level} taken={[...owned, ...advancementCards, up.newCard]} />
+
       <CardSelect
         catalog={catalog}
         label="Nuova carta dominio"
         value={up.newCard}
         cards={newCards}
-        taken={[...owned, ...advancementCards]}
+        taken={[...owned, ...advancementCards, ...bonusCards]}
         onChange={(newCard) => save({ newCard })}
       />
 

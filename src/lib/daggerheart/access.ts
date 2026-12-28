@@ -82,6 +82,10 @@ export function usedEntries(catalog: DhCatalog, choices: DhChoices, derived: Der
     ["armor", choices.armor],
     ["weapon", choices.primaryWeapon],
     ["weapon", choices.secondaryWeapon],
+    ["class", derived.multiclass?.classSlug ?? null],
+    ["subclass", derived.multiclass?.subclassSlug ?? null],
+    ...(derived.beastforms ?? []).map((slug): [DhEntryKind, string] => ["beastform", slug]),
+    ["companion", derived.companion ? (catalog.entries.find((e) => e.kind === "companion")?.slug ?? "compagno") : null],
     ...[...derived.loadout, ...derived.vault].map((slug): [DhEntryKind, string] => ["domain_card", slug]),
   ];
   const entries: DhEntry[] = [];

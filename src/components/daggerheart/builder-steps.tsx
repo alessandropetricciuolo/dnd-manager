@@ -1,8 +1,8 @@
 "use client";
 
 import { findEntry, TRAITS, type DhCatalog, type DhEntryKind, type DhEntryOf, type Feature } from "@/lib/daggerheart/catalog";
-import { MAX_LEVEL, type DhChoices } from "@/lib/daggerheart/choices";
-import type { Derived } from "@/lib/daggerheart/derive";
+import { MAX_LEVEL, tierOfLevel, type DhChoices } from "@/lib/daggerheart/choices";
+import { bonusCardSlots, cardAccess, derive, type Derived } from "@/lib/daggerheart/derive";
 import { signed, TRAIT_LABELS } from "./sheet";
 
 export type StepProps = {
@@ -11,19 +11,17 @@ export type StepProps = {
   update: (patch: Partial<DhChoices>) => void;
 };
 
-export const tierOfLevel = (level: number) => (level >= 5 ? 3 : level >= 2 ? 2 : 1);
-
 export function entriesOf<K extends DhEntryKind>(catalog: DhCatalog, kind: K): DhEntryOf<K>[] {
   return catalog.entries
     .filter((e): e is DhEntryOf<K> => e.kind === kind)
     .sort((a, b) => a.name.localeCompare(b.name, "it"));
 }
 
-/** Carte dei domini della classe fino a `maxLevel`. */
-export function classCards(catalog: DhCatalog, classSlug: string, maxLevel: number) {
-  const domains: string[] = findEntry(catalog, "class", classSlug)?.data.domains ?? [];
+/** Carte dei domini accessibili a un livello (anche da multiclasse), fino a `cap`. */
+export function accessibleCards(catalog: DhCatalog, choices: DhChoices, level: number, cap = level) {
+  const access = cardAccess(catalog, choices, level);
   return entriesOf(catalog, "domain_card")
-    .filter((c) => domains.includes(c.data.domain) && c.data.level <= maxLevel)
+    .filter((c) => access.some((a) => a.domain === c.data.domain && c.data.level <= Math.min(cap, a.maxLevel)))
     .sort((a, b) => a.data.level - b.data.level);
 }
 
@@ -108,11 +106,35 @@ export function CardSelect({
   );
 }
 
+/** Carte aggiuntive che un privilegio concede a questo livello. */
+export function BonusCards({ catalog, choices, update, level, taken }: StepProps & { level: number; taken: string[] }) {
+  const slots = bonusCardSlots(catalog, choices);
+  const picked = slots.map((_, i) => choices.bonusCards?.[i] ?? "");
+  return (
+    <>
+      {slots.map((slot, i) =>
+        slot.level === level ? (
+          <CardSelect
+            key={i}
+            catalog={catalog}
+            label={`Carta aggiuntiva: ${slot.source}`}
+            value={picked[i]}
+            cards={accessibleCards(catalog, choices, level)}
+            taken={[...taken, ...picked]}
+            onChange={(slug) => update({ bonusCards: picked.map((card, n) => (n === i ? slug : card)) })}
+          />
+        ) : null,
+      )}
+    </>
+  );
+}
+
 const names = (list: { slug: string; name: string }[]) => list.map((e) => ({ value: e.slug, label: e.name }));
 
 export function ClassStep({ catalog, choices, update }: StepProps) {
   const subclass = findEntry(catalog, "subclass", choices.subclassSlug);
-  const extra = choices.levelUps.some((up) => up.level > choices.level);
+  const extra =
+    choices.levelUps.some((up) => up.level > choices.level) || !!choices.companion?.picks.some((p) => p.level > choices.level);
   return (
     <div className="space-y-3">
       <SelectField
@@ -122,7 +144,15 @@ export function ClassStep({ catalog, choices, update }: StepProps) {
         options={Array.from({ length: MAX_LEVEL }, (_, i) => ({ value: String(i + 1), label: `Livello ${i + 1}` }))}
       />
       {extra ? (
-        <button type="button" className="dh-btn" onClick={() => update({ levelUps: choices.levelUps.filter((u) => u.level <= choices.level) })}>
+        <button type="button" className="dh-btn" onClick={() =>
+            update({
+              levelUps: choices.levelUps.filter((u) => u.level <= choices.level),
+              ...(choices.companion
+                ? { companion: { ...choices.companion, picks: choices.companion.picks.filter((p) => p.level <= choices.level) } }
+                : {}),
+            })
+          }
+        >
           Scarta le scelte dei livelli superiori
         </button>
       ) : null}
@@ -208,10 +238,10 @@ export function TraitsStep({ catalog, choices, update }: StepProps) {
 
 export function EquipmentStep({ catalog, choices, update }: StepProps) {
   const tier = tierOfLevel(choices.level);
-  const spellcaster = !!findEntry(catalog, "subclass", choices.subclassSlug)?.data.spellcastTrait;
+  const spellcaster = !!derive(catalog, choices).derived?.spellcastTraits?.length;
   const weapons = (slot: "primary" | "secondary", current: string | null) =>
     entriesOf(catalog, "weapon")
-      .filter((w) => w.slug === current || (w.data.slot === slot && w.data.tier <= tier && (spellcaster || w.data.damageType === "physical")))
+      .filter((w) => w.slug === current || (w.data.slot === slot && w.data.tier <= tier && (spellcaster || (w.data.damageType === "physical" && w.data.trait !== "spellcast"))))
       .sort((a, b) => a.data.tier - b.data.tier)
       .map((w) => ({
         value: w.slug,
@@ -244,7 +274,7 @@ export function EquipmentStep({ catalog, choices, update }: StepProps) {
 }
 
 export function ExperiencesStep({ catalog, choices, update }: StepProps) {
-  const cards = classCards(catalog, choices.classSlug, 1);
+  const cards = accessibleCards(catalog, choices, 1);
   const pair = (value: [string, string], index: number, next: string): [string, string] =>
     index === 0 ? [next, value[1]] : [value[0], next];
   const bonusFeature = findEntry(catalog, "ancestry", choices.ancestrySlug)?.data.features.find((f) => f.experienceBonus);
@@ -275,6 +305,7 @@ export function ExperiencesStep({ catalog, choices, update }: StepProps) {
           onChange={(slug) => update({ cards: pair(choices.cards, i, slug) })}
         />
       ))}
+      <BonusCards catalog={catalog} choices={choices} update={update} level={1} taken={choices.cards} />
     </div>
   );
 }

@@ -77,7 +77,7 @@ export function LiveResources({ characterId }: { characterId: string }) {
     { label: "PF segnati", value: resources.hpMarked, max: limits.hp, tono: "neutro" as const },
     { label: "Stress segnati", value: resources.stressMarked, max: limits.stress, tono: "neutro" as const },
     { label: "Armatura segnata", value: resources.armorMarked, max: limits.armor, tono: "neutro" as const },
-    { label: "Speranza", value: resources.hope, max: HOPE_SLOTS, tono: "speranza" as const },
+    { label: "Speranza", value: resources.hope, max: limits.hope ?? HOPE_SLOTS, tono: "speranza" as const },
   ];
 
   return (

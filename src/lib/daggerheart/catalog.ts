@@ -4,6 +4,9 @@ export const TRAITS = ["agility", "strength", "finesse", "instinct", "presence",
 export const traitSchema = z.enum(TRAITS);
 export type Trait = z.infer<typeof traitSchema>;
 
+export const DICE = ["d4", "d6", "d8", "d10", "d12", "d20"] as const;
+const die = z.enum(DICE);
+
 const text = z.string().min(1);
 const int = z.number().int();
 
@@ -31,6 +34,14 @@ export const featureSchema = z
     modifiers: z.array(modifierSchema).optional(),
     /** Bonus a una delle due Esperienze iniziali, scelta dal personaggio. */
     experienceBonus: int.positive().optional(),
+    /** Carte dominio aggiuntive concesse quando si ottiene il privilegio (di livello pari o inferiore). */
+    extraCards: int.positive().optional(),
+    /** Il privilegio dà un compagno (voce di tipo `companion`). */
+    grantsCompanion: z.boolean().optional(),
+    /** Scelte di addestramento del compagno in più, al livello in cui si ottiene il privilegio. */
+    companionOptions: int.positive().optional(),
+    /** Il privilegio permette le forme bestiali (voci di tipo `beastform`). */
+    grantsBeastform: z.boolean().optional(),
   })
   .strict();
 export type Feature = z.infer<typeof featureSchema>;
@@ -96,9 +107,10 @@ const weaponData = z
   .object({
     tier,
     slot: z.enum(["primary", "secondary"]),
-    trait: traitSchema,
+    /** `spellcast`: si usa il tratto da Incantatore del personaggio. */
+    trait: z.union([traitSchema, z.literal("spellcast")]),
     range: text,
-    die: z.enum(["d4", "d6", "d8", "d10", "d12"]),
+    die,
     bonus: int,
     damageType: z.enum(["physical", "magic"]),
     burden: z.union([z.literal(1), z.literal(2)]),
@@ -108,6 +120,62 @@ const weaponData = z
 
 const armorData = z
   .object({ tier, major: int.positive(), severe: int.positive(), score: int.min(0), feature: featureSchema.optional() })
+  .strict();
+
+const companionData = z
+  .object({
+    evasion: int.positive(),
+    stress: int.positive(),
+    damageDie: die,
+    range: text,
+    /** Portate in ordine crescente, per l'addestramento che le aumenta. */
+    ranges: z.array(text).min(1),
+    features,
+    experienceExamples: z.array(text),
+    options: z.array(
+      z
+        .object({
+          id: text,
+          name: text,
+          text,
+          /** Caselle: quante volte si può scegliere. */
+          max: int.positive(),
+          /** Effetto calcolato; assente per le opzioni solo descrittive. */
+          effect: z.enum(["evasion", "stress", "experience", "attack", "hope"]).optional(),
+          amount: int.positive().optional(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
+const beastformData = z
+  .object({
+    tier,
+    examples: text,
+    trait: traitSchema.optional(),
+    traitBonus: int.optional(),
+    evasionBonus: int.optional(),
+    attack: z.object({ trait: traitSchema, range: text, die, bonus: int }).strict().optional(),
+    advantages: z.array(text),
+    features,
+    /** Forma che potenzia una forma di rango inferiore. */
+    upgrade: z
+      .object({
+        baseTiers: z.array(tier).min(1),
+        damageBonus: int,
+        traitBonus: int,
+        evasionBonus: int,
+        dieSteps: int.positive().optional(),
+      })
+      .strict()
+      .optional(),
+    /** Forma ibrida: privilegi e vantaggi presi da altre forme. */
+    hybrid: z
+      .object({ baseTiers: z.array(tier).min(1), forms: int.positive(), advantages: int.positive(), features: int.positive(), stress: int.min(0) })
+      .strict()
+      .optional(),
+  })
   .strict();
 
 function entry<K extends string, D extends z.ZodTypeAny>(kind: K, data: D) {
@@ -122,6 +190,8 @@ const entryUnion = z.discriminatedUnion("kind", [
   entry("domain_card", domainCardData),
   entry("weapon", weaponData),
   entry("armor", armorData),
+  entry("companion", companionData),
+  entry("beastform", beastformData),
 ]);
 
 export type DhEntry = z.infer<typeof entryUnion>;

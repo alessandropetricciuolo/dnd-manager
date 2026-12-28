@@ -16,10 +16,10 @@ export const SCENE_STALE_ERROR = "stale";
 export type DhMyResources = PcState & { limits: PcLimits[string] };
 
 export function limitsFromDerived(
-  derived: Pick<Derived, "hp" | "stress" | "armorScore" | "thresholds">,
+  derived: Pick<Derived, "hp" | "stress" | "armorScore" | "thresholds" | "hopeMax">,
 ): PcLimits[string] {
-  const { hp, stress, armorScore, thresholds } = derived;
-  return { hp, stress, armor: armorScore, major: thresholds.major, severe: thresholds.severe };
+  const { hp, stress, armorScore, thresholds, hopeMax } = derived;
+  return { hp, stress, armor: armorScore, major: thresholds.major, severe: thresholds.severe, ...(hopeMax ? { hope: hopeMax } : {}) };
 }
 
 /** La sessione deve appartenere alla campagna; si scrive solo finché è programmata. */

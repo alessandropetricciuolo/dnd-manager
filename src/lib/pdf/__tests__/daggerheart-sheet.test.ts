@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { inflateSync } from "node:zlib";
 import { PDFArray, PDFDocument, PDFRawStream } from "pdf-lib";
 import { usedEntries } from "@/lib/daggerheart/access";
-import { catalog, level1, level5 } from "@/lib/daggerheart/__tests__/fixture";
+import { catalog, level1, level5, lv2, lv3, lv4, lv5, upTo } from "@/lib/daggerheart/__tests__/fixture";
 import type { DhChoices } from "@/lib/daggerheart/choices";
 import { derive } from "@/lib/daggerheart/derive";
 import { renderDaggerheartSheet } from "@/lib/pdf/daggerheart-sheet";
@@ -60,4 +60,34 @@ test("testi lunghi e nomi accentati aggiungono pagine senza errori", async () =>
     assert.ok(text.includes(expected), expected);
   }
   assert.equal(text.split("x").length - 1 >= 90, true);
+});
+
+test("multiclasse, tratto da Incantatore e forme bestiali", async () => {
+  const multi = { type: "multiclass", classSlug: "beta", domain: "verde", subclassSlug: "beta-uno" } as const;
+  const mc = await render(upTo(5, { levelUps: [lv2, lv3, lv4, { ...lv5, advancements: [multi], newCard: "verde-3-1" }] }));
+  for (const expected of ["Classe beta", "Sottoclasse beta-uno", "Tempra beta", "Incantatore: Presenza"]) {
+    assert.ok(mc.text.includes(expected), expected);
+  }
+  assert.ok(!mc.text.includes("Spinta beta"));
+  const druid = await render(level1({ classSlug: "delta", subclassSlug: "delta-uno", cards: ["giallo-1-1", "verde-1-1"] }));
+  for (const expected of ["Forme bestiali", "Forma Topo", "Fragile finta", "Incantatore: Istinto"]) {
+    assert.ok(druid.text.includes(expected), expected);
+  }
+  assert.ok(!druid.text.includes("Forma Mitica"));
+});
+
+test("compagno e rango 4", async () => {
+  const { text } = await render(
+    upTo(10, {
+      subclassSlug: "alfa-compagno",
+      companion: {
+        name: "Briciola", attack: "Morso finto", experiences: ["Fiutare", "Scavare"],
+        newExperiences: ["Saltare", "Nuotare", "Volteggiare"],
+        picks: [2, 3, 4, 5, 5, 6, 7, 8, 8, 8, 9, 10].map((level) => ({ level, option: "conforto" })),
+      },
+    }),
+  );
+  for (const expected of ["Briciola", "Morso finto", "Volteggiare", "Conforto finto", "Regola finta", "Rango 4"]) {
+    assert.ok(text.includes(expected), expected);
+  }
 });

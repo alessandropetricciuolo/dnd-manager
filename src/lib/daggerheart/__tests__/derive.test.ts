@@ -88,8 +88,9 @@ test("avanzamenti: costo totale, tratti distinti e non segnati", () => {
 });
 
 test("limite caselle", () => {
-  assert.deepEqual(ADVANCEMENT_LIMITS[2], { traits: 3, hp: 2, stress: 2, experiences: 1, card: 1, evasion: 1, subclass: 0, proficiency: 0 });
-  assert.deepEqual(ADVANCEMENT_LIMITS[3], { traits: 3, hp: 2, stress: 2, experiences: 1, card: 1, evasion: 1, subclass: 1, proficiency: 1 });
+  assert.deepEqual(ADVANCEMENT_LIMITS[2], { traits: 3, hp: 2, stress: 2, experiences: 1, card: 1, evasion: 1, subclass: 0, proficiency: 0, multiclass: 0 });
+  assert.deepEqual(ADVANCEMENT_LIMITS[3], { traits: 3, hp: 2, stress: 2, experiences: 1, card: 1, evasion: 1, subclass: 1, proficiency: 1, multiclass: 1 });
+  assert.deepEqual(ADVANCEMENT_LIMITS[4], ADVANCEMENT_LIMITS[3]);
   const three = level5({
     levelUps: [
       { ...lv2, advancements: [{ type: "hp" }, { type: "hp" }] },
@@ -200,11 +201,13 @@ test("dati mancanti: issues, mai valori inventati", () => {
   assert.equal(derive({ version: "vuoto", entries: [] }, level1()).derived, null);
 });
 
-test("livello 6 rifiutato", () => {
-  assert.equal(dhChoicesSchema.safeParse(level1({ level: 6 })).success, false);
-  const r = run(level1({ level: 6 }));
-  assert.equal(r.derived, null);
-  assert.deepEqual(r.issues.map((i) => i.code), ["level_unsupported"]);
+test("livelli 0 e 11 rifiutati", () => {
+  for (const level of [0, 11]) {
+    assert.equal(dhChoicesSchema.safeParse(level1({ level })).success, false);
+    const r = run(level1({ level }));
+    assert.equal(r.derived, null);
+    assert.deepEqual(r.issues.map((i) => i.code), ["level_unsupported"]);
+  }
 });
 
 test("modificatori value level/proficiency", () => {

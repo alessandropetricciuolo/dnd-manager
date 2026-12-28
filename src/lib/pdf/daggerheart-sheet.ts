@@ -3,21 +3,14 @@
 // Foglio 1 «al tavolo», foglio 2 «preparazione», con pagine di continuazione. Nessun testo viene tagliato
 // né rimpicciolito: quello che non sta in un foglio prosegue nel successivo.
 import { LineCapStyle, PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
-import { TRAITS, type DhEntry, type DhEntryKind, type DhEntryOf, type Feature, type Trait } from "@/lib/daggerheart/catalog";
+import { TRAITS, type DhEntry, type DhEntryKind, type DhEntryOf, type Feature } from "@/lib/daggerheart/catalog";
 import type { DhChoices } from "@/lib/daggerheart/choices";
 import type { Derived } from "@/lib/daggerheart/derive";
+import { beastformLines, TRAIT_LABELS } from "@/lib/daggerheart/describe";
 import { sanitizeTextForStandardPdfFont } from "@/lib/pdf/winansi-text";
 
 export type DaggerheartSheetPdfInput = { choices: DhChoices; derived: Derived; entries: DhEntry[] };
 
-const TRAIT_LABELS: Record<Trait, string> = {
-  agility: "Agilità",
-  strength: "Forza",
-  finesse: "Astuzia",
-  instinct: "Istinto",
-  presence: "Presenza",
-  knowledge: "Conoscenza",
-};
 const SUBCLASS_TIER_LABELS = { base: "Base", specialization: "Specializzazione", mastery: "Maestria" } as const;
 const HOPE_SLOTS = 6;
 
@@ -302,6 +295,12 @@ export async function renderDaggerheartSheet(input: DaggerheartSheetPdfInput): P
     throw new Error("Voci di catalogo mancanti per la scheda Daggerheart.");
   }
 
+  const multi = derived.multiclass;
+  const secondClass = multi ? find("class", multi.classSlug) : undefined;
+  const secondSubclass = multi ? find("subclass", multi.subclassSlug) : undefined;
+  if (multi && (!secondClass || !secondSubclass)) throw new Error("Voci di catalogo mancanti per la scheda Daggerheart.");
+  const spellcast = (derived.spellcastTraits ?? []).map((t) => TRAIT_LABELS[t]).join(" o ");
+
   const doc = await PDFDocument.create();
   doc.setTitle(sanitizeTextForStandardPdfFont(`${choices.name} - scheda Daggerheart`));
   doc.setAuthor("Barber & Dragons");
@@ -329,8 +328,12 @@ export async function renderDaggerheartSheet(input: DaggerheartSheetPdfInput): P
   if (choices.pronouns.trim()) identity.push([choices.pronouns, { size: 8.5, italic: true }, 11]);
   identity.push(
     [`${klass.name}  -  ${subclass.name} (${SUBCLASS_TIER_LABELS[derived.subclassTier]})`, { size: 10, bold: true }, 14],
+    ...(secondClass && secondSubclass
+      ? [[`Multiclasse: ${secondClass.name}  -  ${secondSubclass.name} (${multi!.domain})`, { size: 9.5, bold: true }, 13] as [string, TextStyle, number]]
+      : []),
     [`Retaggio: ${ancestry.name}  -  ${community.name}`, { size: 9.5 }, 12]
   );
+  if (spellcast) identity.push([`Tratto da Incantatore: ${spellcast}`, { size: 9 }, 12]);
   const rows = identity.flatMap(([text, style, step]) =>
     sheet.lines(text, middle, style).map((row) => ({ row, style, step }))
   );
@@ -399,7 +402,7 @@ export async function renderDaggerheartSheet(input: DaggerheartSheetPdfInput): P
   sheet.y = columnsTop - 24;
   sheet.track("Punti Ferita", derived.hp, rightX);
   sheet.track("Stress", derived.stress, rightX);
-  sheet.track("Speranza", HOPE_SLOTS, rightX, `si parte con ${derived.hope}`);
+  sheet.track("Speranza", derived.hopeMax ?? HOPE_SLOTS, rightX, `si parte con ${derived.hope}`);
   sheet.track("Armatura", derived.armorScore, rightX);
   sheet.y = Math.min(sheet.y, leftBottom) - 2;
 
@@ -445,6 +448,10 @@ export async function renderDaggerheartSheet(input: DaggerheartSheetPdfInput): P
   );
   for (const tier of subclassTiers) {
     for (const feature of subclass.data[tier]) sheet.feature(feature, `${subclass.name}, ${SUBCLASS_TIER_LABELS[tier]}`);
+  }
+  if (secondClass && secondSubclass) {
+    for (const feature of secondClass.data.features) sheet.feature(feature, `${secondClass.name} (multiclasse)`);
+    for (const feature of secondSubclass.data.base) sheet.feature(feature, `${secondSubclass.name}, Base (multiclasse)`);
   }
   for (const feature of ancestry.data.features) sheet.feature(feature, ancestry.name);
   for (const feature of community.data.features) sheet.feature(feature, community.name);
@@ -494,6 +501,53 @@ export async function renderDaggerheartSheet(input: DaggerheartSheetPdfInput): P
   if (sheet.y - 57 >= BOTTOM) {
     sheet.section("Appunti", 34);
     sheet.writingLines(2, 30);
+  }
+
+  const companion = derived.companion;
+  if (companion) {
+    const rules = entries.find((e): e is DhEntryOf<"companion"> => e.kind === "companion");
+    if (!rules) throw new Error("Voci di catalogo mancanti per la scheda Daggerheart.");
+    sheet.newPage("Compagno");
+    sheet.paragraph(companion.name, { size: 15, serif: true });
+    sheet.section("Valori", 70);
+    sheet.row(
+      ["Evasione", "Attacco", "Portata", "Danni"],
+      [90, CONTENT - 290, 100, 100],
+      { size: 8, bold: true },
+    );
+    sheet.row(
+      [String(companion.evasion), companion.attack || "-", companion.range, companion.damage],
+      [90, CONTENT - 290, 100, 100],
+      { size: 10 },
+    );
+    sheet.y -= 6;
+    sheet.track("Stress", companion.stress, MARGIN);
+    sheet.section("Esperienze del compagno", 34);
+    for (const experience of companion.experiences) {
+      sheet.row([signed(experience.bonus), experience.name], [40, CONTENT - 40], { size: 10 });
+    }
+    sheet.section("Addestramento", 30);
+    for (const name of companion.options) {
+      const option = rules.data.options.find((o) => o.name === name);
+      sheet.feature({ name, text: option?.text ?? "" }, "compagno");
+    }
+    if (rules.data.features.length) {
+      sheet.section("Regole del compagno", 30);
+      for (const feature of rules.data.features) sheet.feature(feature, "compagno");
+    }
+  }
+
+  const forms = (derived.beastforms ?? []).map((slug) => find("beastform", slug));
+  if (forms.length) {
+    sheet.newPage("Forme bestiali");
+    for (const form of forms) {
+      if (!form) throw new Error("Voci di catalogo mancanti per la scheda Daggerheart.");
+      sheet.section(`${form.name} (rango ${form.data.tier})`, 40);
+      sheet.paragraph(form.data.examples, { size: 8, italic: true });
+      for (const line of beastformLines(form)) sheet.paragraph(line, { size: 8.5 });
+      sheet.y -= 3;
+      for (const feature of form.data.features) sheet.paragraph(`${feature.name}: ${feature.text}`, { size: 8.5 });
+    }
   }
 
   sheet.footers();

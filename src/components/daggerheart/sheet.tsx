@@ -1,17 +1,11 @@
 import type { DaggerheartSheet } from "@/app/campaigns/daggerheart-actions";
 import { TRAITS, type DhCatalog, type DhEntry, type DhEntryKind, type DhEntryOf, type Feature, type Trait } from "@/lib/daggerheart/catalog";
 import type { Derived } from "@/lib/daggerheart/derive";
+import { beastformLines, TRAIT_LABELS } from "@/lib/daggerheart/describe";
 import { Insegna, Listino, Sezione, Tratti, Voce } from "@/components/daggerheart/kit";
 import { LiveResources } from "@/components/daggerheart/live-resources";
 
-export const TRAIT_LABELS: Record<Trait, string> = {
-  agility: "Agilità",
-  strength: "Forza",
-  finesse: "Astuzia",
-  instinct: "Istinto",
-  presence: "Presenza",
-  knowledge: "Conoscenza",
-};
+export { TRAIT_LABELS };
 export const SUBCLASS_TIER_LABELS: Record<Derived["subclassTier"], string> = {
   base: "Base",
   specialization: "Specializzazione",
@@ -82,6 +76,12 @@ export function DaggerheartSheetView({ sheet }: { sheet: DaggerheartSheet }) {
   const ancestry = find("ancestry", choices.ancestrySlug);
   const community = find("community", choices.communitySlug);
   const armor = find("armor", choices.armor);
+  const secondClass = derived.multiclass ? find("class", derived.multiclass.classSlug) : undefined;
+  const secondSubclass = derived.multiclass ? find("subclass", derived.multiclass.subclassSlug) : undefined;
+  const spellcast = (derived.spellcastTraits ?? []).map((t) => TRAIT_LABELS[t]).join(" o ");
+  const companion = derived.companion;
+  const companionRules = sheet.entries.find((e): e is DhEntryOf<"companion"> => e.kind === "companion");
+  const forms = (derived.beastforms ?? []).flatMap((slug) => find("beastform", slug) ?? []);
 
   const cardList = (slugs: string[]) => (
     <ul className="max-w-[70ch] divide-y divide-brass-base/20 text-sm">
@@ -127,8 +127,10 @@ export function DaggerheartSheetView({ sheet }: { sheet: DaggerheartSheet }) {
                   `Livello ${derived.level}`,
                   klass?.name,
                   subclass ? `${subclass.name} (${SUBCLASS_TIER_LABELS[derived.subclassTier]})` : null,
+                  secondClass ? `multiclasse ${secondClass.name} (${secondSubclass?.name ?? ""}, ${derived.multiclass!.domain})` : null,
                   ancestry?.name,
                   community?.name,
+                  spellcast ? `Incantatore: ${spellcast}` : null,
                 ]
                   .filter(Boolean)
                   .join(" · ")}
@@ -197,6 +199,46 @@ export function DaggerheartSheetView({ sheet }: { sheet: DaggerheartSheet }) {
               ]}
             />
           </Sezione>
+          {secondClass ? (
+            <Sezione titolo="Privilegi della multiclasse">
+              <Features items={[...secondClass.data.features, ...(secondSubclass?.data.base ?? [])]} />
+            </Sezione>
+          ) : null}
+          {companion ? (
+            <Sezione titolo={`Compagno: ${companion.name}`}>
+              <div className="max-w-[70ch] space-y-2 text-sm text-barber-paper/85">
+                <p>
+                  Evasione {companion.evasion} · Stress {companion.stress} · {companion.attack || "Attacco"}: {companion.range}, danni{" "}
+                  {companion.damage}
+                </p>
+                <ul>
+                  {companion.experiences.map((e, i) => <li key={i}>{e.name} {signed(e.bonus)}</li>)}
+                </ul>
+                <Features
+                  items={companion.options.map((name, i) => ({
+                    name: companion.options.indexOf(name) === i ? name : `${name} (${i + 1})`,
+                    text: companionRules?.data.options.find((o) => o.name === name)?.text ?? "",
+                  }))}
+                />
+                <Features items={companionRules?.data.features ?? []} />
+              </div>
+            </Sezione>
+          ) : null}
+          {forms.length ? (
+            <Sezione titolo="Forme bestiali">
+              <ul className="max-w-[70ch] divide-y divide-brass-base/20 text-sm">
+                {forms.map((form) => (
+                  <li key={form.slug} className="space-y-1 py-2 first:pt-0 last:pb-0">
+                    <p className="font-semibold text-barber-paper">
+                      {form.name} <span className="font-normal text-barber-paper/60">· rango {form.data.tier} · {form.data.examples}</span>
+                    </p>
+                    {beastformLines(form).map((line) => <p key={line} className="text-barber-paper/80">{line}</p>)}
+                    <Features items={form.data.features} />
+                  </li>
+                ))}
+              </ul>
+            </Sezione>
+          ) : null}
           <Sezione titolo="Origine e comunità">
             <Features items={[...(ancestry?.data.features ?? []), ...(community?.data.features ?? [])]} />
           </Sezione>
