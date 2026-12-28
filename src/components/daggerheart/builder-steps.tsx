@@ -298,6 +298,8 @@ export function SummaryStep({ catalog, choices, update, derived }: StepProps & {
             const picked = choices.cardOptions?.[slug] ?? [];
             // Scarta gli id che il catalogo non ha più, così non occupano una scelta.
             const valid = choice?.options.map((o) => o.id).filter((id) => picked.includes(id)) ?? [];
+            const inVault = Boolean(card?.data.alwaysVault || choices.vault.includes(slug));
+            const cardName = card?.name ?? "Carta non presente nel catalogo";
             return (
               <li key={slug}>
                 <label className="flex items-center gap-2 text-sm text-barber-paper/85">
@@ -305,10 +307,10 @@ export function SummaryStep({ catalog, choices, update, derived }: StepProps & {
                     type="checkbox"
                     className="h-5 w-5 shrink-0"
                     disabled={card?.data.alwaysVault}
-                    checked={card?.data.alwaysVault || choices.vault.includes(slug)}
+                    checked={inVault}
                     onChange={(e) => update({ vault: e.target.checked ? [...choices.vault, slug] : choices.vault.filter((s) => s !== slug) })}
                   />
-                  <span>{card?.name ?? "Carta non presente nel catalogo"} · in riserva</span>
+                  <span>{inVault ? `${cardName} · in riserva` : `Metti in riserva: ${cardName}`}</span>
                 </label>
                 {choice ? (
                   <fieldset className="ml-7 mt-1 space-y-1">
