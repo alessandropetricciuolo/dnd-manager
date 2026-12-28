@@ -200,7 +200,7 @@ export function DashboardShell({ children, isAdmin, isGmOrAdmin, hasForgeAccess 
         </div>
       </aside>
 
-      <div className="flex flex-1 flex-col md:contents">
+      <div className="flex min-w-0 flex-1 flex-col md:contents">
         {!isCampaignPage && (
           <nav
             aria-label="Navigazione rapida di Gilda"
