@@ -19,11 +19,14 @@ import {
 import {
   TamagotchiMutationPayload,
   TamagotchiStorageAdapter,
-  TamagotchiTransport,
+  TamagotchiPostResult,
+  TamagotchiResurrectionTransport,
   classifyHttpStatus,
   enqueueAndFlushMutation,
+  resurrectOnServer,
   syncTamagotchiState,
 } from '../lib/tamagotchi-sync';
+import { getTavernLife } from '../lib/tavern-life';
 import type { TavernGameEvidence } from '../lib/tavern-game-evidence';
 
 const secureStoreAdapter: TamagotchiStorageAdapter = {
@@ -38,7 +41,7 @@ const secureStoreAdapter: TamagotchiStorageAdapter = {
   },
 };
 
-function createHttpTransport(expectedUserId: string): TamagotchiTransport {
+function createHttpTransport(expectedUserId: string): TamagotchiResurrectionTransport {
   const getBaseUrl = () =>
     (process.env.EXPO_PUBLIC_WEB_APP_URL || 'https://barberanddragons.com').replace(/\/$/, '');
 
@@ -60,7 +63,7 @@ function createHttpTransport(expectedUserId: string): TamagotchiTransport {
     }
   };
 
-  return {
+  const transport: TamagotchiResurrectionTransport = {
     async getState(characterId) {
       const tokenRes = await getValidatedToken();
       if (!tokenRes.ok) {
@@ -92,6 +95,8 @@ function createHttpTransport(expectedUserId: string): TamagotchiTransport {
           state: normalizeTamagotchiState(payload.state),
           canonicalState: payload.canonicalState ? normalizeTamagotchiState(payload.canonicalState) : undefined,
           lowpolyAvatarUrl: payload.lowpolyAvatarUrl ?? null,
+          deathActiveSince: typeof payload.deathActiveSince === 'string' ? payload.deathActiveSince : null,
+          ...(typeof payload.serverNow === 'string' ? { serverNow: payload.serverNow } : {}),
         };
       } catch {
         return { ok: false, errorKind: 'retryable', status: 0, errorCode: 'network_error' };
@@ -99,10 +104,6 @@ function createHttpTransport(expectedUserId: string): TamagotchiTransport {
     },
 
     async postMutation(characterId, mutation) {
-      const tokenRes = await getValidatedToken();
-      if (!tokenRes.ok) {
-        return tokenRes;
-      }
       const bodyPayload =
         mutation.payload.kind === 'care_game_reward'
           ? {
@@ -140,57 +141,79 @@ function createHttpTransport(expectedUserId: string): TamagotchiTransport {
                   occurredAt: mutation.occurredAt,
                 };
 
-      try {
-        const res = await fetch(
-          `${getBaseUrl()}/api/mobile/characters/${encodeURIComponent(characterId)}/tamagotchi`,
-          {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${tokenRes.token}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify(bodyPayload),
-          }
-        );
-        const payload = await res.json().catch(() => null);
-        if (!res.ok) {
-          const errorCode = typeof payload?.error === 'string' ? payload.error : undefined;
-          return {
-            ok: false,
-            errorKind: classifyHttpStatus(res.status, errorCode),
-            status: res.status,
-            errorCode,
-          };
-        }
-        if (!payload?.state) {
-          return { ok: false, errorKind: 'retryable', status: res.status, errorCode: 'invalid_payload' };
-        }
-        return {
-          ok: true,
-          state: normalizeTamagotchiState(payload.state),
-          canonicalState: payload.canonicalState ? normalizeTamagotchiState(payload.canonicalState) : undefined,
-          applied: Boolean(payload.applied),
-          deduplicated: Boolean(payload.deduplicated),
-          cooldownRemainingMs:
-            typeof payload.cooldownRemainingMs === 'number' ? payload.cooldownRemainingMs : 0,
-          message: typeof payload.message === 'string' ? payload.message : '',
-          lowpolyAvatarUrl: payload.lowpolyAvatarUrl ?? null,
-          ...(typeof payload.before === 'number' ? { before: payload.before } : {}),
-          ...(typeof payload.after === 'number' ? { after: payload.after } : {}),
-          ...(typeof payload.trophyUnlocked === 'boolean' ? { trophyUnlocked: payload.trophyUnlocked } : {}),
-          ...(Number.isSafeInteger(payload.pointsAwarded) ? { pointsAwarded: payload.pointsAwarded } : {}),
-          ...(Number.isSafeInteger(payload.tavernScore) ? { tavernScore: payload.tavernScore } : {}),
-        };
-      } catch {
-        return { ok: false, errorKind: 'retryable', status: 0, errorCode: 'network_error' };
-      }
+      return post(characterId, bodyPayload);
+    },
+
+    async resurrect(characterId, mutationId) {
+      return post(characterId, { kind: 'resurrect', mutationId });
     },
   };
+
+  async function post(characterId: string, bodyPayload: object): Promise<TamagotchiPostResult> {
+    const tokenRes = await getValidatedToken();
+    if (!tokenRes.ok) {
+      return tokenRes;
+    }
+    try {
+      const res = await fetch(
+        `${getBaseUrl()}/api/mobile/characters/${encodeURIComponent(characterId)}/tamagotchi`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${tokenRes.token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(bodyPayload),
+        }
+      );
+      const payload = await res.json().catch(() => null);
+      if (!res.ok) {
+        const errorCode = typeof payload?.error === 'string' ? payload.error : undefined;
+        return {
+          ok: false,
+          errorKind: classifyHttpStatus(res.status, errorCode),
+          status: res.status,
+          errorCode,
+        };
+      }
+      if (!payload?.state) {
+        return { ok: false, errorKind: 'retryable', status: res.status, errorCode: 'invalid_payload' };
+      }
+      return {
+        ok: true,
+        state: normalizeTamagotchiState(payload.state),
+        canonicalState: payload.canonicalState ? normalizeTamagotchiState(payload.canonicalState) : undefined,
+        applied: Boolean(payload.applied),
+        deduplicated: Boolean(payload.deduplicated),
+        cooldownRemainingMs:
+          typeof payload.cooldownRemainingMs === 'number' ? payload.cooldownRemainingMs : 0,
+        message: typeof payload.message === 'string' ? payload.message : '',
+        lowpolyAvatarUrl: payload.lowpolyAvatarUrl ?? null,
+        ...(typeof payload.before === 'number' ? { before: payload.before } : {}),
+        ...(typeof payload.after === 'number' ? { after: payload.after } : {}),
+        ...(typeof payload.trophyUnlocked === 'boolean' ? { trophyUnlocked: payload.trophyUnlocked } : {}),
+        ...(Number.isSafeInteger(payload.pointsAwarded) ? { pointsAwarded: payload.pointsAwarded } : {}),
+        ...(Number.isSafeInteger(payload.tavernScore) ? { tavernScore: payload.tavernScore } : {}),
+        ...(payload.deathActiveSince !== undefined ? { deathActiveSince: payload.deathActiveSince } : {}),
+        ...(typeof payload.serverNow === 'string' ? { serverNow: payload.serverNow } : {}),
+      };
+    } catch {
+      return { ok: false, errorKind: 'retryable', status: 0, errorCode: 'network_error' };
+    }
+  }
+
+  return transport;
 }
 
 export function useCharacterTamagotchi(characterId: string | null, characterName: string, enabled: boolean) {
   const { user } = useAuth();
-  const [state, setState] = useState<TamagotchiState>(() => createInitialTamagotchiState());
+  // Canonical server state plus pending queue, without decay up to now.
+  const [lifeState, setLifeState] = useState<TamagotchiState>(() => createInitialTamagotchiState());
+  const [deathActiveSince, setDeathActiveSince] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [clockOffsetMs, setClockOffsetMs] = useState(0);
+  const [resurrecting, setResurrecting] = useState(false);
+  const resurrectingRef = useRef(false);
   const [lowpolyAvatarUrl, setLowpolyAvatarUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [actionLoading, setActionLoading] = useState<boolean>(false);
@@ -205,7 +228,11 @@ export function useCharacterTamagotchi(characterId: string | null, characterName
   // Reset UI state when account or character changes so previous PG state never leaks
   useEffect(() => {
     activeScopeRef.current = scopeKey;
-    setState(createInitialTamagotchiState());
+    setLifeState(createInitialTamagotchiState());
+    setDeathActiveSince(null);
+    setClockOffsetMs(0);
+    setResurrecting(false);
+    resurrectingRef.current = false;
     setLowpolyAvatarUrl(null);
     setLastFeedback(null);
     setSyncSource('local');
@@ -233,7 +260,10 @@ export function useCharacterTamagotchi(characterId: string | null, characterName
 
       if (activeScopeRef.current !== requestScope) return;
 
-      setState(result.projectedState);
+      setLifeState(result.lifeState);
+      setDeathActiveSince(result.deathActiveSince);
+      setClockOffsetMs(result.clockOffsetMs);
+      setNow(Date.now());
       setLowpolyAvatarUrl(result.lowpolyAvatarUrl);
       setSyncSource(result.syncSource);
       setPendingCount(result.pendingCount);
@@ -285,7 +315,7 @@ export function useCharacterTamagotchi(characterId: string | null, characterName
   useEffect(() => {
     if (!enabled || !characterId) return;
     const timer = setInterval(() => {
-      setState((prev) => applyTamagotchiDecay(prev));
+      setNow(Date.now());
     }, 60 * 1000);
     return () => clearInterval(timer);
   }, [enabled, characterId]);
@@ -312,7 +342,10 @@ export function useCharacterTamagotchi(characterId: string | null, characterName
           return { applied: false, message: '' };
         }
 
-        setState(result.projectedState);
+        setLifeState(result.lifeState);
+        setDeathActiveSince(result.deathActiveSince);
+        setClockOffsetMs(result.clockOffsetMs);
+        setNow(Date.now());
         setLowpolyAvatarUrl(result.lowpolyAvatarUrl);
         setSyncSource(result.syncSource);
         setPendingCount(result.pendingCount);
@@ -388,26 +421,84 @@ export function useCharacterTamagotchi(characterId: string | null, characterName
     [executeMutation]
   );
 
+  const resurrect = useCallback(async (): Promise<{ applied: boolean; message: string }> => {
+    if (!enabled || !characterId || !user?.id || resurrectingRef.current) {
+      return { applied: false, message: '' };
+    }
+
+    const requestScope = `${user.id}::${characterId}`;
+    resurrectingRef.current = true;
+    setResurrecting(true);
+    try {
+      const result = await resurrectOnServer({
+        storage: secureStoreAdapter,
+        transport: createHttpTransport(user.id),
+        userId: user.id,
+        characterId,
+        characterName: characterName || 'Eroe',
+      });
+      if (activeScopeRef.current !== requestScope) {
+        return { applied: false, message: '' };
+      }
+      setLifeState(result.lifeState);
+      setDeathActiveSince(result.deathActiveSince);
+      setClockOffsetMs(result.clockOffsetMs);
+      setNow(Date.now());
+      setLowpolyAvatarUrl(result.lowpolyAvatarUrl);
+      setPendingCount(result.pendingCount);
+      if (result.applied) setSyncSource('server');
+      if (result.reward) setTavernReward(result.reward);
+      setLastFeedback(result.message || null);
+      return { applied: result.applied, message: result.message };
+    } catch {
+      const message = 'Il rito non è riuscito. Riprova.';
+      if (activeScopeRef.current === requestScope) {
+        setLastFeedback(message);
+      }
+      return { applied: false, message };
+    } finally {
+      if (activeScopeRef.current === requestScope) {
+        resurrectingRef.current = false;
+        setResurrecting(false);
+      }
+    }
+  }, [enabled, characterId, user?.id, characterName]);
+
+  // Decayed on read, always from the canonical state, so rounding never accumulates.
+  const nowMs = now + clockOffsetMs;
+  const nowIso = new Date(nowMs).toISOString();
+  const state = useMemo(() => applyTamagotchiDecay(lifeState, nowIso), [lifeState, nowIso]);
+  const life = useMemo(
+    () => getTavernLife(lifeState, deathActiveSince, nowIso),
+    [lifeState, deathActiveSince, nowIso]
+  );
+
   const moodInfo = useMemo(() => deriveTamagotchiMood(state), [state]);
 
   const getCooldownMinutes = useCallback(
     (action: TamagotchiAction) => {
-      const rem = getTamagotchiActionCooldownRemainingMs(state, action);
+      const rem = getTamagotchiActionCooldownRemainingMs(state, action, nowIso);
       return rem > 0 ? Math.ceil(rem / 60000) : 0;
     },
-    [state]
+    [state, nowIso]
   );
 
   const getCareGameCooldownMinutes = useCallback(
     (stat: TamagotchiCareStat) => {
-      const rem = getTamagotchiCareGameCooldownRemainingMs(state, stat);
+      const rem = getTamagotchiCareGameCooldownRemainingMs(state, stat, nowIso);
       return rem > 0 ? Math.ceil(rem / 60000) : 0;
     },
-    [state]
+    [state, nowIso]
   );
 
   return {
     state,
+    life,
+    nowMs,
+    deaths: lifeState.deaths ?? 0,
+    bestScore: lifeState.bestScore ?? 0,
+    resurrect,
+    resurrecting,
     tavernReward,
     moodInfo,
     lowpolyAvatarUrl,

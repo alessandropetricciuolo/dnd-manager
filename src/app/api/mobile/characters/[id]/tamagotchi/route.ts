@@ -8,6 +8,7 @@ import {
 import {
   parseTamagotchiPostBody,
   processTamagotchiPostMutation,
+  resolveDeathActiveSince,
   type TamagotchiCasStore,
 } from "../../../../../../../mobile/src/lib/tamagotchi-mutation-processor";
 
@@ -70,6 +71,13 @@ async function authorizeTamagotchiAccess(request: NextRequest, characterId: stri
   return { admin, character, userId };
 }
 
+/** When PG death was switched on; null while off or before the table exists. */
+async function readDeathActiveSince(admin: any) {
+  return resolveDeathActiveSince(
+    await admin.from("tavern_settings").select("death_active_since").maybeSingle()
+  );
+}
+
 export async function GET(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
@@ -77,6 +85,9 @@ export async function GET(
   const { id } = await context.params;
   const auth = await authorizeTamagotchiAccess(request, id);
   if ("error" in auth) return auth.error;
+
+  const death = await readDeathActiveSince(auth.admin);
+  if (!death.ok) return NextResponse.json({ error: "database_error" }, { status: 500 });
 
   const nowIso = new Date().toISOString();
   const normalized = normalizeTamagotchiState(auth.character.tamagotchi_state, nowIso);
@@ -95,6 +106,8 @@ export async function GET(
     tavernScore: auth.character.tavern_score ?? 0,
     reward: { threshold: TAVERN_REWARD_THRESHOLD, unlocked: rewardUnlocked, decorationId: "tavern_copper_cup" },
     lowpolyAvatarUrl: auth.character.lowpoly_avatar_url ?? null,
+    deathActiveSince: death.deathActiveSince,
+    serverNow: nowIso,
   });
 }
 
@@ -123,7 +136,7 @@ export async function POST(
       if (error || !data) return { rawState: null, error: error?.message || "character_unavailable" };
       return { rawState: { ...(data.tamagotchi_state ?? {}), tavernScore: data.tavern_score ?? 0 } };
     },
-    async compareAndSwap(expectedStateVersion, nextState, score) {
+    async compareAndSwap(expectedStateVersion, nextState, score, options) {
       if (score) {
         const { data, error } = await auth.admin.rpc("apply_tavern_score_mutation", {
           p_character_id: id,
@@ -144,7 +157,7 @@ export async function POST(
       }
       let query = auth.admin
         .from("campaign_characters")
-        .update({ tamagotchi_state: nextState })
+        .update({ tamagotchi_state: nextState, ...(options?.resetScore ? { tavern_score: 0 } : {}) })
         .eq("id", id)
         .eq("assigned_to", auth.userId);
 
@@ -162,14 +175,25 @@ export async function POST(
     },
   };
 
+  const death = await readDeathActiveSince(auth.admin);
+  if (!death.ok) return NextResponse.json({ error: "database_error" }, { status: 500 });
+  const { deathActiveSince } = death;
+  const rawState = auth.character.tamagotchi_state;
   const result = await processTamagotchiPostMutation({
-    initialRawState: auth.character.tamagotchi_state,
+    // Same override as readRawState: the score column is authoritative. A null state stays null.
+    initialRawState: rawState ? { ...rawState, tavernScore: auth.character.tavern_score ?? 0 } : rawState,
     characterName: auth.character.name || "Eroe",
     lowpolyAvatarUrl: auth.character.lowpoly_avatar_url ?? null,
     parsed,
     store,
     playerId: auth.userId,
+    deathActiveSince,
   });
 
-  return NextResponse.json(result.body, { status: result.status });
+  return NextResponse.json(
+    result.status === 200
+      ? { ...result.body, deathActiveSince, serverNow: new Date().toISOString() }
+      : result.body,
+    { status: result.status }
+  );
 }

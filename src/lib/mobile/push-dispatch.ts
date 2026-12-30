@@ -37,7 +37,7 @@ export async function dispatchMobilePushes(deps: PushDispatchDependencies, now =
     const preferences = await deps.getPreferences(job);
     const categoryEnabled = job.kind === "whisper"
       ? preferences.whispers
-      : job.kind === "tamagotchi_need"
+      : job.kind === "tamagotchi_need" || job.kind === "tamagotchi_dying"
         ? preferences.needs === true
         : preferences.sessions;
     if (!preferences.enabled || preferences.notificationsDisabled || !categoryEnabled) {

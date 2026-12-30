@@ -10,7 +10,7 @@ export const pushDeviceSchema = z.object({
 }).strict();
 
 export type PushJob = {
-  id: number; user_id: string; token: string; kind: 'whisper' | 'session_changed' | 'session_reminder' | 'tamagotchi_need';
+  id: number; user_id: string; token: string; kind: 'whisper' | 'session_changed' | 'session_reminder' | 'tamagotchi_need' | 'tamagotchi_dying';
   campaign_id: string | null; session_id: string | null; character_id?: string | null; stat?: string | null; source_id: string; attempts: number;
 };
 
@@ -26,11 +26,13 @@ export function pushPayload(job: PushJob) {
     body: job.kind === 'whisper' ? 'Hai ricevuto un nuovo sussurro.' :
       job.kind === 'session_reminder' ? 'La tua sessione inizia tra circa un’ora.' :
       job.kind === 'tamagotchi_need' ? needMessages[job.stat ?? ''] ?? 'Il tuo personaggio ha bisogno di cure in Taverna.' :
+      job.kind === 'tamagotchi_dying' ? 'Il tuo personaggio sta morendo. Corri in Taverna.' :
       'Una sessione a cui sei iscritto è stata aggiornata.',
     // Never put private message contents, player names or GM notes on the lock screen.
     data: {
       kind: job.kind, campaignId: job.campaign_id, sessionId: job.session_id, recipientId: job.user_id,
       ...(job.kind === 'tamagotchi_need' ? { characterId: job.character_id, stat: job.stat } : {}),
+      ...(job.kind === 'tamagotchi_dying' ? { characterId: job.character_id } : {}),
     },
   };
 }

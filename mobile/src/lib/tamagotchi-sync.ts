@@ -17,6 +17,8 @@ import {
   TAVERN_REWARD_THRESHOLD,
 } from './character-tamagotchi';
 import { isValidAppearancePayload } from './tamagotchi-appearance';
+import { PREVIOUS_LIFE_TOLERANCE_MS } from './tamagotchi-mutation-processor';
+import { getTavernLife } from './tavern-life';
 import type { TavernGameEvidence } from './tavern-game-evidence';
 
 export type TamagotchiMutationPayload =
@@ -38,6 +40,10 @@ export interface TamagotchiServerSnapshot {
   state: TamagotchiState;
   lowpolyAvatarUrl: string | null;
   syncedAt: string;
+  /** When PG death was switched on; null or absent while the feature is off. */
+  deathActiveSince?: string | null;
+  /** Server time minus phone time; 0 unless the phone clock is clearly wrong. */
+  clockOffsetMs?: number;
 }
 
 export interface TamagotchiStorageAdapter {
@@ -67,6 +73,8 @@ export interface TamagotchiPostResponse {
   pointsAwarded?: number;
   tavernScore?: number;
   reward?: { threshold: number; unlocked: boolean; decorationId: string };
+  deathActiveSince?: string | null;
+  serverNow?: string;
 }
 
 export interface TamagotchiPostError {
@@ -85,6 +93,8 @@ export interface TamagotchiGetResponse {
   lowpolyAvatarUrl: string | null;
   tavernScore?: number;
   reward?: { threshold: number; unlocked: boolean; decorationId: string };
+  deathActiveSince?: string | null;
+  serverNow?: string;
 }
 
 export interface TamagotchiGetError {
@@ -102,6 +112,11 @@ export interface TamagotchiTransport {
     characterId: string,
     mutation: PendingTamagotchiMutation
   ): Promise<TamagotchiPostResult>;
+}
+
+/** Resurrection needs the network: it has its own call and is never queued. */
+export interface TamagotchiResurrectionTransport extends TamagotchiTransport {
+  resurrect(characterId: string, mutationId: string): Promise<TamagotchiPostResult>;
 }
 
 export const MAX_QUEUE_LENGTH = 40;
@@ -156,10 +171,32 @@ export function formatSyncRejectionMessage(status: number, errorCode?: string): 
   return 'Azione non valida o rifiutata dal server.';
 }
 
+/** Smaller differences are network delay, not a wrong clock. */
+const MIN_CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+function clockOffsetFrom(serverNow: string | undefined, phoneNowIso: string, previous: number): number {
+  const offset = Date.parse(serverNow ?? '') - Date.parse(phoneNowIso);
+  if (!Number.isFinite(offset)) return previous;
+  return Math.abs(offset) < MIN_CLOCK_SKEW_MS ? 0 : offset;
+}
+
+const serverTime = (phoneNowIso: string, offsetMs: number) =>
+  offsetMs ? new Date(Date.parse(phoneNowIso) + offsetMs).toISOString() : phoneNowIso;
+
+/** Phone time now. A fixed `nowIso` stands still unless a `clock` is injected too. */
+function phoneClock(params: { nowIso?: string; clock?: () => string }): () => string {
+  const { nowIso, clock } = params;
+  return clock ?? (nowIso !== undefined ? () => nowIso : () => new Date().toISOString());
+}
+
+/** A phone clock moved back since the last answer: the stored offset is void. */
+const CLOCK_ROLLBACK_TOLERANCE_MS = 60 * 1000;
+
 export async function readServerSnapshot(
   storage: TamagotchiStorageAdapter,
   userId: string,
-  characterId: string
+  characterId: string,
+  phoneNowIso = new Date().toISOString()
 ): Promise<TamagotchiServerSnapshot | null> {
   try {
     const raw = await storage.getItem(serverStorageKeyFor(userId, characterId));
@@ -169,7 +206,13 @@ export async function readServerSnapshot(
 
     if ('state' in parsed && parsed.state && typeof parsed.state === 'object') {
       return {
+        deathActiveSince: typeof parsed.deathActiveSince === 'string' ? parsed.deathActiveSince : null,
         state: normalizeTamagotchiState(parsed.state),
+        clockOffsetMs:
+          Number.isFinite(parsed.clockOffsetMs) &&
+          !(Date.parse(phoneNowIso) < Date.parse(parsed.syncedAt) - CLOCK_ROLLBACK_TOLERANCE_MS)
+            ? parsed.clockOffsetMs
+            : 0,
         lowpolyAvatarUrl: typeof parsed.lowpolyAvatarUrl === 'string' ? parsed.lowpolyAvatarUrl : null,
         syncedAt: typeof parsed.syncedAt === 'string' ? parsed.syncedAt : new Date().toISOString(),
       };
@@ -287,15 +330,20 @@ export function applyMutationPayload(
   return applyTamagotchiAction(currentState, payload.action, characterName, nowIso);
 }
 
+const deadMessage = (characterName: string) =>
+  `${characterName} è morto: solo un rito di resurrezione può riportarlo in taverna.`;
+
 /**
- * Projects the effective UI state from the last confirmed canonical server state plus
- * any locally queued offline mutations, keeping timestamps and cooldowns coherent.
+ * Canonical server state plus the queued actions the server is going to accept,
+ * without decay up to now. Life and death are derived from this, never from the
+ * decayed (rounded) state shown on screen.
  */
-export function projectTamagotchiState(
+export function projectTamagotchiLifeState(
   serverState: TamagotchiState | null,
   pendingQueue: PendingTamagotchiMutation[],
   characterName: string,
-  nowIso = new Date().toISOString()
+  nowIso = new Date().toISOString(),
+  deathActiveSince: string | null = null
 ): TamagotchiState {
   const firstActionAt = resolveEffectiveMutationTimestamp(null, pendingQueue[0]?.occurredAt, nowIso);
   let current = serverState
@@ -307,12 +355,33 @@ export function projectTamagotchiState(
     if (appliedIds.has(item.mutationId)) {
       continue;
     }
+    // Same two refusals as the server: previous life, or dead when the action happened.
+    if (current.bornAt && Date.parse(item.occurredAt) < Date.parse(current.bornAt) - PREVIOUS_LIFE_TOLERANCE_MS) {
+      continue;
+    }
     const effectiveAt = resolveEffectiveMutationTimestamp(current, item.occurredAt, nowIso);
+    if (getTavernLife(current, deathActiveSince, effectiveAt).status === 'dead') {
+      continue;
+    }
     const outcome = applyMutationPayload(current, item.payload, characterName || 'Eroe', effectiveAt);
-    current = outcome.state;
+    if (outcome.applied) current = outcome.state;
   }
 
-  return applyTamagotchiDecay(current, nowIso);
+  return current;
+}
+
+/** The life state decayed up to now: what the screen shows. */
+export function projectTamagotchiState(
+  serverState: TamagotchiState | null,
+  pendingQueue: PendingTamagotchiMutation[],
+  characterName: string,
+  nowIso = new Date().toISOString(),
+  deathActiveSince: string | null = null
+): TamagotchiState {
+  return applyTamagotchiDecay(
+    projectTamagotchiLifeState(serverState, pendingQueue, characterName, nowIso, deathActiveSince),
+    nowIso
+  );
 }
 
 // Per-{userId, characterId} promise-chain mutex so enqueue/flush/sync transactions never interleave
@@ -358,6 +427,10 @@ export interface FlushQueueResult {
   rejectedError: { status: number; errorCode?: string; message: string } | null;
   authExpiredError: { status: number; errorCode?: string; message: string } | null;
   hadRetryableError: boolean;
+  deathActiveSince: string | null;
+  clockOffsetMs: number;
+  /** Server message of the last replayed action it refused. */
+  refusedMessage: string | null;
 }
 
 async function flushPendingMutationsUnlocked(params: {
@@ -367,12 +440,17 @@ async function flushPendingMutationsUnlocked(params: {
   characterId: string;
   initialServerState: TamagotchiState | null;
   initialLowpolyAvatarUrl: string | null;
-  nowIso: string;
+  initialDeathActiveSince: string | null;
+  initialClockOffsetMs: number;
+  clock: () => string;
 }): Promise<FlushQueueResult> {
   let queue = await readPendingQueue(params.storage, params.userId, params.characterId);
   let serverState = params.initialServerState;
   let lowpolyAvatarUrl = params.initialLowpolyAvatarUrl;
   let syncedCount = 0;
+  let deathActiveSince = params.initialDeathActiveSince;
+  let clockOffsetMs = params.initialClockOffsetMs;
+  let refusedMessage: string | null = null;
   let lastServerMessage: string | null = null;
   let lastApplied: boolean | null = null;
   let lastBefore: number | undefined;
@@ -390,7 +468,9 @@ async function flushPendingMutationsUnlocked(params: {
 
     if (res.ok) {
       // Prefer non-decayed canonicalState so local projection preserves exact cooldown timestamps
-      serverState = normalizeTamagotchiState(res.canonicalState ?? res.state, params.nowIso);
+      const receivedAt = params.clock();
+      clockOffsetMs = clockOffsetFrom(res.serverNow, receivedAt, clockOffsetMs);
+      serverState = normalizeTamagotchiState(res.canonicalState ?? res.state, serverTime(receivedAt, clockOffsetMs));
       lowpolyAvatarUrl = res.lowpolyAvatarUrl ?? lowpolyAvatarUrl;
       lastServerMessage = res.message || lastServerMessage;
       lastApplied = res.applied;
@@ -399,13 +479,17 @@ async function flushPendingMutationsUnlocked(params: {
       lastTrophyUnlocked = res.trophyUnlocked;
       lastPointsAwarded = res.pointsAwarded;
       reward = res.reward;
+      if (res.deathActiveSince !== undefined) deathActiveSince = res.deathActiveSince;
+      if (!res.applied) refusedMessage = res.message || null;
       syncedCount += 1;
 
       // Write confirmed server snapshot FIRST, then remove head from queue (crash-safe via dedup)
       const savedSnapshot = await writeServerSnapshot(params.storage, params.userId, params.characterId, {
         state: serverState,
         lowpolyAvatarUrl,
-        syncedAt: new Date().toISOString(),
+        syncedAt: receivedAt,
+        deathActiveSince,
+        clockOffsetMs,
       });
       if (!savedSnapshot) {
         hadRetryableError = true;
@@ -472,10 +556,13 @@ async function flushPendingMutationsUnlocked(params: {
     rejectedError,
     authExpiredError,
     hadRetryableError,
+    deathActiveSince,
+    clockOffsetMs,
+    refusedMessage,
   };
 }
 
-export function enqueueAndFlushMutation(params: {
+interface EnqueueParams {
   storage: TamagotchiStorageAdapter;
   transport: TamagotchiTransport;
   userId: string;
@@ -483,7 +570,10 @@ export function enqueueAndFlushMutation(params: {
   characterName: string;
   payload: TamagotchiMutationPayload;
   nowIso?: string;
-}): Promise<{
+  clock?: () => string;
+}
+
+interface EnqueueOutcome {
   projectedState: TamagotchiState;
   serverState: TamagotchiState | null;
   lowpolyAvatarUrl: string | null;
@@ -498,20 +588,67 @@ export function enqueueAndFlushMutation(params: {
   pointsAwarded?: number;
   tavernScore?: number;
   reward?: { threshold: number; unlocked: boolean; decorationId: string };
-}> {
+}
+
+/** What the screen needs to decide whether the PG is alive. */
+export interface TamagotchiLifeData {
+  lifeState: TamagotchiState;
+  deathActiveSince: string | null;
+  /** Add to the phone clock before reading `lifeState`. */
+  clockOffsetMs: number;
+}
+
+async function readLifeData(
+  params: { storage: TamagotchiStorageAdapter; userId: string; characterId: string; characterName: string },
+  nowIso: string
+): Promise<TamagotchiLifeData> {
+  const snapshot = await readServerSnapshot(params.storage, params.userId, params.characterId, nowIso);
+  const queue = await readPendingQueue(params.storage, params.userId, params.characterId);
+  const deathActiveSince = snapshot?.deathActiveSince ?? null;
+  const clockOffsetMs = snapshot?.clockOffsetMs ?? 0;
+  return {
+    lifeState: projectTamagotchiLifeState(
+      snapshot?.state ?? null,
+      queue,
+      params.characterName,
+      serverTime(nowIso, clockOffsetMs),
+      deathActiveSince
+    ),
+    deathActiveSince,
+    clockOffsetMs,
+  };
+}
+
+export function enqueueAndFlushMutation(params: EnqueueParams): Promise<EnqueueOutcome & TamagotchiLifeData> {
   return withCharacterSyncLock(params.userId, params.characterId, async () => {
-    const nowIso = params.nowIso ?? new Date().toISOString();
-    const storedSnapshot = await readServerSnapshot(params.storage, params.userId, params.characterId);
+    const clock = phoneClock(params);
+    const outcome = await enqueueAndFlushUnlocked(params, params.nowIso ?? clock());
+    return { ...outcome, ...(await readLifeData(params, clock())) };
+  });
+}
+
+async function enqueueAndFlushUnlocked(
+  params: EnqueueParams,
+  phoneNowIso: string,
+  /** Set after a dead-looking PG was synced: from here the server decides. */
+  lookedDead = false
+): Promise<EnqueueOutcome> {
+    const storedSnapshot = await readServerSnapshot(params.storage, params.userId, params.characterId, phoneNowIso);
+    const deathActiveSince = storedSnapshot?.deathActiveSince ?? null;
     const currentServerState = storedSnapshot?.state ?? null;
     const currentLowpolyAvatarUrl = storedSnapshot?.lowpolyAvatarUrl ?? null;
+    const clockOffsetMs = storedSnapshot?.clockOffsetMs ?? 0;
+    const nowIso = serverTime(phoneNowIso, clockOffsetMs);
     const existingQueue = await readPendingQueue(params.storage, params.userId, params.characterId);
 
-    const currentProjected = projectTamagotchiState(
+    const lifeState = projectTamagotchiLifeState(
       currentServerState,
       existingQueue,
       params.characterName,
-      nowIso
+      nowIso,
+      deathActiveSince
     );
+    const currentProjected = applyTamagotchiDecay(lifeState, nowIso);
 
     // Validate locally first (e.g. cooldown check) so we never enqueue no-op actions during cooldown
     const localOutcome = applyMutationPayload(
@@ -520,24 +657,34 @@ export function enqueueAndFlushMutation(params: {
       params.characterName || 'Eroe',
       nowIso
     );
-    if (!localOutcome.applied) {
+    // A dead PG accepts nothing. The phone may be wrong, so ask the server first;
+    // without network refuse here, so offline care never enters the queue.
+    let dead = !lookedDead && getTavernLife(lifeState, deathActiveSince, nowIso).status === 'dead';
+    let authMessage: string | null = null;
+    if (dead) {
+      const sync = await syncUnlocked(params, phoneNowIso);
+      if (sync.reachedServer) return enqueueAndFlushUnlocked(params, phoneNowIso, true);
+      authMessage = sync.authMessage;
+    }
+    if (dead || !localOutcome.applied) {
+      const state = dead ? currentProjected : localOutcome.state;
       return {
-        projectedState: localOutcome.state,
+        projectedState: state,
         serverState: currentServerState,
         lowpolyAvatarUrl: currentLowpolyAvatarUrl,
         pendingCount: existingQueue.length,
         applied: false,
-        message: localOutcome.message,
+        message: dead ? authMessage ?? deadMessage(params.characterName || 'Eroe') : localOutcome.message,
         syncSource: existingQueue.length === 0 && currentServerState ? 'server' : 'local',
-        before: localOutcome.before,
-        after: localOutcome.after,
+        before: dead ? undefined : localOutcome.before,
+        after: dead ? undefined : localOutcome.after,
         queued: false,
-        trophyUnlocked: localOutcome.trophyUnlocked,
+        trophyUnlocked: dead ? false : localOutcome.trophyUnlocked,
         pointsAwarded: 0,
-        tavernScore: localOutcome.state.tavernScore ?? 0,
+        tavernScore: state.tavernScore ?? 0,
         reward: {
           threshold: TAVERN_REWARD_THRESHOLD,
-          unlocked: Boolean(localOutcome.state.tavernRewardUnlocked),
+          unlocked: Boolean(state.tavernRewardUnlocked),
           decorationId: 'tavern_copper_cup',
         },
       };
@@ -587,14 +734,39 @@ export function enqueueAndFlushMutation(params: {
       characterId: params.characterId,
       initialServerState: currentServerState,
       initialLowpolyAvatarUrl: currentLowpolyAvatarUrl,
-      nowIso,
+      initialDeathActiveSince: deathActiveSince,
+      initialClockOffsetMs: clockOffsetMs,
+      clock: phoneClock(params),
     });
+
+    // The connection dropped before the server could judge a dead-looking PG.
+    if (lookedDead && flushRes.remainingQueue.some((item) => item.mutationId === mutation.mutationId)) {
+      const rest = flushRes.remainingQueue.filter((item) => item.mutationId !== mutation.mutationId);
+      await writePendingQueue(params.storage, params.userId, params.characterId, rest);
+      if (getTavernLife(lifeState, deathActiveSince, nowIso).status === 'dead') {
+        return {
+          projectedState: currentProjected,
+          serverState: flushRes.serverState,
+          lowpolyAvatarUrl: flushRes.lowpolyAvatarUrl,
+          pendingCount: rest.length,
+          applied: false,
+          message: deadMessage(params.characterName || 'Eroe'),
+          syncSource: 'local',
+          queued: false,
+          pointsAwarded: 0,
+          tavernScore: currentProjected.tavernScore ?? 0,
+        };
+      }
+      flushRes.remainingQueue = [...rest, mutation];
+      await writePendingQueue(params.storage, params.userId, params.characterId, flushRes.remainingQueue);
+    }
 
     const projectedState = projectTamagotchiState(
       flushRes.serverState,
       flushRes.remainingQueue,
       params.characterName,
-      nowIso
+      serverTime(phoneNowIso, flushRes.clockOffsetMs),
+      flushRes.deathActiveSince
     );
 
     if (flushRes.authExpiredError) {
@@ -648,6 +820,8 @@ export function enqueueAndFlushMutation(params: {
       };
     }
 
+    // A refusal carries only what the server sent: never fall back to local rewards.
+    const refused = flushRes.lastApplied === false;
     return {
       projectedState,
       serverState: flushRes.serverState,
@@ -656,10 +830,10 @@ export function enqueueAndFlushMutation(params: {
       applied: flushRes.lastApplied ?? true,
       message: flushRes.lastServerMessage || localOutcome.message,
       syncSource: 'server',
-      before: flushRes.lastBefore ?? localOutcome.before,
-      after: flushRes.lastAfter ?? localOutcome.after,
+      before: flushRes.lastBefore ?? (refused ? undefined : localOutcome.before),
+      after: flushRes.lastAfter ?? (refused ? undefined : localOutcome.after),
       queued: false,
-      trophyUnlocked: flushRes.lastTrophyUnlocked ?? localOutcome.trophyUnlocked,
+      trophyUnlocked: flushRes.lastTrophyUnlocked ?? (refused ? false : localOutcome.trophyUnlocked),
       pointsAwarded: flushRes.lastPointsAwarded ?? 0,
       tavernScore: flushRes.serverState?.tavernScore ?? projectedState.tavernScore ?? 0,
       reward: flushRes.reward ?? {
@@ -668,7 +842,6 @@ export function enqueueAndFlushMutation(params: {
         decorationId: 'tavern_copper_cup',
       },
     };
-  });
 }
 
 export function syncTamagotchiState(params: {
@@ -678,6 +851,7 @@ export function syncTamagotchiState(params: {
   characterId: string;
   characterName: string;
   nowIso?: string;
+  clock?: () => string;
 }): Promise<{
   projectedState: TamagotchiState;
   serverState: TamagotchiState | null;
@@ -686,79 +860,222 @@ export function syncTamagotchiState(params: {
   syncSource: 'server' | 'local';
   feedback: string | null;
   reward?: { threshold: number; unlocked: boolean; decorationId: string };
-}> {
+} & TamagotchiLifeData> {
   return withCharacterSyncLock(params.userId, params.characterId, async () => {
-    const nowIso = params.nowIso ?? new Date().toISOString();
-    const storedSnapshot = await readServerSnapshot(params.storage, params.userId, params.characterId);
-    let serverState = storedSnapshot?.state ?? null;
-    let lowpolyAvatarUrl = storedSnapshot?.lowpolyAvatarUrl ?? null;
-    let feedback: string | null = null;
+    const nowIso = params.nowIso ?? phoneClock(params)();
+    const { reachedServer: _reached, authMessage: _auth, ...result } = await syncUnlocked(params, nowIso);
+    return result;
+  });
+}
 
-    // 1. Replay pending queue first inside the lock
-    const flushRes = await flushPendingMutationsUnlocked({
-      storage: params.storage,
-      transport: params.transport,
-      userId: params.userId,
-      characterId: params.characterId,
-      initialServerState: serverState,
-      initialLowpolyAvatarUrl: lowpolyAvatarUrl,
-      nowIso,
-    });
+async function syncUnlocked(
+  params: {
+    storage: TamagotchiStorageAdapter;
+    transport: TamagotchiTransport;
+    userId: string;
+    characterId: string;
+    characterName: string;
+    nowIso?: string;
+    clock?: () => string;
+  },
+  phoneNowIso: string
+) {
+  const clock = phoneClock(params);
+  const storedSnapshot = await readServerSnapshot(params.storage, params.userId, params.characterId, phoneNowIso);
+  let serverState = storedSnapshot?.state ?? null;
+  let lowpolyAvatarUrl = storedSnapshot?.lowpolyAvatarUrl ?? null;
+  let feedback: string | null = null;
+  let clockOffsetMs = storedSnapshot?.clockOffsetMs ?? 0;
+  let deathActiveSince = storedSnapshot?.deathActiveSince ?? null;
 
-    serverState = flushRes.serverState ?? serverState;
-    lowpolyAvatarUrl = flushRes.lowpolyAvatarUrl ?? lowpolyAvatarUrl;
+  // 1. Replay pending queue first inside the lock
+  const flushRes = await flushPendingMutationsUnlocked({
+    storage: params.storage,
+    transport: params.transport,
+    userId: params.userId,
+    characterId: params.characterId,
+    initialServerState: serverState,
+    initialLowpolyAvatarUrl: lowpolyAvatarUrl,
+    initialDeathActiveSince: deathActiveSince,
+    initialClockOffsetMs: clockOffsetMs,
+    clock,
+  });
+  deathActiveSince = flushRes.deathActiveSince;
+  clockOffsetMs = flushRes.clockOffsetMs;
 
-    if (flushRes.authExpiredError) {
-      feedback = flushRes.authExpiredError.message;
-    } else if (flushRes.rejectedError) {
-      feedback = flushRes.rejectedError.message;
-    } else if (flushRes.syncedCount > 0 && flushRes.remainingQueue.length === 0) {
-      feedback =
-        flushRes.syncedCount === 1
-          ? '1 azione offline sincronizzata con la taverna.'
-          : `${flushRes.syncedCount} azioni offline sincronizzate con la taverna.`;
+  serverState = flushRes.serverState ?? serverState;
+  lowpolyAvatarUrl = flushRes.lowpolyAvatarUrl ?? lowpolyAvatarUrl;
+
+  if (flushRes.authExpiredError) {
+    feedback = flushRes.authExpiredError.message;
+  } else if (flushRes.rejectedError) {
+    feedback = flushRes.rejectedError.message;
+  } else if (deathActiveSince && flushRes.refusedMessage) {
+    feedback = flushRes.refusedMessage;
+  } else if (flushRes.syncedCount > 0 && flushRes.remainingQueue.length === 0) {
+    feedback =
+      flushRes.syncedCount === 1
+        ? '1 azione offline sincronizzata con la taverna.'
+        : `${flushRes.syncedCount} azioni offline sincronizzate con la taverna.`;
+  }
+
+  // 2. Fetch latest canonical server state via GET (skip GET if 401 already suspended replay)
+  let getSucceeded = false;
+  if (!flushRes.authExpiredError) {
+    const getRes = await params.transport.getState(params.characterId);
+    if (getRes.ok) {
+      getSucceeded = true;
+      const receivedAt = clock();
+      clockOffsetMs = clockOffsetFrom(getRes.serverNow, receivedAt, clockOffsetMs);
+      serverState = normalizeTamagotchiState(getRes.canonicalState ?? getRes.state, serverTime(receivedAt, clockOffsetMs));
+      lowpolyAvatarUrl = getRes.lowpolyAvatarUrl ?? lowpolyAvatarUrl;
+      // A server without the field has the feature off.
+      deathActiveSince = getRes.deathActiveSince ?? null;
+      await writeServerSnapshot(params.storage, params.userId, params.characterId, {
+        state: serverState,
+        lowpolyAvatarUrl,
+        syncedAt: receivedAt,
+        deathActiveSince,
+        clockOffsetMs,
+      });
+    } else if ((getRes.errorKind === 'auth_expired' || getRes.errorKind === 'auth_rejected') && !feedback) {
+      feedback = formatSyncRejectionMessage(getRes.status, getRes.errorCode);
     }
+  }
 
-    // 2. Fetch latest canonical server state via GET (skip GET if 401 already suspended replay)
-    let getSucceeded = false;
-    if (!flushRes.authExpiredError) {
-      const getRes = await params.transport.getState(params.characterId);
-      if (getRes.ok) {
-        getSucceeded = true;
-        serverState = normalizeTamagotchiState(getRes.canonicalState ?? getRes.state, nowIso);
-        lowpolyAvatarUrl = getRes.lowpolyAvatarUrl ?? lowpolyAvatarUrl;
-        await writeServerSnapshot(params.storage, params.userId, params.characterId, {
-          state: serverState,
-          lowpolyAvatarUrl,
-          syncedAt: new Date().toISOString(),
-        });
-      } else if ((getRes.errorKind === 'auth_expired' || getRes.errorKind === 'auth_rejected') && !feedback) {
-        feedback = formatSyncRejectionMessage(getRes.status, getRes.errorCode);
+  // 3. Project remaining queue on top of canonical serverState
+  const nowIso = serverTime(clock(), clockOffsetMs);
+  const remainingQueue = await readPendingQueue(params.storage, params.userId, params.characterId);
+  const lifeState = projectTamagotchiLifeState(
+    serverState,
+    remainingQueue,
+    params.characterName,
+    nowIso,
+    deathActiveSince
+  );
+  const projectedState = applyTamagotchiDecay(lifeState, nowIso);
+
+  const isFullySynced = remainingQueue.length === 0 && (getSucceeded || flushRes.syncedCount > 0);
+  return {
+    reachedServer: getSucceeded,
+    authMessage: flushRes.authExpiredError?.message ?? null,
+    clockOffsetMs,
+    lifeState,
+    deathActiveSince,
+    projectedState,
+    serverState,
+    lowpolyAvatarUrl,
+    pendingCount: remainingQueue.length,
+    syncSource: isFullySynced ? ('server' as const) : ('local' as const),
+    feedback,
+    reward: {
+      threshold: TAVERN_REWARD_THRESHOLD,
+      unlocked: Boolean(projectedState.tavernRewardUnlocked),
+      decorationId: 'tavern_copper_cup',
+    },
+  };
+}
+
+const RITE_NEEDS_NETWORK = 'Il rito richiede la connessione. Riprova quando sei in rete.';
+
+/**
+ * Sends the queued actions, then asks the server for the resurrection. Never
+ * queued: without network nothing happens.
+ */
+export function resurrectOnServer(params: {
+  storage: TamagotchiStorageAdapter;
+  transport: TamagotchiResurrectionTransport;
+  userId: string;
+  characterId: string;
+  characterName: string;
+  nowIso?: string;
+  clock?: () => string;
+}): Promise<
+  {
+    applied: boolean;
+    message: string;
+    lowpolyAvatarUrl: string | null;
+    pendingCount: number;
+    /** Present only when the server sent a state during this call. */
+    reward?: { threshold: number; unlocked: boolean; decorationId: string };
+  } & TamagotchiLifeData
+> {
+  const { storage, transport, userId, characterId } = params;
+  return withCharacterSyncLock(userId, characterId, async () => {
+    const clock = phoneClock(params);
+    const nowIso = params.nowIso ?? clock();
+    const stored = await readServerSnapshot(storage, userId, characterId, nowIso);
+    const flushRes = await flushPendingMutationsUnlocked({
+      storage,
+      transport,
+      userId,
+      characterId,
+      initialServerState: stored?.state ?? null,
+      initialLowpolyAvatarUrl: stored?.lowpolyAvatarUrl ?? null,
+      initialDeathActiveSince: stored?.deathActiveSince ?? null,
+      initialClockOffsetMs: stored?.clockOffsetMs ?? 0,
+      clock,
+    });
+    let lowpolyAvatarUrl = flushRes.lowpolyAvatarUrl;
+    let clockOffsetMs = flushRes.clockOffsetMs;
+    let receivedState = flushRes.syncedCount > 0;
+    const finish = async (applied: boolean, message: string) => {
+      const life = await readLifeData(params, clock());
+      return {
+        applied,
+        message,
+        lowpolyAvatarUrl,
+        pendingCount: (await readPendingQueue(storage, userId, characterId)).length,
+        ...(receivedState
+          ? {
+              reward: {
+                threshold: TAVERN_REWARD_THRESHOLD,
+                unlocked: Boolean(life.lifeState.tavernRewardUnlocked),
+                decorationId: 'tavern_copper_cup',
+              },
+            }
+          : {}),
+        ...life,
+      };
+    };
+    const save = (state: TamagotchiState, deathActiveSince: string | null, serverNow: string | undefined) => {
+      receivedState = true;
+      const receivedAt = clock();
+      clockOffsetMs = clockOffsetFrom(serverNow, receivedAt, clockOffsetMs);
+      return writeServerSnapshot(storage, userId, characterId, {
+        state: normalizeTamagotchiState(state, serverTime(receivedAt, clockOffsetMs)),
+        lowpolyAvatarUrl,
+        syncedAt: receivedAt,
+        deathActiveSince,
+        clockOffsetMs,
+      });
+    };
+
+    if (flushRes.authExpiredError) return finish(false, flushRes.authExpiredError.message);
+    if (flushRes.hadRetryableError || flushRes.remainingQueue.length > 0) return finish(false, RITE_NEEDS_NETWORK);
+
+    const res = await transport.resurrect(characterId, createMutationId());
+    if (res.ok) {
+      lowpolyAvatarUrl = res.lowpolyAvatarUrl ?? lowpolyAvatarUrl;
+      await save(
+        res.canonicalState ?? res.state,
+        res.deathActiveSince !== undefined ? res.deathActiveSince : flushRes.deathActiveSince,
+        res.serverNow
+      );
+      return finish(res.applied, res.message);
+    }
+    if (res.errorKind !== 'retryable') return finish(false, formatSyncRejectionMessage(res.status, res.errorCode));
+
+    // The answer may have been lost after the rite was done: ask the server.
+    const check = await transport.getState(characterId);
+    if (check.ok) {
+      const state = check.canonicalState ?? check.state;
+      lowpolyAvatarUrl = check.lowpolyAvatarUrl ?? lowpolyAvatarUrl;
+      await save(state, check.deathActiveSince ?? null, check.serverNow);
+      if (state.bornAt && state.bornAt !== flushRes.serverState?.bornAt) {
+        return finish(true, `${params.characterName || 'Eroe'} è tornato in vita.`);
       }
     }
-
-    // 3. Project remaining queue on top of canonical serverState
-    const remainingQueue = await readPendingQueue(params.storage, params.userId, params.characterId);
-    const projectedState = projectTamagotchiState(
-      serverState,
-      remainingQueue,
-      params.characterName,
-      nowIso
-    );
-
-    const isFullySynced = remainingQueue.length === 0 && (getSucceeded || flushRes.syncedCount > 0);
-    return {
-      projectedState,
-      serverState,
-      lowpolyAvatarUrl,
-      pendingCount: remainingQueue.length,
-      syncSource: isFullySynced ? 'server' : 'local',
-      feedback,
-      reward: {
-        threshold: TAVERN_REWARD_THRESHOLD,
-        unlocked: Boolean(projectedState.tavernRewardUnlocked),
-        decorationId: 'tavern_copper_cup',
-      },
-    };
+    return finish(false, res.status === 0 ? RITE_NEEDS_NETWORK : 'Il rito non è riuscito. Riprova tra poco.');
   });
 }

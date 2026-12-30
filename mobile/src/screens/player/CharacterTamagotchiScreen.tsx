@@ -33,6 +33,7 @@ import { TAVERN_REWARD_THRESHOLD, TamagotchiAction, TamagotchiAppearance, Tamago
 import { getNextTavernReward } from '../../lib/tavern-rewards';
 import type { TavernGameEvidence } from '../../lib/tavern-game-evidence';
 import { TamagotchiStage } from '../../components/player/TamagotchiStage';
+import { TavernDyingBanner, TavernGrave, TavernLifeMemory } from '../../components/player/TavernDeathPanel';
 import {
   TamagotchiWardrobeModal,
   WardrobeEntrySource,
@@ -154,11 +155,19 @@ export const CharacterTamagotchiScreen: React.FC = () => {
     getCareGameCooldownMinutes,
     tavernReward,
     pendingCount,
+    life,
+    nowMs,
+    deaths,
+    bestScore,
+    resurrect,
+    resurrecting,
   } = useCharacterTamagotchi(
     activeCharacterId,
     activeCharacter?.name ?? 'Eroe',
     enabled
   );
+
+  const isDead = life.status === 'dead';
 
   const hasInnkeeperTrophy = Boolean(state.innkeeperTrophyUnlockedAt);
   const tavernScore = state.tavernScore ?? 0;
@@ -188,6 +197,15 @@ export const CharacterTamagotchiScreen: React.FC = () => {
     setGameFeedback(null);
     setActiveBurst(null);
   }, [activeCharacterId]);
+
+  // Games and wardrobe opened before the death (or by a notification) close with it.
+  useEffect(() => {
+    if (!isDead) return;
+    setActiveGameModal(null);
+    setWardrobeSource(null);
+    setActiveBurst(null);
+    setGameFeedback(null);
+  }, [isDead]);
 
   useEffect(() => {
     setGameFeedback(null);
@@ -238,11 +256,16 @@ export const CharacterTamagotchiScreen: React.FC = () => {
   useEffect(() => {
     const stat = route.params?.notificationStat as TamagotchiCareStat | undefined;
     const characterId = route.params?.notificationCharacterId as string | undefined;
-    if (!stat || !characterId || activeCharacter?.id !== characterId) return;
+    if (!characterId || activeCharacter?.id !== characterId) return;
+    // The dying notification carries no stat: it only opens the Taverna on the PG.
+    if (!stat || isDead) {
+      navigation.setParams({ notificationStat: undefined, notificationCharacterId: undefined });
+      return;
+    }
     if (stat === 'happiness') openDiceModal();
     else setActiveGameModal({ kind: 'care', stat });
     navigation.setParams({ notificationStat: undefined, notificationCharacterId: undefined });
-  }, [route.params?.notificationStat, route.params?.notificationCharacterId, activeCharacter?.id, openDiceModal, navigation]);
+  }, [route.params?.notificationStat, route.params?.notificationCharacterId, activeCharacter?.id, openDiceModal, navigation, isDead]);
 
   const triggerBurst = useCallback((action: TamagotchiAction) => {
     setActiveBurst(action);
@@ -270,7 +293,7 @@ export const CharacterTamagotchiScreen: React.FC = () => {
 
     requestAutoStart('player_tavern', {
       isScreenFocused: isFocused,
-      isReady: enabled && !characterLoading && !loading,
+      isReady: enabled && !characterLoading && !loading && !isDead,
       hasOpenModal,
     });
   }, [
@@ -284,6 +307,7 @@ export const CharacterTamagotchiScreen: React.FC = () => {
     activeGameModal,
     leaderboardOpen,
     requestAutoStart,
+    isDead,
   ]);
 
   const handleSaveAppearance = useCallback(
@@ -471,7 +495,12 @@ export const CharacterTamagotchiScreen: React.FC = () => {
           </View>
         </View>
 
+        {life.status === 'dying' && (
+          <TavernDyingBanner characterName={activeCharacter.name} diesAt={life.diesAt} nowMs={nowMs} />
+        )}
+
         {/* Integrated 4 Needs Strip (tappable to open each stat's minigame) */}
+        {!isDead && (
         <SpotlightTarget id="player_tavern.bars">
         <View style={styles.statsStrip}>
           {STAT_BARS.map(({ key, label, icon, gameLabel }) => {
@@ -518,6 +547,7 @@ export const CharacterTamagotchiScreen: React.FC = () => {
           })}
         </View>
         </SpotlightTarget>
+        )}
 
         <SpotlightTarget id="player_tavern.fame">
         <TouchableOpacity
@@ -538,7 +568,16 @@ export const CharacterTamagotchiScreen: React.FC = () => {
         </TouchableOpacity>
         </SpotlightTarget>
 
-        {/* Full-Screen Retro Stage */}
+        <TavernLifeMemory bestScore={bestScore} deaths={deaths} />
+
+        {/* Full-Screen Retro Stage, or the grave */}
+        {isDead ? (
+          <TavernGrave
+            characterName={activeCharacter.name}
+            busy={resurrecting}
+            onResurrect={() => { setGameFeedback(null); void resurrect(); }}
+          />
+        ) : (
         <SpotlightTarget id="player_tavern.stage" style={styles.stageWrap}>
         <ScrollView
           style={styles.stageWrap}
@@ -570,15 +609,17 @@ export const CharacterTamagotchiScreen: React.FC = () => {
           />
         </ScrollView>
         </SpotlightTarget>
+        )}
 
         {/* Integrated Dialogue / Feedback Strip */}
         <View style={styles.dialogueStrip}>
           <Text style={styles.dialogueText} numberOfLines={2}>
-            {gameFeedback || lastFeedback || moodInfo.hint}
+            {gameFeedback || lastFeedback || (isDead ? '' : moodInfo.hint)}
           </Text>
         </View>
 
         {/* Integrated Console Control Deck */}
+        {!isDead && (
         <SpotlightTarget id="player_tavern.deck">
         <View style={styles.controlDeck}>
           {ACTIONS.map(({ action, label, sub, Icon }) => {
@@ -622,6 +663,7 @@ export const CharacterTamagotchiScreen: React.FC = () => {
           })}
         </View>
         </SpotlightTarget>
+        )}
       </View>
 
       {/* Tavern Log Modal */}
@@ -660,7 +702,7 @@ export const CharacterTamagotchiScreen: React.FC = () => {
         </View>
       </Modal>
 
-      {activeGameModal?.kind === 'dice' && (
+      {!isDead && activeGameModal?.kind === 'dice' && (
         <LocandiereDiceModal
           key={`dice-${activeCharacter.id}`}
           visible
@@ -674,7 +716,7 @@ export const CharacterTamagotchiScreen: React.FC = () => {
         />
       )}
 
-      {activeGameModal?.kind === 'care' && (
+      {!isDead && activeGameModal?.kind === 'care' && (
         <CareGamesModal
           key={`care-${activeCharacter.id}-${activeGameModal.stat}`}
           visible
@@ -688,7 +730,7 @@ export const CharacterTamagotchiScreen: React.FC = () => {
       )}
 
       <TamagotchiWardrobeModal
-        visible={wardrobeSource !== null}
+        visible={!isDead && wardrobeSource !== null}
         entrySource={wardrobeSource ?? 'mirror'}
         characterName={activeCharacter.name}
         characterClass={activeCharacter.character_class}

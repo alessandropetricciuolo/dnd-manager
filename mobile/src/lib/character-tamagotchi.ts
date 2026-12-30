@@ -67,6 +67,11 @@ export interface TamagotchiState {
   appearance?: TamagotchiAppearance;
   tavernScore?: number;
   tavernRewardUnlocked?: boolean;
+  graceSince?: string; // set by the database when the PG gets a player
+  dyingSince?: string; // only while all four bars are 0
+  bornAt?: string;
+  deaths?: number;
+  bestScore?: number;
 }
 
 export const TAMAGOTCHI_COOLDOWN_MS: Record<TamagotchiAction, number> = {
@@ -178,6 +183,44 @@ const CARE_STAT_META: Record<
   happiness: { label: 'Umore', action: 'play', activity: 'la sfida a dadi col locandiere' },
   hygiene: { label: 'Cura', action: 'clean', activity: 'la pulizia dell’equipaggiamento' },
 };
+
+const CARE_BARS = ['hunger', 'happiness', 'energy', 'hygiene'] as const;
+
+function areAllBarsEmpty(state: TamagotchiState): boolean {
+  return CARE_BARS.every((bar) => state[bar] <= 0);
+}
+
+/**
+ * When the four bars reached 0: the persisted `dyingSince` while they are all
+ * empty, otherwise the decay projection from `lastUpdatedAt`. Null if that
+ * moment is still in the future.
+ */
+export function zeroSinceIso(state: TamagotchiState, nowIso: string): string | null {
+  if (state.dyingSince && areAllBarsEmpty(state)) return state.dyingSince;
+  const hours = Math.max(...CARE_BARS.map((bar) => state[bar] / DECAY_PER_HOUR[bar]));
+  const zeroMs = Date.parse(state.lastUpdatedAt) + hours * 60 * 60 * 1000;
+  const nowMs = Date.parse(nowIso);
+  if (!Number.isFinite(zeroMs) || !Number.isFinite(nowMs) || zeroMs > nowMs) return null;
+  return new Date(zeroMs).toISOString();
+}
+
+/**
+ * The only place that writes `dyingSince`: present while all four bars are 0,
+ * absent as soon as one is above 0. `previous` is the state `next` derives from.
+ */
+function syncDyingSince(previous: TamagotchiState, next: TamagotchiState, nowIso: string): TamagotchiState {
+  if (!areAllBarsEmpty(next)) {
+    if (next.dyingSince === undefined) return next;
+    const { dyingSince: _dyingSince, ...alive } = next;
+    return alive;
+  }
+  // Rounding can empty the bars slightly before the projected moment.
+  return { ...next, dyingSince: zeroSinceIso(previous, nowIso) ?? nowIso };
+}
+
+function isValidDateString(value: unknown): value is string {
+  return typeof value === 'string' && Number.isFinite(Date.parse(value));
+}
 
 function normalizeLastCareGameRewardByStat(
   raw: unknown
@@ -340,6 +383,21 @@ export function normalizeTamagotchiState(raw: unknown, nowIso = new Date().toISO
   if (appearance) {
     state.appearance = appearance;
   }
+  if (isValidDateString(obj.bornAt)) {
+    state.bornAt = obj.bornAt;
+  }
+  if (Number.isSafeInteger(obj.deaths) && obj.deaths >= 0) {
+    state.deaths = obj.deaths;
+  }
+  if (Number.isSafeInteger(obj.bestScore) && obj.bestScore >= 0) {
+    state.bestScore = obj.bestScore;
+  }
+  if (isValidDateString(obj.graceSince)) {
+    state.graceSince = obj.graceSince;
+  }
+  if (isValidDateString(obj.dyingSince) && areAllBarsEmpty(state)) {
+    state.dyingSince = obj.dyingSince;
+  }
   return state;
 }
 
@@ -411,14 +469,14 @@ export function applyTamagotchiDecay(state: TamagotchiState, nowIso = new Date()
     return state;
   }
 
-  return {
+  return syncDyingSince(state, {
     ...state,
     hunger: clampStat(state.hunger - elapsedHours * DECAY_PER_HOUR.hunger),
     happiness: clampStat(state.happiness - elapsedHours * DECAY_PER_HOUR.happiness),
     energy: clampStat(state.energy - elapsedHours * DECAY_PER_HOUR.energy),
     hygiene: clampStat(state.hygiene - elapsedHours * DECAY_PER_HOUR.hygiene),
     lastUpdatedAt: nowIso,
-  };
+  }, nowIso);
 }
 
 export function getTamagotchiActionCooldownRemainingMs(
@@ -482,7 +540,7 @@ export function applyTamagotchiAction(
   };
 
   return {
-    state: nextState,
+    state: syncDyingSince(decayed, nextState, nowIso),
     applied: true,
     cooldownRemainingMs: 0,
     message: logText,
@@ -538,7 +596,7 @@ export function applyTamagotchiDiceReward(
   };
 
   return {
-    state: nextState,
+    state: syncDyingSince(decayed, nextState, nowIso),
     applied: true,
     cooldownRemainingMs: 0,
     message: logText,
@@ -579,7 +637,7 @@ export function applyTamagotchiInnkeeperTrophy(
   };
 
   return {
-    state: nextState,
+    state: syncDyingSince(currentRaw, nextState, nowIso),
     applied: true,
     cooldownRemainingMs: 0,
     message: logText,
@@ -625,7 +683,7 @@ export function applyTamagotchiAppearance(
   };
 
   return {
-    state: nextState,
+    state: syncDyingSince(currentRaw, nextState, nowIso),
     applied: true,
     cooldownRemainingMs: 0,
     message: logText,
@@ -702,7 +760,7 @@ export function applyTamagotchiCareGameReward(
     };
 
     return {
-      state: nextState,
+      state: syncDyingSince(decayed, nextState, nowIso),
       applied: true,
       cooldownRemainingMs,
       message: `${logText} Premio ${meta.label} in attesa (${mins} min).`,
@@ -772,7 +830,7 @@ export function applyTamagotchiCareGameReward(
   };
 
   return {
-    state: nextState,
+    state: syncDyingSince(decayed, nextState, nowIso),
     applied: true,
     cooldownRemainingMs: 0,
     message: logText,
