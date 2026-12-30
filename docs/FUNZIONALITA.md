@@ -13,6 +13,11 @@ Inventario dei comportamenti individuabili nel repository. Cerca il nome, i sino
 
 ## Rilasci
 
+### Web · Modifica PG e rigenerazione PDF · 30 dicembre 2026
+
+- `PG-01`, `PG-03`, `PG-06` e `PG-07` in produzione su [barberanddragons.com](https://barberanddragons.com/dashboard) dal [commit ed7848c4](https://github.com/alessandropetricciuolo/dnd-manager/commit/ed7848c40eb02155f94735c1513b4677e5dd0470). [Deploy Vercel](https://vercel.com/alessandropetricciuolos-projects/barberanddragons.com/25v1JPHZCqy6B2EJQJ2c89xyoLJR) READY con dominio assegnato. Il GM può modificare la scheda e rigenerare il PDF dalla stessa finestra per Long, One Shot e Quest.
+- In locale sono passati 292 test, TypeScript e 11 percorsi Chromium con database e storage simulati. In produzione home e login HTTP 200, dashboard anonima HTTP 307 verso il login e POST anonimo su `/api/character-draft-pdf` HTTP 401. La prova autenticata del salvataggio resta da eseguire.
+
 ### Web · Editor unico di creazione PG · 30 dicembre 2026
 
 - `PG-01`, `PG-03`, `PG-06` e `PG-07` in produzione su [barberanddragons.com](https://barberanddragons.com/dashboard) dal commit [efccda4e](https://github.com/alessandropetricciuolo/dnd-manager/commit/efccda4e837cd647e91b9466187310d834be4f16). [Deploy Vercel](https://vercel.com/alessandropetricciuolos-projects/barberanddragons.com/8EQ2ENtrp7nay3XNPw1kw1kewud4) READY con dominio assegnato. Nessuna migrazione o distribuzione mobile.
