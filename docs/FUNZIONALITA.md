@@ -56,6 +56,11 @@ Inventario dei comportamenti individuabili nel repository. Cerca il nome, i sino
 - Alessandro ha autorizzato la pubblicazione su Web e la configurazione del Gruppo Master in Eldaria. La candidata parte dal deploy di produzione `ae554113` e include `CAM-04`, `SES-03` e `GM-02`. Il commit che introduce questa voce identifica la build. Nessuna distribuzione mobile o migrazione.
 - Verifiche locali della correzione: TypeScript, ESLint e 8 test su iscritti e gestione campagna. Esito del deploy e configurazione da verificare in produzione.
 
+### Candidata mobile 1.0.3 · 30 dicembre 2026
+
+- iOS 1.0.3 (14) e Android 1.0.3 (16), da `main` in locale. Rispetto alle build da `f9848430` aggiunge le liste di classe e gli Arcanum nelle schede, gli avvisi «Bisogni del PG» attivi di base e la morte del PG (`TAV-07`, spenta finché non viene accesa).
+- Verificati in locale 241 test mobile con le migrazioni e il controllo dei tipi Web e mobile. Da fare: migrazione `20261230130000` su database di test e produzione, deploy Web, build, prove sui dispositivi.
+
 ### Canali disponibili e prove
 
 | Canale | Evidenza | Funzionalità attribuite |
