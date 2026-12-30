@@ -2,7 +2,7 @@
 
 ## Continuità di prodotto e review
 
-Consultare il [registro delle funzionalità](docs/FUNZIONALITA.md) insieme a [PRODUCT.md](PRODUCT.md). Per la creazione PG Web verificare PG-01, PG-03, PG-06 e PG-07.
+Consultare il [registro delle funzionalità](docs/FUNZIONALITA.md) insieme a [PRODUCT.md](PRODUCT.md). Per la creazione e la modifica PG Web verificare PG-01, PG-03, PG-06 e PG-07.
 
 Prima di pianificare, implementare o revisionare una modifica, leggere `PRODUCT.md` dalla radice del repository. Verificare il comportamento attuale nel codice e nei test pertinenti. Collegare il lavoro a un obiettivo documentato, individuare i comportamenti da preservare e stabilire come verificare il risultato. In review, confrontare il diff con la richiesta e con la direzione concordata e segnalare regressioni e lacune di verifica. Per un fix piccolo bastano controlli mirati.
 

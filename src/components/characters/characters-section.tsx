@@ -171,6 +171,7 @@ export function CharactersSection({
                       character={char}
                       eligiblePlayers={eligiblePlayers}
                       isLongCampaign={isLongCampaign}
+                      campaignType={campaignType}
                       isTorneoCampaign={isTorneoCampaign}
                       autoOpenEdit={openEditCharacterId === char.id}
                     />
@@ -193,6 +194,7 @@ export function CharactersSection({
                 character={char}
                 eligiblePlayers={eligiblePlayers}
                 isLongCampaign={isLongCampaign}
+                      campaignType={campaignType}
                 isTorneoCampaign={isTorneoCampaign}
                 autoOpenEdit={openEditCharacterId === char.id}
               />

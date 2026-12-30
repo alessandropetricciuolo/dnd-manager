@@ -158,6 +158,26 @@ export function CharacterDraftFields({
               TS competente · {signed(check?.value)}
             </label>
             <label className="block space-y-1">
+              <span className="text-xs">Modificatore diretto</span>
+              <Input type="number" value={sheet.abilityMods?.[key] ?? ""} disabled={disabled} className={fieldClass}
+                onChange={(e) => {
+                  const mods = { ...sheet.abilityMods };
+                  const value = parseOptionalFiniteNumber(e.target.value);
+                  if (value === undefined) delete mods[key]; else mods[key] = value;
+                  onChange({ ...sheet, abilityMods: mods });
+                }} />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-xs">TS diretto</span>
+              <Input type="number" value={check?.value ?? ""} disabled={disabled} className={fieldClass}
+                onChange={(e) => {
+                  const saves = { ...sheet.savingThrows };
+                  const value = parseOptionalFiniteNumber(e.target.value);
+                  if (value === undefined) delete saves[key]; else saves[key] = { ...check, value };
+                  onChange({ ...sheet, savingThrows: saves });
+                }} />
+            </label>
+            <label className="block space-y-1">
               <span className="text-xs">Bonus extra TS</span>
               <Input type="number" value={check?.bonusExtra ?? ""} disabled={disabled} className={fieldClass}
                 onChange={(e) => checkUpdate("savingThrows", key, key, "bonusExtra", e.target.value)} />
@@ -165,6 +185,16 @@ export function CharacterDraftFields({
           </div>;
         })}
       </div>
+      <details className="space-y-2 rounded border border-barber-gold/20 p-3">
+        <summary className="cursor-pointer text-sm text-barber-gold">Valori diretti di combattimento</summary>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {([["Bonus competenza","proficiencyBonus"],["Iniziativa","initiative"],["Percezione passiva","passivePerception"]] as const)
+            .map(([label, key]) => <label key={key} className="block space-y-1 text-xs">{label}
+              <Input type="number" value={sheet[key] ?? ""} disabled={disabled} className={fieldClass}
+                onChange={(e) => onChange({ ...sheet, [key]: parseOptionalFiniteNumber(e.target.value) })} />
+            </label>)}
+        </div>
+      </details>
       <div className="grid gap-3 sm:grid-cols-2">
         <TextField label="Velocità" value={sheet.speed ?? ""} disabled={disabled} onChange={(v) => update("speed", v || undefined)} />
         <TextField label="Sensi" value={sheet.senses ?? ""} disabled={disabled} onChange={(v) => update("senses", v || null)} />
@@ -215,6 +245,15 @@ export function CharacterDraftFields({
                 <label className="flex items-center gap-1"><input aria-label={label + ", maestria"} type="checkbox" checked={!!check?.expertise} disabled={disabled}
                   onChange={(e) => checkUpdate("skills", key, ability, "expertise", e.target.checked)} /> Maestria</label>
               </div>
+              <label className="flex items-center gap-2 text-xs">Valore diretto
+                <Input type="number" aria-label={label + ", valore diretto"} value={check?.value ?? ""} disabled={disabled}
+                  className={fieldClass + " h-8 w-20"} onChange={(e) => {
+                    const skills = { ...sheet.skills };
+                    const value = parseOptionalFiniteNumber(e.target.value);
+                    if (value === undefined) delete skills[key]; else skills[key] = { ...check, value };
+                    onChange({ ...sheet, skills });
+                  }} />
+              </label>
               <label className="flex items-center gap-2 text-xs">Bonus extra
                 <Input type="number" aria-label={label + ", bonus extra"} value={check?.bonusExtra ?? ""} disabled={disabled}
                   className={fieldClass + " h-8 w-20"} onChange={(e) => checkUpdate("skills", key, ability, "bonusExtra", e.target.value)} />
@@ -323,7 +362,21 @@ export function CharacterDraftFields({
             }} />
         </label>)}
       </div>
-      <p className="text-xs text-barber-paper/65">Trucchetti {sheet.cantripsKnown ?? "—"} · Preparabili {sheet.spellsPrepared ?? "—"}</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {([["CD diretta","spellSaveDc"],["Attacco magico diretto","spellAttackBonus"]] as const)
+          .map(([label, key]) => <label key={key} className="block space-y-1 text-xs">{label}
+            <Input type="number" value={sheet[key] ?? ""} disabled={disabled} className={fieldClass}
+              onChange={(e) => onChange({ ...sheet, [key]: parseOptionalFiniteNumber(e.target.value) ?? null })} />
+          </label>)}
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <TextField label="Classe incantatrice" value={sheet.spellcastingClass ?? ""} disabled={disabled} onChange={(v) => update("spellcastingClass", v || null)} />
+        {(["cantripsKnown", "spellsPrepared"] as const).map((key) => <label key={key} className="block space-y-1 text-xs">
+          {key === "cantripsKnown" ? "Trucchetti conosciuti" : "Incantesimi preparabili"}
+          <Input type="number" min={0} max={200} value={sheet[key] ?? ""} disabled={disabled} className={fieldClass}
+            onChange={(e) => update(key, parseOptionalFiniteNumber(e.target.value))} />
+        </label>)}
+      </div>
       {spellAccess.arcanumLevels.length > 0 && (
         <p className="text-sm text-barber-gold">Arcanum Mistico · uno per livello ({spellAccess.arcanumLevels.join(", ")}) · 1 uso per riposo lungo</p>
       )}
@@ -343,11 +396,38 @@ export function CharacterDraftFields({
             onClick={() => update("spells", sheet.spells?.filter((_,n) => n !== i))}><Trash2 className="h-4 w-4" /></Button>
         </div>
         <TextField label="Sintesi" value={spell.summary} disabled={disabled} multiline onChange={(v) => spellUpdate(i, { summary: v })} />
+        <details className="space-y-2">
+          <summary className="cursor-pointer text-xs text-barber-gold">Dettagli incantesimo</summary>
+          <TextField label="Testo completo" value={spell.fullTextMd ?? ""} disabled={disabled} multiline
+            onChange={(v) => spellUpdate(i, { fullTextMd: v || null })} />
+          <label className="block space-y-1 text-xs">Origine
+            <select className={selectClass} value={spell.origin ?? ""} disabled={disabled}
+              onChange={(e) => spellUpdate(i, { origin: (e.target.value || undefined) as CharacterSheetSpell["origin"] })}>
+              <option value="">Non specificata</option>
+              {([["class","Classe"],["subclass","Sottoclasse"],["race","Razza"],["feat","Talento"],["item","Oggetto"],["pact","Patto"],["arcanum","Arcanum"]] as const)
+                .map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          {([["Fonte","sourceLabel"],["Usi per riposo","usesPerRest"],["Tempo di lancio","castingTimeOverride"],["Gittata","rangeOverride"]] as const)
+            .map(([label, key]) => <TextField key={key} label={label} value={spell[key] ?? ""} disabled={disabled}
+              onChange={(v) => spellUpdate(i, { [key]: v || undefined })} />)}
+          <label className="block space-y-1 text-xs">Caratteristica
+            <select className={selectClass} value={spell.ability ?? ""} disabled={disabled}
+              onChange={(e) => spellUpdate(i, { ability: (e.target.value || undefined) as CharacterSheetSpell["ability"] })}>
+              <option value="">Automatica</option>
+              {ALL_ABILITY_KEYS.map((key) => <option key={key} value={key}>{ABILITY_LABELS[key]}</option>)}
+            </select>
+          </label>
+          <label className="block space-y-1 text-xs">Livello di lancio
+            <Input type="number" min={0} max={9} value={spell.castAtLevel ?? ""} disabled={disabled} className={fieldClass}
+              onChange={(e) => spellUpdate(i, { castAtLevel: e.target.value === "" ? undefined : Math.max(0, Math.min(9, Math.trunc(Number(e.target.value)))) })} />
+          </label>
+        </details>
         {isArcanum(spell, spellAccess.arcanumLevels) && (
           <p className="text-xs text-barber-gold">Arcanum Mistico · senza slot</p>
         )}
         <div className="flex flex-wrap gap-3">
-          {([["Preparato","prepared"],["Rituale","ritual"],["Concentrazione","concentration"],["V","verbal"],["S","somatic"],["M","material"]] as const)
+          {([["Preparato","prepared"],["Rituale","ritual"],["Concentrazione","concentration"],["V","verbal"],["S","somatic"],["M","material"],["Sempre preparato","alwaysPrepared"],["Richiede slot","requiresSlot"]] as const)
             .filter(([,key]) => key !== "prepared" || !isArcanum(spell, spellAccess.arcanumLevels))
             .map(([label,key]) => <label key={key} className="flex items-center gap-1 text-xs">
               <input type="checkbox" checked={!!spell[key]} disabled={disabled} onChange={(e) => spellUpdate(i, { [key]: e.target.checked })} /> {label}

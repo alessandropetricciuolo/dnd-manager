@@ -230,13 +230,15 @@ export type CharacterCreateBuild = {
 
 /** Campi controllati condivisi dal nuovo dialogo e dal motore di generazione. */
 export function CharacterCreateBuildFields({
-  value, onChange, disabled = false, afterBackground,
+  value, onChange, disabled = false, afterBackground, allowCustomClass = false,
 }: {
   value: CharacterCreateBuild;
   onChange: (value: CharacterCreateBuild) => void;
   disabled?: boolean;
   afterBackground?: React.ReactNode;
+  allowCustomClass?: boolean;
 }) {
+  const [customClass, setCustomClass] = useState(() => !!value.classLabel && !CLASS_OPTIONS.some((c) => c.label === value.classLabel));
   const subraces = raceBySlug(value.raceSlug)?.subraces ?? [];
   const subclasses = supplementSubclassesForClass(value.classLabel || null);
   const selectClass = "h-10 w-full rounded-md border border-barber-gold/30 bg-barber-dark/80 px-3 text-sm text-barber-paper";
@@ -247,6 +249,8 @@ export function CharacterCreateBuildFields({
         <select id="create-race" name="race_slug" className={selectClass} value={value.raceSlug} disabled={disabled}
           onChange={(e) => onChange({ ...value, raceSlug: e.target.value, subraceSlug: "" })}>
           <option value="">Non specificata</option>
+          {value.raceSlug && !RACE_OPTIONS.some((r) => r.slug === value.raceSlug) &&
+            <option value={value.raceSlug}>{value.raceSlug} (precedente)</option>}
           {RACE_OPTIONS.map((r) => <option key={r.slug} value={r.slug}>{r.label}</option>)}
         </select>
       </div>
@@ -255,16 +259,28 @@ export function CharacterCreateBuildFields({
         <select id="create-subrace" name="subclass_slug" className={selectClass} value={value.subraceSlug}
           disabled={disabled || !subraces.length} onChange={(e) => onChange({ ...value, subraceSlug: e.target.value })}>
           <option value="">Nessuna</option>
+          {value.subraceSlug && !subraces.some((r) => r.slug === value.subraceSlug) &&
+            <option value={value.subraceSlug}>{value.subraceSlug} (precedente)</option>}
           {subraces.map((r) => <option key={r.slug} value={r.slug}>{r.label}</option>)}
         </select>
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="create-class">Classe</Label>
-        <select id="create-class" name="character_class" className={selectClass} value={value.classLabel} disabled={disabled}
-          onChange={(e) => onChange({ ...value, classLabel: e.target.value, classSubclass: "" })}>
+        <select id="create-class" name="character_class" className={selectClass} value={customClass && allowCustomClass ? "__custom__" : value.classLabel} disabled={disabled}
+          onChange={(e) => {
+            const custom = e.target.value === "__custom__";
+            setCustomClass(custom);
+            onChange({ ...value, classLabel: custom ? "Classe personalizzata" : e.target.value, classSubclass: "" });
+          }}>
           <option value="">Non specificata</option>
+          {!allowCustomClass && value.classLabel && !CLASS_OPTIONS.some((c) => c.label === value.classLabel) &&
+            <option value={value.classLabel}>{value.classLabel} (personalizzata)</option>}
           {CLASS_OPTIONS.map((c) => <option key={c.slug} value={c.label}>{c.label}</option>)}
+          {allowCustomClass && <option value="__custom__">Classe personalizzata</option>}
         </select>
+        {allowCustomClass && customClass && <input aria-label="Nome classe personalizzata" className={selectClass}
+          value={value.classLabel} disabled={disabled}
+          onChange={(e) => onChange({ ...value, classLabel: e.target.value })} />}
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="create-subclass">Sottoclasse</Label>
@@ -280,6 +296,8 @@ export function CharacterCreateBuildFields({
         <select id="create-background" name="background_slug" className={selectClass} value={value.backgroundSlug}
           disabled={disabled} onChange={(e) => onChange({ ...value, backgroundSlug: e.target.value })}>
           <option value="">Non specificato</option>
+          {value.backgroundSlug && !BACKGROUND_OPTIONS.some((b) => b.slug === value.backgroundSlug) &&
+            <option value={value.backgroundSlug}>{value.backgroundSlug} (precedente)</option>}
           {BACKGROUND_OPTIONS.map((b) => <option key={b.slug} value={b.slug}>{b.label}</option>)}
         </select>
       </div>
