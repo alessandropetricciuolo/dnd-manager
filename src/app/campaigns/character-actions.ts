@@ -793,10 +793,6 @@ export async function updateCharacter(
     }
     return { success: false, error: "Il personaggio è stato aggiornato da un altro dispositivo. Ricarica la scheda e riprova." };
   }
-  const oldSheetPath = normalizeCharacterSheetStoragePath((existing as { sheet_file_path: string | null }).sheet_file_path);
-  if (oldSheetPath && oldSheetPath !== normalizeCharacterSheetStoragePath(sheet_file_path)) {
-    await supabase.storage.from(CHARACTER_SHEETS_BUCKET).remove([oldSheetPath]);
-  }
 
   try {
     const admin = createSupabaseAdminClient();
@@ -934,16 +930,11 @@ export async function deleteCharacter(characterId: string): Promise<CharResult<{
 
   const { data: row, error: fetchErr } = await supabase
     .from("campaign_characters")
-    .select("campaign_id, sheet_file_path")
+    .select("campaign_id")
     .eq("id", characterId)
     .single();
 
   if (fetchErr || !row) return { success: false, error: "Personaggio non trovato." };
-
-  const normalizedSheetPath = normalizeCharacterSheetStoragePath(row.sheet_file_path);
-  if (normalizedSheetPath) {
-    await supabase.storage.from(CHARACTER_SHEETS_BUCKET).remove([normalizedSheetPath]);
-  }
 
   const { error: delErr } = await supabase.from("campaign_characters").delete().eq("id", characterId);
   if (delErr) {
@@ -1482,7 +1473,6 @@ async function saveGeneratedSheetToCharacterInner(
     .upload(path, bytes, { contentType: "application/pdf", upsert: false });
   if (uploadErr) return { success: false, error: uploadErr.message ?? "Errore upload PDF." };
 
-  const prevPath = row.sheet_file_path;
   const ac = combatFromSheet?.armorClass;
   const hp = combatFromSheet?.hitPoints;
   const updateRow: {
@@ -1558,11 +1548,6 @@ async function saveGeneratedSheetToCharacterInner(
     await supabase.storage.from(CHARACTER_SHEETS_BUCKET).remove([path]);
     return { success: false, error: "Il personaggio è cambiato durante il salvataggio. Ricarica la scheda e riprova." };
   }
-  const normalizedPrevPath = normalizeCharacterSheetStoragePath(prevPath);
-  if (normalizedPrevPath) {
-    await supabase.storage.from(CHARACTER_SHEETS_BUCKET).remove([normalizedPrevPath]);
-  }
-
   revalidatePath(`/campaigns/${cid}`);
   return { success: true };
 }
