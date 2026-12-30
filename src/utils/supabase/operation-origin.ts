@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { headers } from "next/headers";
+// Internal Next API: in Next 15 this module moves, so update the import when upgrading.
+import { staticGenerationAsyncStorage } from "next/dist/client/components/static-generation-async-storage.external";
 
 const origin = new AsyncLocalStorage<"command_center">();
 
@@ -25,6 +27,9 @@ export function requestKeyHeaders(
 }
 
 function readCurrentHeaders(): Pick<Headers, "get"> | undefined {
+  // Durante la generazione statica (ISR) headers() imposta revalidate=0 anche
+  // se l'errore viene catturato: in quel caso non leggerlo.
+  if (staticGenerationAsyncStorage.getStore()?.isStaticGeneration) return undefined;
   try {
     return headers();
   } catch {
