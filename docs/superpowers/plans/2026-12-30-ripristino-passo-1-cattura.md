@@ -17,7 +17,7 @@
 - Lavorare su un ramo `ripristino-cattura` creato da `main`. Il primo commit include spec, piano e registro.
 - Conservazione: `expires_at = created_at + interval '90 days'`.
 - Accorpamento: stesso autore, stessa riga, operazione `update`, entro `interval '10 minutes'`.
-- Stato di gioco, mai motivo di una nuova versione. Colonne: `hit_points, coins_gp, coins_sp, coins_cp, current_xp, tavern_score, tamagotchi_state, pos_x_grid, pos_y_grid, time_offset_hours, calendar_current_date, calendar_anchor_date, calendar_anchor_hours, updated_at`. Chiavi di `rules_snapshot`: `temp_hp, death_saves, usedSpellSlots`. Per la Wiki: `updated_at, mcp_revision`.
+- Stato di gioco, mai motivo di una nuova versione. Colonne: `hit_points, coins_gp, coins_sp, coins_cp, current_xp, tavern_score, tamagotchi_state, pos_x_grid, pos_y_grid, time_offset_hours, calendar_current_date, calendar_anchor_date, calendar_anchor_hours, updated_at`. Chiavi di `rules_snapshot`: `temp_hp, death_saves, usedSpellSlots, inspiration, exhaustion, usedArcanum, hit_dice.current, features[].usesCurrent` (le toglie `sheet_without_play_state`; `hit_dice.total` e `die` contano solo se diversi dalla scheda, `personality` resta tracciata). Per la Wiki: `updated_at, mcp_revision`.
 - `content_versions`: nessun privilegio a `PUBLIC`, `anon`, `authenticated`. `service_role` ha solo `SELECT`.
 - Se la cattura fallisce, fallisce la modifica.
 - Prima di ogni commit: controllare `docs/FUNZIONALITA.md`; i messaggi citano `ADM-12`.

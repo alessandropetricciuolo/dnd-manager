@@ -111,15 +111,13 @@ export async function removeWikiVideo(campaignId: string, entityId: string, vide
     const videos = getWikiVideos(entity.attributes);
     const video = videos.find(row => row.id === videoId);
     if (!video) throw new Error("Video non trovato.");
-    // Only delete objects in this entity's namespace, never audio or another entity's files.
+    // Only accept keys in this entity's namespace, never audio or another entity's files.
     if (video.storage_key !== `wiki-videos/${campaignId}/${entityId}/${videoId}.mp4`) throw new Error("Percorso video non valido.");
     const next = videos.filter(row => row.id !== videoId);
     const { data, error } = await supabase.from("wiki_entities").update({ attributes: { ...entity.attributes, videos: next } }).eq("id", entityId).eq("campaign_id", campaignId).eq("updated_at", entity.updated_at).select("id").maybeSingle();
     if (error || !data) throw new Error("Rimozione non riuscita. Aggiorna la pagina e riprova.");
-    let message = "Video rimosso.";
-    try { await getR2S3Client().send(new DeleteObjectCommand({ Bucket: getR2Config().bucket, Key: video.storage_key })); }
-    catch { message = "Video rimosso dalla Wiki; eliminazione del file dallo storage non riuscita."; }
+    // The file stays in storage, so restoring the entry brings the video back.
     refresh(campaignId, entityId);
-    return { success: true as const, videos: next, message };
+    return { success: true as const, videos: next, message: "Video rimosso." };
   } catch (error) { return failure(error); }
 }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
+import { applyMobileCharacterOperation, type MobileCharacterOperation } from "../../mobile/src/lib/character-state";
 
 const admin = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const other = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -439,6 +440,139 @@ test("account deletion removes that player's versions and anonymises authorship"
     for (const role of ["anon", "authenticated", "service_role"]) {
       await db.exec(`SET ROLE ${role}`);
       await assert.rejects(db.query(`SELECT purge_content_versions_for_user('${admin}')`), /permission denied/);
+    }
+  } finally {
+    await db.close();
+  }
+});
+
+const playSheet = {
+  character_sheet: { hitDie: "d8", hitDiceTotal: 3 },
+  hit_dice: { die: "d8", total: 3, current: 3 },
+  features: [{ id: "f", name: "Ira", usesMax: 2, usesCurrent: 2 }],
+  personality: { traits: "calmo" },
+};
+
+async function saveSheet(db: PGlite, snapshot: unknown) {
+  await db.query("UPDATE campaign_characters SET rules_snapshot = $1::jsonb", [
+    snapshot === null ? null : JSON.stringify(snapshot),
+  ]);
+}
+
+// Versions and log events created by going from one sheet to another.
+async function traces(db: PGlite, from: unknown, to: unknown) {
+  await saveSheet(db, from);
+  await db.exec("DELETE FROM content_versions; DELETE FROM admin_operation_events");
+  await saveSheet(db, to);
+  const events = await db.query("SELECT id FROM admin_operation_events");
+  return [(await versions(db)).length, events.rows.length];
+}
+
+const playChanges: Record<string, Record<string, unknown>> = {
+  temp_hp: { temp_hp: 4 },
+  death_saves: { death_saves: { successes: 1, failures: 0 } },
+  usedSpellSlots: { usedSpellSlots: { "1": 1 } },
+  inspiration: { inspiration: true },
+  exhaustion: { exhaustion: 2 },
+  usedArcanum: { usedArcanum: { "6": true } },
+  "hit_dice.current": { hit_dice: { die: "d8", total: 3, current: 1 } },
+  "features[].usesCurrent": { features: [{ id: "f", name: "Ira", usesMax: 2, usesCurrent: 0 }] },
+};
+
+for (const [key, change] of Object.entries(playChanges)) {
+  test(`play state ${key} creates no version and no log event`, async () => {
+    const db = await setup();
+    try {
+      assert.deepEqual(await traces(db, playSheet, { ...playSheet, ...change }), [0, 0]);
+    } finally {
+      await db.close();
+    }
+  });
+}
+
+test("real sheet changes next to play state are still tracked", async () => {
+  const db = await setup();
+  try {
+    const changes: Record<string, unknown>[] = [
+      { hit_dice: { die: "d8", total: 4, current: 3 } },
+      { hit_dice: { die: "d10", total: 3, current: 3 } },
+      { features: [{ id: "f", name: "Ira", usesMax: 3, usesCurrent: 2 }] },
+      { features: [] },
+      { personality: { traits: "furioso" } },
+      { character_sheet: { hitDie: "d8", hitDiceTotal: 4 } },
+    ];
+    for (const change of changes) {
+      assert.deepEqual(await traces(db, playSheet, { ...playSheet, ...change, inspiration: true }), [1, 1],
+        JSON.stringify(change));
+    }
+  } finally {
+    await db.close();
+  }
+});
+
+test("every play operation of the app on a fresh sheet leaves no trace", async () => {
+  const db = await setup();
+  try {
+    // No hit_dice, features or resources yet: the first use creates them.
+    const fresh = {
+      character_sheet: {
+        version: 1, source: "generator", hitDie: "d8", hitDiceTotal: 3, hpMax: 20, spellSlots: { "1": 2 },
+      },
+    };
+    const operations: MobileCharacterOperation[] = [
+      { type: "toggleInspiration" },
+      { type: "spendHitDie", count: 1 },
+      { type: "shortRest" },
+      { type: "shortRestHitDie", hitPoints: 5 },
+      { type: "longRest" },
+      { type: "exhaustion", level: 1 },
+      { type: "spellSlot", level: 1, usedCount: 1 },
+      { type: "deathSaves", successes: 1, failures: 0 },
+      { type: "hp", hitPoints: 3, tempHp: 2 },
+    ];
+    for (const operation of operations) {
+      const next = applyMobileCharacterOperation(
+        { hit_points: 4, rules_snapshot: fresh, coins_gp: 0, coins_sp: 0, coins_cp: 0, level: 3 },
+        operation,
+      );
+      assert.deepEqual(await traces(db, fresh, next.rules_snapshot), [0, 0], operation.type);
+    }
+  } finally {
+    await db.close();
+  }
+});
+
+test("odd sheet shapes still save", async () => {
+  const db = await setup();
+  try {
+    const shapes: unknown[] = [
+      null, 5, "x", true, [], [1, { usesCurrent: 1 }], {},
+      { features: null }, { features: 3 }, { features: "x" }, { features: {} },
+      { features: [null, 1, "a", [], [{ usesCurrent: 1 }], {}] },
+      { hit_dice: null }, { hit_dice: 2 }, { hit_dice: "d8" }, { hit_dice: [] }, { hit_dice: {} },
+      { hit_dice: { total: 3 }, character_sheet: 7 }, { hit_dice: { total: 3 }, character_sheet: [] },
+      { hit_dice: { total: null, die: null }, character_sheet: null },
+    ];
+    for (const shape of shapes) {
+      await saveSheet(db, shape);
+      await saveSheet(db, { name: "x" });
+      await saveSheet(db, shape);
+    }
+    // SQL NULL and JSON null sheets are both handled.
+    await saveSheet(db, null);
+    await db.exec("UPDATE campaign_characters SET rules_snapshot = 'null'::jsonb");
+    await db.exec("UPDATE campaign_characters SET name = 'Altro'");
+  } finally {
+    await db.close();
+  }
+});
+
+test("only the server can call the play state filter", async () => {
+  const db = await setup();
+  try {
+    for (const role of ["anon", "authenticated", "service_role"]) {
+      await db.exec(`SET ROLE ${role}`);
+      await assert.rejects(db.query("SELECT sheet_without_play_state('{}')"), /permission denied/);
     }
   } finally {
     await db.close();

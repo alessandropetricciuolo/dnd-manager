@@ -27,6 +27,46 @@ GRANT SELECT ON public.content_versions TO service_role;
 CREATE INDEX content_versions_row ON public.content_versions (table_name, row_id, created_at DESC);
 CREATE INDEX content_versions_expiry ON public.content_versions (expires_at);
 
+-- A character sheet without what changes during play. Used by the version
+-- capture and by the operation log. It must never raise: that would block saves.
+CREATE FUNCTION public.sheet_without_play_state(p_sheet jsonb)
+RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SET search_path = '' AS $$
+DECLARE
+  result jsonb := p_sheet;
+  dice jsonb;
+  features jsonb;
+BEGIN
+  -- A missing sheet and a sheet holding only play keys are the same thing.
+  IF result IS NULL OR jsonb_typeof(result) = 'null' THEN RETURN '{}'; END IF;
+  IF jsonb_typeof(result) <> 'object' THEN RETURN result; END IF;
+  result := result - ARRAY['temp_hp','death_saves','usedSpellSlots','inspiration','exhaustion','usedArcanum'];
+
+  -- Spending a die or resting can create hit_dice by copying the sheet's total
+  -- and die: only values that differ from the sheet are a change.
+  dice := result->'hit_dice';
+  IF jsonb_typeof(dice) = 'object' THEN
+    dice := dice - 'current';
+    IF dice->'total' = result->'character_sheet'->'hitDiceTotal' THEN dice := dice - 'total'; END IF;
+    IF dice->'die' = result->'character_sheet'->'hitDie' THEN dice := dice - 'die'; END IF;
+    result := jsonb_set(result, '{hit_dice}', dice);
+  END IF;
+  IF result->'hit_dice' IN ('{}'::jsonb, 'null'::jsonb) THEN result := result - 'hit_dice'; END IF;
+
+  -- A rest writes an empty list on sheets that had none.
+  features := result->'features';
+  IF jsonb_typeof(features) = 'array' THEN
+    SELECT coalesce(jsonb_agg(CASE WHEN jsonb_typeof(f.value) = 'object' THEN f.value - 'usesCurrent'
+        ELSE f.value END ORDER BY f.position), '[]')
+      INTO features FROM jsonb_array_elements(features) WITH ORDINALITY f(value, position);
+    result := jsonb_set(result, '{features}', features);
+  END IF;
+  IF result->'features' IN ('[]'::jsonb, 'null'::jsonb) THEN result := result - 'features'; END IF;
+  RETURN result;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.sheet_without_play_state(jsonb) FROM PUBLIC, anon, authenticated, service_role;
+
 -- No exception handler on purpose: if the copy cannot be saved, the change fails.
 CREATE FUNCTION public.capture_content_version()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
@@ -58,18 +98,9 @@ BEGIN
   IF TG_OP = 'UPDATE' THEN
     previous := old_data - ignored;
     following := new_data - ignored;
-    -- A missing sheet and a sheet holding only play keys are the same thing.
     IF following ? 'rules_snapshot' THEN
-      IF jsonb_typeof(previous->'rules_snapshot') IN ('object', 'null') THEN
-        previous := jsonb_set(previous, '{rules_snapshot}',
-          CASE WHEN jsonb_typeof(previous->'rules_snapshot') = 'null' THEN '{}'::jsonb
-          ELSE (previous->'rules_snapshot') - ARRAY['temp_hp','death_saves','usedSpellSlots'] END);
-      END IF;
-      IF jsonb_typeof(following->'rules_snapshot') IN ('object', 'null') THEN
-        following := jsonb_set(following, '{rules_snapshot}',
-          CASE WHEN jsonb_typeof(following->'rules_snapshot') = 'null' THEN '{}'::jsonb
-          ELSE (following->'rules_snapshot') - ARRAY['temp_hp','death_saves','usedSpellSlots'] END);
-      END IF;
+      previous := jsonb_set(previous, '{rules_snapshot}', public.sheet_without_play_state(previous->'rules_snapshot'));
+      following := jsonb_set(following, '{rules_snapshot}', public.sheet_without_play_state(following->'rules_snapshot'));
     END IF;
 
     SELECT coalesce(jsonb_object_agg(f.key, md5(f.value::text)), '{}') INTO diff
@@ -269,12 +300,8 @@ BEGIN
         'rules_snapshot'];
       -- Compare sheets without play state, as capture_content_version() does.
       IF TG_OP = 'UPDATE' THEN
-        old_row := jsonb_set(old_row, '{rules_snapshot}', CASE jsonb_typeof(old_row->'rules_snapshot')
-          WHEN 'object' THEN (old_row->'rules_snapshot') - ARRAY['temp_hp','death_saves','usedSpellSlots']
-          WHEN 'null' THEN '{}'::jsonb ELSE old_row->'rules_snapshot' END);
-        new_row := jsonb_set(new_row, '{rules_snapshot}', CASE jsonb_typeof(new_row->'rules_snapshot')
-          WHEN 'object' THEN (new_row->'rules_snapshot') - ARRAY['temp_hp','death_saves','usedSpellSlots']
-          WHEN 'null' THEN '{}'::jsonb ELSE new_row->'rules_snapshot' END);
+        old_row := jsonb_set(old_row, '{rules_snapshot}', public.sheet_without_play_state(old_row->'rules_snapshot'));
+        new_row := jsonb_set(new_row, '{rules_snapshot}', public.sheet_without_play_state(new_row->'rules_snapshot'));
       END IF;
       value_keys := ARRAY['assigned_to','current_xp','level'];
     ELSE

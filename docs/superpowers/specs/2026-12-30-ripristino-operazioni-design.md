@@ -64,6 +64,7 @@ Per i PG si crea una versione solo se cambia un campo ripristinabile. Le variazi
 
 - **Immagini:** la versione conserva l'indirizzo. Quelle su Telegram restano. Quelle su Google Drive si recuperano solo se il file su Drive resta invariato. Prima dell'attivazione conviene completare la copia di riserva su Telegram già prevista (`INT-02`) e controllare quante ne restano scoperte.
 - **PDF delle schede:** il sito smette di cancellare il vecchio file quando si sostituisce o si elimina un PG. Restano le cancellazioni dei caricamenti falliti. Una pulizia giornaliera elimina le versioni scadute e i PDF che non sono usati né da un PG né da una versione ancora valida.
+- **Video Wiki:** il sito non cancella più il file quando il video viene tolto da una voce: i video rimossi restano fino alla pulizia del passo 3. Restano le cancellazioni dei caricamenti abbandonati.
 
 ## Ripristino
 
@@ -76,7 +77,7 @@ Dal dettaglio di un'operazione in Admin → Registro operazioni, pulsante «Ripr
 
 Per un'eliminazione si ricreano la riga e quelle collegate. Un collegamento verso qualcosa che non esiste più viene saltato ed elencato nell'esito. Per una creazione non è previsto il pulsante: si usa l'eliminazione normale, che resta ripristinabile.
 
-**Stato di gioco.** Restano i valori attuali di `hit_points`, di `temp_hp`, `death_saves` e `usedSpellSlots` dentro `rules_snapshot`, di monete, PE, Taverna, posizione e calendario. Se un PG eliminato viene ricreato, si usano i valori salvati. L'assegnazione al giocatore passa da `assign_character_with_xp`.
+**Stato di gioco.** Restano i valori attuali di `hit_points`, di `temp_hp`, `death_saves`, `usedSpellSlots`, `inspiration`, `exhaustion`, `usedArcanum`, `hit_dice.current` e `features[].usesCurrent` dentro `rules_snapshot` (totale e tipo dei Dadi Vita, definizioni delle capacità e tratti caratteriali sono invece contenuto ripristinabile), di monete, PE, Taverna, posizione e calendario. Se un PG eliminato viene ricreato, si usano i valori salvati. L'assegnazione al giocatore passa da `assign_character_with_xp`.
 
 Dopo il ripristino si aggiorna la memoria di campagna (AI) e si ricaricano le pagine interessate.
 
