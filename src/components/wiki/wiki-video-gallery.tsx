@@ -79,7 +79,7 @@ export function WikiVideoGallery({ campaignId, entityId, attributes, canManage }
     finally { setBusy(false); }
   }
   async function remove(video: WikiVideo) {
-    if (!window.confirm(`Rimuovere «${video.title}» dalla Wiki e dallo storage?`)) return;
+    if (!window.confirm(`Rimuovere «${video.title}» dalla Wiki?`)) return;
     setBusy(true);
     try {
       const result = await removeWikiVideo(campaignId, entityId, video.id);
