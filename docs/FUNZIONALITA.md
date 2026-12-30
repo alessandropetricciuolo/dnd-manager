@@ -61,6 +61,7 @@ Inventario dei comportamenti individuabili nel repository. Cerca il nome, i sino
 - iOS 1.0.3 (14) e Android 1.0.3 (16), da `main` in locale. Rispetto alle build da `f9848430` aggiunge le liste di classe e gli Arcanum nelle schede, gli avvisi «Bisogni del PG» attivi di base e la morte del PG (`TAV-07`, spenta finché non viene accesa).
 - Verificati in locale 241 test mobile con le migrazioni e il controllo dei tipi Web e mobile. Da fare: build, prove sui dispositivi, accensione di `TAV-07`.
 - Il 30 dicembre Alessandro ha autorizzato migrazione e deploy. Migrazione `tavern_pg_death` applicata a test e produzione, funzioni identiche al file, `death_active_since` vuoto. [Deploy Vercel](https://vercel.com/alessandropetricciuolos-projects/barberanddragons.com/FPzXmimx9ntxAXeJc84dFZXbMyXL) da `012ae022` READY: home, login e `/app-mobile` HTTP 200, API Taverna anonima 401, lavoro `mobile-push-dispatch` riuscito.
+- Android **1.0.3 (16)** compilata in locale da `af4e736f` (profilo `preview`): `mobile/dist/release/Barber-and-Dragons-Android-1.0.3-16.apk`, SHA-256 `52f88a0b…f3ff4`, stesso certificato dell'APK 1.0.2 (15), endpoint di produzione. Non pubblicata né provata su dispositivo. iOS 1.0.3 (14) da avviare in modalità interattiva.
 
 ### Canali disponibili e prove
 
