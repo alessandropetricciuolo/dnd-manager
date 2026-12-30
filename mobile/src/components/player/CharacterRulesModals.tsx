@@ -1,3 +1,6 @@
+import { useMobileClassSpells } from "../../hooks/useMobileClassSpells";
+import { classSpellMarkdown } from "../../lib/character-spells";
+
 import React, { useMemo, useState } from 'react';
 import {
   Image,
@@ -68,6 +71,7 @@ export const RulesDetailModal: React.FC<RulesDetailModalProps> = ({
 };
 
 export interface ClassSpellListModalProps {
+  listClass: string | null;
   visible: boolean;
   classNameLabel?: string | null;
   spellcastingMd?: string | null;
@@ -79,6 +83,7 @@ export interface ClassSpellListModalProps {
 export const ClassSpellListModal: React.FC<ClassSpellListModalProps> = ({
   visible,
   classNameLabel,
+  listClass,
   spellcastingMd,
   spellsListMd,
   spellsDetailsMd,
@@ -88,18 +93,20 @@ export const ClassSpellListModal: React.FC<ClassSpellListModalProps> = ({
   const [expandedSpellKey, setExpandedSpellKey] = useState<string | null>(null);
   const [showRulesIntro, setShowRulesIntro] = useState(false);
 
+  const spells = useMobileClassSpells(listClass, visible);
+  const catalog = useMemo(() => spells?.length ? classSpellMarkdown(spells) : null, [spells]);
   const detailByNorm = useMemo(() => {
     const map = new Map<string, { label: string; body: string }>();
-    for (const [k, v] of Object.entries(spellsDetailsMd ?? {})) {
+    for (const [k, v] of Object.entries({ ...spellsDetailsMd, ...catalog?.details })) {
       if (typeof v === 'string' && v.trim()) {
         map.set(k.trim().toLowerCase(), { label: k, body: v });
       }
     }
     return map;
-  }, [spellsDetailsMd]);
+  }, [spellsDetailsMd, catalog]);
 
   const listLines = useMemo(() => {
-    const raw = (spellsListMd ?? '').replace(/\r\n?/g, '\n').split('\n');
+    const raw = (catalog?.list ?? spellsListMd ?? '').replace(/\r\n?/g, '\n').split('\n');
     const q = search.trim().toLowerCase();
     return raw
       .map((l) => l.trim())
@@ -111,7 +118,7 @@ export const ClassSpellListModal: React.FC<ClassSpellListModalProps> = ({
         const hit = detailByNorm.get(norm);
         return norm.includes(q) || Boolean(hit?.body.toLowerCase().includes(q));
       });
-  }, [spellsListMd, search, detailByNorm]);
+  }, [catalog, spellsListMd, search, detailByNorm]);
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -174,7 +181,9 @@ export const ClassSpellListModal: React.FC<ClassSpellListModalProps> = ({
               </View>
             )}
 
-            {listLines.length === 0 ? (
+            {listClass && !spells && <Text style={styles.emptyText}>Caricamento lista completa…</Text>}
+            {listClass && spells?.length === 0 && <Text style={styles.emptyText}>Lista completa non disponibile. Riapri per riprovare.</Text>}
+            {listLines.length === 0 && (!listClass || spells) ? (
               <Text style={styles.emptyText}>Nessun incantesimo corrisponde alla ricerca.</Text>
             ) : (
               listLines.map((line, idx) => {

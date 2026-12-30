@@ -1,9 +1,12 @@
 "use client";
 
+import { SpellPicker } from "./spell-picker";
+import { classSpellAccess, isArcanum } from "../../../mobile/src/lib/character-spells";
+
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "nextjs-toploader/app";
 import { toast } from "sonner";
-import { Plus, Search, Sparkles, Trash2 } from "lucide-react";
+import { Plus, Sparkles, Trash2 } from "lucide-react";
 import { saveLongCampaignCharacterSheet, type CampaignCharacterRow } from "@/app/campaigns/character-actions";
 import { CLASS_OPTIONS } from "@/lib/character-build-catalog";
 import {
@@ -52,8 +55,6 @@ const ABILITIES: Array<{ key: CharacterAbilityKey; label: string }> = [
   { key: "cha", label: "Carisma" },
 ];
 
-type CompendiumSpellItem = CharacterSheetSpell & { sourceBook?: string };
-
 export function LongCharacterSheetEditor({
   character,
   open,
@@ -81,11 +82,6 @@ export function LongCharacterSheetEditor({
   const [quickWeaponProf, setQuickWeaponProf] = useState(true);
   const [quickWeaponMagic, setQuickWeaponMagic] = useState("0");
 
-  // Compendium spell search state
-  const [spellQuery, setSpellQuery] = useState("");
-  const [spellResults, setSpellResults] = useState<CompendiumSpellItem[]>([]);
-  const [searchingSpells, setSearchingSpells] = useState(false);
-
   const [saving, startSaving] = useTransition();
 
   useEffect(() => {
@@ -101,11 +97,10 @@ export function LongCharacterSheetEditor({
     setBackground(next.background);
     setListDrafts(next.listDrafts);
     setTrackedFeatures(next.trackedFeatures);
-    setSpellQuery("");
-    setSpellResults([]);
   }, [character, open]);
 
   const parsedLevelNum = Math.max(1, Math.min(20, Math.trunc(parseOptionalFiniteNumber(level) ?? 1)));
+  const spellAccess = classSpellAccess(classLabel, parsedLevelNum, classSubclass);
   const currentPb = sheet.proficiencyBonus ?? computeProficiencyBonus(parsedLevelNum);
 
   function recomputeIfManual(
@@ -240,23 +235,8 @@ export function LongCharacterSheetEditor({
     update(key, values.filter((_, i) => i !== index) as CharacterSheetV1[typeof key]);
   }
 
-  async function runCompendiumSearch() {
-    if (!spellQuery.trim()) return;
-    setSearchingSpells(true);
-    try {
-      const res = await fetch(`/api/mobile/compendium/spells?q=${encodeURIComponent(spellQuery.trim())}`);
-      const data = (await res.json().catch(() => ({}))) as { spells?: CompendiumSpellItem[] };
-      setSpellResults(Array.isArray(data.spells) ? data.spells : []);
-    } catch {
-      toast.error("Errore nella ricerca dal compendio.");
-    } finally {
-      setSearchingSpells(false);
-    }
-  }
-
-  function addSpellFromCompendium(item: CompendiumSpellItem) {
-    const { sourceBook: _sb, ...clean } = item;
-    const next = [...(sheet.spells ?? []), { ...clean, prepared: true }].sort(
+  function addSpellFromCompendium(item: CharacterSheetSpell) {
+    const next = [...(sheet.spells ?? []), item].sort(
       (a, b) => a.level - b.level || a.name.localeCompare(b.name, "it"),
     );
     update("spells", next);
@@ -886,49 +866,18 @@ export function LongCharacterSheetEditor({
 
             {/* Ricerca dal compendio */}
             <div className="space-y-2 rounded border border-barber-gold/25 bg-black/25 p-3">
-              <Label className="text-xs text-barber-gold">Cerca incantesimo nei manuali (PHB, Xanathar, Tasha)</Label>
-              <div className="flex gap-2">
-                <Input
-                  value={spellQuery}
-                  onChange={(e) => setSpellQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      void runCompendiumSearch();
-                    }
-                  }}
-                  placeholder="Es. Palla di Fuoco, Scudo, Cura Ferite…"
-                  className="border-barber-gold/30 bg-barber-dark/80 text-barber-paper"
-                />
-                <Button type="button" variant="outline" disabled={searchingSpells} onClick={() => void runCompendiumSearch()}>
-                  <Search className="mr-1.5 h-4 w-4" />
-                  {searchingSpells ? "Cerco…" : "Cerca"}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => update("spells", [...(sheet.spells ?? []), { level: 0, name: "", summary: "", prepared: true }])}
-                >
-                  <Plus className="mr-1.5 h-4 w-4" />
-                  Manuale
-                </Button>
-              </div>
-              {spellResults.length > 0 ? (
-                <div className="max-h-44 space-y-1 overflow-y-auto pt-1">
-                  {spellResults.map((res, idx) => (
-                    <div key={`${res.name}-${idx}`} className="flex items-center justify-between gap-2 rounded border border-barber-gold/15 bg-barber-dark/80 px-2.5 py-1.5 text-xs">
-                      <div className="min-w-0">
-                        <strong className="text-barber-paper">{res.name}</strong>{" "}
-                        <span className="text-barber-gold">({res.level === 0 ? "Trucchetto" : `${res.level}° liv.`})</span>
-                        <p className="truncate text-barber-paper/60">{res.summary}</p>
-                      </div>
-                      <Button type="button" size="sm" variant="outline" onClick={() => addSpellFromCompendium(res)}>
-                        Aggiungi
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
+              {spellAccess.arcanumLevels.length > 0 && (
+                <p className="text-sm text-barber-gold">Arcanum Mistico · uno per livello ({spellAccess.arcanumLevels.join(", ")}) · 1 uso per riposo lungo</p>
+              )}
+              {open && <SpellPicker access={spellAccess} existing={sheet.spells ?? []} disabled={saving} onPick={addSpellFromCompendium} />}
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => update("spells", [...(sheet.spells ?? []), { level: 0, name: "", summary: "", prepared: true }])}
+              >
+                <Plus className="mr-1.5 h-4 w-4" />
+                Manuale
+              </Button>
             </div>
 
             {(sheet.spells ?? []).length ? (
@@ -967,6 +916,7 @@ export function LongCharacterSheetEditor({
                       disabled={saving}
                       className="border-barber-gold/30 bg-barber-dark/80 text-xs text-barber-paper"
                     />
+                    {isArcanum(spell, spellAccess.arcanumLevels) && <p className="text-xs text-barber-gold">Arcanum Mistico · senza slot</p>}
                     <div className="flex flex-wrap gap-x-4 gap-y-1.5">
                       {(
                         [
@@ -977,7 +927,8 @@ export function LongCharacterSheetEditor({
                           ["S", "somatic"],
                           ["M", "material"],
                         ] as const
-                      ).map(([label, key]) => (
+                      ).filter(([, key]) => key !== "prepared" || !isArcanum(spell, spellAccess.arcanumLevels))
+                        .map(([label, key]) => (
                         <label key={key} className="flex items-center gap-1.5 text-xs">
                           <input
                             type="checkbox"

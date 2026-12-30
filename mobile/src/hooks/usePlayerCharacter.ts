@@ -241,6 +241,7 @@ export function usePlayerCharacter(overrideCampaignId?: string | null, enableSes
   const restoreFeature = useCallback((featureId: string) => saveOperation({ type: 'restoreFeature', featureId }), [saveOperation]);
   const shortRest = useCallback(() => saveOperation({ type: 'shortRest' }), [saveOperation]);
   const shortRestWithHitDie = useCallback((hitPoints: number) => saveOperation({ type: 'shortRestHitDie', hitPoints: Math.max(0, Math.round(hitPoints)) }), [saveOperation]);
+  const toggleArcanum = useCallback((level: number) => saveOperation({ type: "toggleArcanum", level }), [saveOperation]);
   const updateSpellSlot = useCallback((level: number, usedCount: number) => saveOperation({ type: 'spellSlot', level, usedCount }), [saveOperation]);
   const updateCoins = useCallback((gp: number, sp: number, cp: number) => saveOperation({ type: 'coins', gp: Math.max(0, Math.round(gp)), sp: Math.max(0, Math.round(sp)), cp: Math.max(0, Math.round(cp)) }), [saveOperation]);
   const updateDeathSaves = useCallback((successes: number, failures: number) => saveOperation({ type: 'deathSaves', successes: Math.max(0, Math.min(3, successes)), failures: Math.max(0, Math.min(3, failures)) }), [saveOperation]);
@@ -299,6 +300,7 @@ export function usePlayerCharacter(overrideCampaignId?: string | null, enableSes
     shortRest,
     shortRestWithHitDie,
     updateSpellSlot,
+    toggleArcanum,
     updateCoins,
     updateDeathSaves,
     setExhaustion,

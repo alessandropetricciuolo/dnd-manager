@@ -117,12 +117,7 @@ export const WARLOCK_INVOCATIONS_KNOWN_TABLE: Record<number, number> = {
   18: 8, 19: 8, 20: 8,
 };
 
-export const WARLOCK_MYSTIC_ARCANUM_LEVELS = [
-  { minWarlockLevel: 11, spellLevel: 6 },
-  { minWarlockLevel: 13, spellLevel: 7 },
-  { minWarlockLevel: 15, spellLevel: 8 },
-  { minWarlockLevel: 17, spellLevel: 9 },
-] as const;
+export { WARLOCK_MYSTIC_ARCANUM_LEVELS } from "../../../mobile/src/lib/character-spells";
 
 export const GENIE_KINDS = ['Dao', 'Djinni', 'Efreeti', 'Marid'] as const;
 export type GenieKind = (typeof GENIE_KINDS)[number];

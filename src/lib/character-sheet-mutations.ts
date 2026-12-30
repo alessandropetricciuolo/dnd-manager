@@ -1,3 +1,4 @@
+import { classSpellAccess, normalizeArcanumChoices } from "../../mobile/src/lib/character-spells";
 import type { CharacterRulesSnapshotV1 } from "@/lib/character-rules-snapshot";
 import { deriveCharacterSheetRules } from "@/lib/character-rules-calc";
 import {
@@ -13,6 +14,7 @@ const RUNTIME_SNAPSHOT_KEYS = [
   "hit_dice",
   "features",
   "usedSpellSlots",
+  "usedArcanum",
   "death_saves",
   "exhaustion",
   "personality",
@@ -265,6 +267,14 @@ export function prepareLongCharacterSheetPatch(
     nextSheet = copy;
   }
 
+  const { arcanumLevels, listClass } = classSpellAccess(nextClass, nextLevel);
+  if (nextSheet.spells && listClass === "Warlock") {
+    try {
+      nextSheet.spells = normalizeArcanumChoices(nextSheet.spells, arcanumLevels);
+    } catch (error) {
+      return { ok: false, error: (error as Error).message };
+    }
+  }
   const nextSnapshot = mergeCharacterSheetIntoSnapshot(existingSnapshot, nextSheet);
   if (nextMaxHp !== null) {
     nextSnapshot.max_hp = nextMaxHp;

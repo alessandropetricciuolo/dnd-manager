@@ -7,6 +7,7 @@ import {
   type CharacterSheetV1,
   type CharacterSheetWeapon,
 } from "./character-sheet";
+import { classSpellAccess, isArcanum, normalizeArcanumChoices } from "./character-spells";
 import { isShortRestPactCaster } from "./character-rules-calc";
 import { SESSION_LIVE_RESOURCES_LOCKED } from "./session-live";
 
@@ -18,6 +19,7 @@ export type MobileCharacterOperation =
   | { type: "restoreFeature"; featureId: string }
   | { type: "shortRest" }
   | { type: "shortRestHitDie"; hitPoints: number }
+  | { type: "toggleArcanum"; level: number }
   | { type: "spellSlot"; level: number; usedCount: number }
   | { type: "coins"; gp: number; sp: number; cp: number }
   | { type: "deathSaves"; successes: number; failures: number }
@@ -41,6 +43,7 @@ const LONG_CAMPAIGN_ONLY_OPERATIONS = new Set<MobileCharacterOperation["type"]>(
   "upsertSpell",
   "removeSpell",
   "toggleSpellPrepared",
+  "toggleArcanum",
   "updateInventory",
   "updateBioNotes",
 ]);
@@ -57,6 +60,7 @@ export type MobileCharacterState = {
   coins_sp: number | null;
   coins_cp: number | null;
   character_class?: string | null;
+  level?: number | null;
 };
 
 export function canEditMobileCharacter(
@@ -142,7 +146,7 @@ export function operationTouchesSessionLiveResources(
   operation: MobileCharacterOperation,
 ): boolean {
   return operation.type === "hp" || operation.type === "shortRestHitDie" ||
-    operation.type === "spellSlot" || operation.type === "deathSaves" || operation.type === "longRest" ||
+    operation.type === "spellSlot" || operation.type === "toggleArcanum" || operation.type === "deathSaves" || operation.type === "longRest" ||
     (operation.type === "shortRest" && shouldResetSpellSlotsOnShortRest(row, row.rules_snapshot ?? {}));
 }
 
@@ -151,6 +155,10 @@ export function applyMobileCharacterOperation(
   operation: MobileCharacterOperation,
 ): MobileCharacterState {
   const snapshot: Snapshot = { ...(row.rules_snapshot ?? {}) };
+  const { arcanumLevels, listClass } = classSpellAccess(
+    row.character_class ?? snapshot.character_sheet?.classLabel ?? snapshot.classLabel,
+    row.level ?? snapshot.character_sheet?.level ?? snapshot.level ?? 1,
+  );
   let hit_points: number | null =
     typeof row.hit_points === "number" && Number.isInteger(row.hit_points) ? row.hit_points : null;
   let coins_gp: number | null =
@@ -237,6 +245,18 @@ export function applyMobileCharacterOperation(
       if (hit_points > 0) snapshot.death_saves = { successes: 0, failures: 0 };
       break;
     }
+    case "toggleArcanum": {
+      const sheet = ensureEditableSheet(snapshot);
+      const level = boundedInt(operation.level, 6, 9, "arcanum_level");
+      if (!sheet.spells?.some(spell => spell.level === level && isArcanum(spell, arcanumLevels))) {
+        throw new Error("invalid_arcanum");
+      }
+      const used = { ...snapshot.usedArcanum };
+      if (used[level]) delete used[level];
+      else used[level] = true;
+      snapshot.usedArcanum = used;
+      break;
+    }
     case "spellSlot": {
       const level = boundedInt(operation.level, 1, 9, "spell_level");
       const slot = spellSlotFor(snapshot, level);
@@ -266,6 +286,7 @@ export function applyMobileCharacterOperation(
       snapshot.temp_hp = 0;
       snapshot.death_saves = { successes: 0, failures: 0 };
       snapshot.usedSpellSlots = {};
+      delete snapshot.usedArcanum;
       if (Number.isInteger(snapshot.exhaustion) && snapshot.exhaustion > 0) {
         snapshot.exhaustion = snapshot.exhaustion - 1;
       }
@@ -356,7 +377,7 @@ export function applyMobileCharacterOperation(
         spells.push(cleanSpell);
         spells.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name, "it"));
       }
-      sheet.spells = spells;
+      sheet.spells = listClass === "Warlock" && lvl >= 6 ? normalizeArcanumChoices(spells, arcanumLevels) : spells;
       if (!isCharacterSheetV1(sheet)) throw new Error("invalid_spell");
       snapshot.character_sheet = sheet;
       break;
@@ -378,6 +399,7 @@ export function applyMobileCharacterOperation(
       if (spells.length === 0) throw new Error("invalid_spell_index");
       const idx = boundedInt(operation.index, 0, spells.length - 1, "spell_index");
       const target = spells[idx]!;
+      if (isArcanum(target, arcanumLevels)) throw new Error("invalid_arcanum");
       spells[idx] = { ...target, prepared: !Boolean(target.prepared) };
       sheet.spells = spells;
       snapshot.character_sheet = sheet;
@@ -463,6 +485,8 @@ export function isMobileCharacterOperation(value: unknown): value is MobileChara
     case "useFeature":
     case "restoreFeature":
       return exactKeys(operation, ["type", "featureId"]) && typeof operation.featureId === "string";
+    case "toggleArcanum":
+      return exactKeys(operation, ["type", "level"]) && number("level");
     case "spellSlot":
       return exactKeys(operation, ["type", "level", "usedCount"]) && number("level") && number("usedCount");
     case "coins":

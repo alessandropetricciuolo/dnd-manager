@@ -1,5 +1,8 @@
 "use client";
 
+import { classSpellAccess, classSpellMarkdown } from "../../../mobile/src/lib/character-spells";
+import { useClassSpells } from "../../../mobile/src/hooks/useClassSpells";
+
 import Image from "next/image";
 import { useRouter } from "nextjs-toploader/app";
 import { useEffect, useState, useTransition } from "react";
@@ -206,15 +209,21 @@ function RulesTip({ label, body }: { label: string; body: string }) {
 }
 
 function SpellsTip({
+  listClass,
   listText,
+  rules,
   details,
 }: {
+  listClass: string | null;
   listText: string;
+  rules?: string | null;
   details: Record<string, string> | null | undefined;
 }) {
-  const txt = listText.trim();
-  if (!txt) return null;
-  const detailMap = details ?? {};
+  const [open, setOpen] = useState(false);
+  const spells = useClassSpells(listClass, open);
+  const catalog = spells?.length ? classSpellMarkdown(spells) : null;
+  const txt = catalog ? [rules, catalog.list].filter(Boolean).join("\n\n") : listText.trim();
+  const detailMap = { ...details, ...catalog?.details };
   const parseLines = txt.replace(/\r/g, "").split("\n");
   const normalize = (s: string) => s.trim().toLocaleLowerCase("it");
   const detailByNorm = new Map<string, { label: string; body: string }>(
@@ -248,7 +257,7 @@ function SpellsTip({
   });
 
   return (
-    <Popover>
+    <Popover onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <span
           role="button"
@@ -262,6 +271,8 @@ function SpellsTip({
         side="bottom"
         className="max-h-[75vh] w-[min(95vw,40rem)] overflow-y-auto border-barber-gold/30 bg-barber-dark px-3 py-2 text-left text-xs leading-relaxed text-barber-paper"
       >
+        {listClass && !spells && <p>Caricamento lista completa…</p>}
+        {listClass && spells?.length === 0 && <p>Lista completa non disponibile.</p>}
         <div className="space-y-1">{renderedRows}</div>
       </PopoverContent>
     </Popover>
@@ -312,6 +323,7 @@ export function CharacterCardGm({
   const effective = resolveEffectiveCharacterFields(character);
   const xp = character.current_xp ?? 0;
   const storedLevel = effective.level ?? 1;
+  const { listClass } = classSpellAccess(effective.characterClass, storedLevel, effective.classSubclass);
   const { level: calculatedLevel, nextLevelXp, progressPercent } = calculateLevelProgress(xp);
   const hasLevelUp = calculatedLevel > storedLevel;
 
@@ -445,10 +457,11 @@ export function CharacterCardGm({
           <RulesTip label={effectiveSubclass} body={snap?.classSubclassMd ?? ""} />
         </>
       ) : null}
-      {snap?.spellcastingMd || snap?.spellsListMd ? (
+      {listClass || snap?.spellcastingMd || snap?.spellsListMd ? (
         <>
           {" · "}
           <SpellsTip
+            listClass={listClass} rules={snap?.spellcastingMd}
             listText={[snap?.spellcastingMd, snap?.spellsListMd].filter(Boolean).join("\n\n")}
             details={snap?.spellsDetailsMd}
           />
@@ -736,7 +749,7 @@ export function CharacterCardGm({
                 ) : null}
                 <RulesTip label={classLabel} body={snap?.classPrivilegesMd ?? ""} />
                 {effectiveSubclass ? <> · <RulesTip label={effectiveSubclass} body={snap?.classSubclassMd ?? ""} /></> : null}
-                {snap?.spellcastingMd || snap?.spellsListMd ? <> · <SpellsTip listText={[snap?.spellcastingMd, snap?.spellsListMd].filter(Boolean).join("\n\n")} details={snap?.spellsDetailsMd} /></> : null}
+                {listClass || snap?.spellcastingMd || snap?.spellsListMd ? <> · <SpellsTip listClass={listClass} rules={snap?.spellcastingMd} listText={[snap?.spellcastingMd, snap?.spellsListMd].filter(Boolean).join("\n\n")} details={snap?.spellsDetailsMd} /></> : null}
                 {bgRulesLabel ? <> · <RulesTip label={`${bgRulesBookPrefix}: ${bgRulesLabel}`} body={snap?.backgroundRulesMd ?? ""} /></> : null}
               </div>
               <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-barber-paper/75">

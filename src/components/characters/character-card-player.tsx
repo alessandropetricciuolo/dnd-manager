@@ -1,5 +1,8 @@
 "use client";
 
+import { classSpellAccess, classSpellMarkdown } from "../../../mobile/src/lib/character-spells";
+import { useClassSpells } from "../../../mobile/src/hooks/useClassSpells";
+
 import Image from "next/image";
 import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -175,15 +178,21 @@ function RulesTip({ label, children }: { label: string; children: string }) {
 }
 
 function SpellsTip({
+  listClass,
   listText,
+  rules,
   details,
 }: {
+  listClass: string | null;
   listText: string;
+  rules?: string | null;
   details: Record<string, string> | null | undefined;
 }) {
-  const txt = listText.trim();
-  if (!txt) return null;
-  const detailMap = details ?? {};
+  const [open, setOpen] = useState(false);
+  const spells = useClassSpells(listClass, open);
+  const catalog = spells?.length ? classSpellMarkdown(spells) : null;
+  const txt = catalog ? [rules, catalog.list].filter(Boolean).join("\n\n") : listText.trim();
+  const detailMap = { ...details, ...catalog?.details };
   const parseLines = txt.replace(/\r/g, "").split("\n");
   const normalize = (s: string) => s.trim().toLocaleLowerCase("it");
   const detailByNorm = new Map<string, { label: string; body: string }>(
@@ -217,7 +226,7 @@ function SpellsTip({
   });
 
   return (
-    <Popover>
+    <Popover onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <span
           role="button"
@@ -231,6 +240,8 @@ function SpellsTip({
         side="bottom"
         className="max-h-[75vh] w-[min(95vw,40rem)] overflow-y-auto border-barber-gold/30 bg-barber-dark px-3 py-2 text-left text-xs leading-relaxed text-barber-paper"
       >
+        {listClass && !spells && <p>Caricamento lista completa…</p>}
+        {listClass && spells?.length === 0 && <p>Lista completa non disponibile.</p>}
         <div className="space-y-1">{renderedRows}</div>
       </PopoverContent>
     </Popover>
@@ -265,6 +276,7 @@ export function CharacterCardPlayer({
   const effective = resolveEffectiveCharacterFields(character);
   const imageSrc = imgError ? PLACEHOLDER_AVATAR : (character.image_url ?? PLACEHOLDER_AVATAR);
   const storedLevel = effective.level ?? 1;
+  const { listClass } = classSpellAccess(effective.characterClass, storedLevel, effective.classSubclass);
   const classLabel = effective.characterClass || "Classe non specificata";
   const classSubclassLabel = effective.classSubclass;
   const raceDef = raceBySlug(character.race_slug ?? null);
@@ -402,9 +414,9 @@ export function CharacterCardPlayer({
                 </span>
               )}
 
-              {spellsBody ? (
+              {listClass || spellsBody ? (
                 <span className="inline-flex items-center rounded border border-barber-gold/25 bg-barber-gold/10 px-2.5 py-1 text-barber-gold">
-                  <SpellsTip listText={spellsBody} details={snap?.spellsDetailsMd} />
+                  <SpellsTip listClass={listClass} rules={snap?.spellcastingMd} listText={spellsBody} details={snap?.spellsDetailsMd} />
                 </span>
               ) : null}
             </div>

@@ -1,3 +1,4 @@
+import { classSpellAccess } from "../../lib/character-spells";
 import React, { useMemo, useState } from 'react';
 import {
   Image,
@@ -150,7 +151,8 @@ export const GmCharacterSheetReaderModal: React.FC<GmCharacterSheetReaderModalPr
   const playerNotes = typeof snap.playerNotes === 'string' ? snap.playerNotes.trim() : '';
 
   const xpProgress = calculateMobileLevelProgress(projected.current_xp, projected.level);
-  const hasClassSpellList = Boolean(derivedRules.spellcastingMd || derivedRules.spellsListMd);
+  const { listClass } = classSpellAccess(projected.character_class, projected.level ?? 1, projected.class_subclass);
+  const hasClassSpellList = Boolean(listClass || derivedRules.spellcastingMd || derivedRules.spellsListMd);
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -630,9 +632,10 @@ export const GmCharacterSheetReaderModal: React.FC<GmCharacterSheetReaderModalPr
                               <Text style={styles.itemTitle}>
                                 {sp.level === 0 ? 'Trucchetto' : `Lv. ${sp.level}`} · {sp.name}
                               </Text>
-                              {(sp.summary || sp.components) && (
+                              {(sp.arcanum || sp.summary || sp.components) && (
                                 <Text style={styles.itemSub}>
                                   {[
+                                    sp.arcanum ? `Arcanum · ${snap.usedArcanum?.[sp.level] ? "Usato" : "Disponibile"}` : null,
                                     sp.prepared ? 'Preparato' : null,
                                     sp.concentration ? 'Concentrazione' : null,
                                     sp.ritual ? 'Rituale' : null,
@@ -792,7 +795,8 @@ export const GmCharacterSheetReaderModal: React.FC<GmCharacterSheetReaderModalPr
 
         <ClassSpellListModal
           visible={classSpellListOpen}
-          classNameLabel={projected.character_class}
+          listClass={listClass}
+          classNameLabel={listClass ?? projected.character_class}
           spellcastingMd={derivedRules.spellcastingMd}
           spellsListMd={derivedRules.spellsListMd}
           spellsDetailsMd={derivedRules.spellsDetailsMd}

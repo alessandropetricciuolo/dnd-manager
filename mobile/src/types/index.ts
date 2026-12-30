@@ -216,6 +216,7 @@ export interface SpellEntry {
   school?: string;
   description?: string;
   prepared?: boolean;
+  arcanum?: boolean;
 }
 
 export interface InventoryItemEntry {
@@ -255,6 +256,7 @@ export interface CharacterRulesSnapshot {
   };
   spellSlots?: Array<{ level: number; count: number }>;
   usedSpellSlots?: Record<number, number>;
+  usedArcanum?: Record<number, boolean>;
   spells?: SpellEntry[];
   weapons?: WeaponAttackEntry[];
   features?: ClassFeatureEntry[];

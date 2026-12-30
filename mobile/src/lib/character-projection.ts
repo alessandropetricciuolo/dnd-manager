@@ -1,3 +1,4 @@
+import { classSpellAccess, isArcanum } from "./character-spells";
 import {
   PlayerCharacter,
   AbilityKey,
@@ -66,7 +67,9 @@ export function projectMobileCharacter(item: any): PlayerCharacter {
       damageType: weapon.type,
     };
   });
+  const { arcanumLevels } = classSpellAccess(effective.characterClass, effective.level ?? 1);
   const mappedSpells = sheet?.spells?.map((spell, index) => {
+    const arcanum = isArcanum(spell, arcanumLevels);
     const hasAnyComponentFlag =
       spell.verbal !== undefined || spell.somatic !== undefined || spell.material !== undefined;
     return {
@@ -74,7 +77,8 @@ export function projectMobileCharacter(item: any): PlayerCharacter {
       level: spell.level,
       name: spell.name,
       summary: spell.summary,
-      prepared: spell.prepared,
+      prepared: arcanum ? undefined : spell.prepared,
+      arcanum,
       description: spell.fullTextMd ?? undefined,
       components: hasAnyComponentFlag
         ? [spell.verbal && 'V', spell.somatic && 'S', spell.material && 'M'].filter(Boolean).join(', ')

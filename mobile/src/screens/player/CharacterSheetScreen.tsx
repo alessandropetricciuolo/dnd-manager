@@ -1,3 +1,4 @@
+import { classSpellAccess } from "../../lib/character-spells";
 import React, { ComponentRef, useState, useMemo, useEffect, useRef } from 'react';
 import {
   StyleSheet,
@@ -171,6 +172,7 @@ export const CharacterSheetScreen: React.FC = () => {
     restoreFeature,
     shortRest,
     updateSpellSlot,
+    toggleArcanum,
     updateCoins,
     updateDeathSaves,
     setExhaustion,
@@ -379,7 +381,9 @@ export const CharacterSheetScreen: React.FC = () => {
     spellsDetailsMd?: Record<string, string> | null;
     warnings?: string[];
   };
+  const spellAccess = classSpellAccess(safeCharacter.character_class, safeCharacter.level ?? 1, safeCharacter.class_subclass);
   const hasClassSpellList = Boolean(
+    spellAccess.listClass ||
     derivedRules.spellsListMd?.trim() || derivedRules.spellcastingMd?.trim(),
   );
 
@@ -1657,6 +1661,13 @@ export const CharacterSheetScreen: React.FC = () => {
                   </TouchableOpacity>
                 )}
               </View>
+              {spellAccess.arcanumLevels.length > 0 && (
+                <Text style={styles.weaponProps}>
+                  Arcanum Mistico · 1 uso per riposo lungo, senza slot
+                  {spellAccess.arcanumLevels.filter(level => !spells.some(spell => spell.arcanum && spell.level === level))
+                    .map(level => `\n${level}° livello da scegliere`)}
+                </Text>
+              )}
               {spells.length === 0 ? <Text style={styles.emptyNotice}>Elenco incantesimi non ancora compilato.</Text> : spells.map((spell) => {
                 const sheetSpellIdx = spell.id.startsWith('sheet-spell-')
                   ? Number.parseInt(spell.id.replace('sheet-spell-', ''), 10)
@@ -1701,9 +1712,20 @@ export const CharacterSheetScreen: React.FC = () => {
                       <Text style={styles.weaponDmgBtnText}>TIRA DADI</Text>
                     </TouchableOpacity>
                   </View>
-                  {(canEditSpell || (spell.level > 0 && spell.prepared)) && (
+                  {(canEditSpell || spell.arcanum || (spell.level > 0 && spell.prepared)) && (
                     <View style={styles.spellActionsRow}>
-                      {spell.level > 0 && canEditSpell ? (
+                      {spell.arcanum ? (
+                        <TouchableOpacity
+                          style={styles.inlineActionChip}
+                          disabled={!canEditSpell || isSaving || liveManaged}
+                          onPress={() => void toggleArcanum(spell.level)}
+                        >
+                          <Text style={styles.inlineActionChipText}>
+                            Arcanum · {safeCharacter.rules_snapshot?.usedArcanum?.[spell.level] ? "Usato" : "Disponibile"}
+                            {canEditSpell && !liveManaged && (safeCharacter.rules_snapshot?.usedArcanum?.[spell.level] ? " · Ripristina" : " · Usa")}
+                          </Text>
+                        </TouchableOpacity>
+                      ) : spell.level > 0 && canEditSpell ? (
                         <TouchableOpacity
                           style={[styles.inlineActionChip, spell.prepared && styles.inlineActionChipActive]}
                           disabled={isSaving}
@@ -2198,6 +2220,8 @@ export const CharacterSheetScreen: React.FC = () => {
             onDelete={removeWeapon}
           />
           <SpellAddModal
+            access={spellAccess}
+            existing={sheet?.spells ?? []}
             visible={isSpellModalOpen}
             onClose={() => setIsSpellModalOpen(false)}
             isSaving={isSaving}
@@ -2255,7 +2279,8 @@ export const CharacterSheetScreen: React.FC = () => {
       {/* Class Spell List (PHB) Modal */}
       <ClassSpellListModal
         visible={isClassSpellListOpen}
-        classNameLabel={safeCharacter.character_class}
+        listClass={spellAccess.listClass}
+        classNameLabel={spellAccess.listClass ?? safeCharacter.character_class}
         spellcastingMd={derivedRules.spellcastingMd}
         spellsListMd={derivedRules.spellsListMd}
         spellsDetailsMd={derivedRules.spellsDetailsMd}

@@ -26,20 +26,8 @@ import type {
 import { colors } from '../../theme/colors';
 import type { AbilityScoreEntry } from '../../types';
 
-type CompendiumSpellHit = {
-  slug: string;
-  name: string;
-  level: number;
-  school: string;
-  ritual: boolean;
-  concentration: boolean;
-  verbal: boolean;
-  somatic: boolean;
-  material: boolean;
-  summary: string;
-  fullTextMd: string;
-  sourceBook: string;
-};
+import { useMobileClassSpells } from "../../hooks/useMobileClassSpells";
+import { classSpellAccess, selectableSpells, type CompendiumSpell } from "../../lib/character-spells";
 
 export interface WeaponEditModalProps {
   visible: boolean;
@@ -290,6 +278,8 @@ export const WeaponEditModal: React.FC<WeaponEditModalProps> = ({
 };
 
 export interface SpellAddModalProps {
+  access: ReturnType<typeof classSpellAccess>;
+  existing: CharacterSheetSpell[];
   visible: boolean;
   onClose: () => void;
   isSaving: boolean;
@@ -301,9 +291,15 @@ export const SpellAddModal: React.FC<SpellAddModalProps> = ({
   onClose,
   isSaving,
   onAddSpell,
+  access,
+  existing,
 }) => {
+  const list = useMobileClassSpells(access.listClass, visible);
+  const [allBooks, setAllBooks] = useState(false);
+  const [levelFilter, setLevelFilter] = useState<number | null>(null);
+  const showClass = Boolean(access.listClass) && !allBooks;
   const [query, setQuery] = useState<string>('');
-  const [results, setResults] = useState<CompendiumSpellHit[]>([]);
+  const [results, setResults] = useState<CompendiumSpell[]>([]);
   const [searching, setSearching] = useState<boolean>(false);
   const [manualName, setManualName] = useState<string>('');
   const [manualLevel, setManualLevel] = useState<string>('0');
@@ -315,6 +311,8 @@ export const SpellAddModal: React.FC<SpellAddModalProps> = ({
   useEffect(() => {
     if (!visible) return;
     setQuery('');
+    setAllBooks(false);
+    setLevelFilter(null);
     setResults([]);
     setManualName('');
     setManualLevel('0');
@@ -326,7 +324,8 @@ export const SpellAddModal: React.FC<SpellAddModalProps> = ({
 
   useEffect(() => {
     const q = query.trim();
-    if (!visible || q.length < 2) {
+    if (!visible || showClass || q.length < 2) {
+      setSearching(false);
       setResults([]);
       return;
     }
@@ -357,21 +356,14 @@ export const SpellAddModal: React.FC<SpellAddModalProps> = ({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, visible]);
+  }, [query, visible, showClass]);
 
-  const handlePickCompendiumSpell = async (hit: CompendiumSpellHit) => {
-    const ok = await onAddSpell({
-      name: hit.name,
-      level: hit.level,
-      ritual: hit.ritual,
-      concentration: hit.concentration,
-      verbal: hit.verbal,
-      somatic: hit.somatic,
-      material: hit.material,
-      summary: hit.summary || (hit.school ? `Scuola: ${hit.school}` : ''),
-      fullTextMd: hit.fullTextMd || undefined,
-      ...(hit.level > 0 ? { prepared: true } : {}),
-    });
+  const choices = showClass
+    ? selectableSpells(list ?? [], existing, access, query).filter(spell => levelFilter === null || spell.level === levelFilter)
+    : results;
+  const handlePickCompendiumSpell = async (hit: CompendiumSpell) => {
+    const { sourceBook: _sourceBook, ...spell } = hit;
+    const ok = await onAddSpell({ ...spell, ...(spell.level > 0 ? { prepared: true } : {}) });
     if (ok) onClose();
   };
 
@@ -405,41 +397,63 @@ export const SpellAddModal: React.FC<SpellAddModalProps> = ({
           </View>
 
           <ScrollView style={styles.scrollBody} showsVerticalScrollIndicator={false}>
-            <Text style={styles.fieldLabel}>CERCA NEI MANUALI ITALIANI (PHB / XANATHAR / TASHA)</Text>
+            {access.listClass && (
+              <TouchableOpacity onPress={() => { setAllBooks(!allBooks); setQuery(""); }}>
+                <Text style={styles.spellHitName}>{showClass ? "Cerca in tutti i manuali" : `Torna alla lista di ${access.listClass}`}</Text>
+              </TouchableOpacity>
+            )}
+            <Text style={styles.fieldLabel}>{showClass ? `LISTA DI ${access.listClass?.toUpperCase()}` : "PHB / XANATHAR / TASHA"}</Text>
+            {showClass && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
+                {[null, ...Array.from({ length: access.maxLevel + 1 }, (_, i) => i)].map(level => (
+                  <TouchableOpacity key={level ?? "all"} onPress={() => setLevelFilter(level)}
+                    style={{ padding: 10, backgroundColor: level === levelFilter ? colors.brassBase : "transparent" }}>
+                    <Text style={{ color: level === levelFilter ? colors.void : colors.parchmentLight }}>
+                      {level === null ? "Tutti" : level === 0 ? "Trucchetti" : `${level}°`}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            )}
             <TextInput
               style={styles.input}
               value={query}
               onChangeText={setQuery}
-              placeholder="Scrivi almeno 2 lettere (es. Palla di fuoco, Cura ferite)..."
+              placeholder={showClass ? "Filtra per nome…" : "Scrivi almeno 2 lettere…"}
               placeholderTextColor={colors.parchmentMuted}
             />
-            {searching && <ActivityIndicator size="small" color={colors.brassBase} style={{ marginVertical: 8 }} />}
-            {results.map((hit) => (
-              <TouchableOpacity
-                key={`${hit.name}-${hit.level}-${hit.sourceBook}`}
-                style={styles.spellHitRow}
-                disabled={isSaving}
-                onPress={() => handlePickCompendiumSpell(hit)}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.spellHitName}>{hit.name}</Text>
-                  <Text style={styles.spellHitMeta}>
-                    {hit.level === 0 ? 'Trucchetto' : `Livello ${hit.level}`}
-                    {hit.school ? ` • ${hit.school}` : ''}
-                    {hit.sourceBook ? ` • ${hit.sourceBook}` : ''}
-                  </Text>
-                  {Boolean(hit.summary) && (
-                    <Text style={styles.spellHitSummary} numberOfLines={2}>
-                      {hit.summary}
+            {(searching || (showClass && !list)) && <ActivityIndicator size="small" color={colors.brassBase} style={{ marginVertical: 8 }} />}
+            {showClass && list && !choices.length && (
+              <Text style={styles.spellHitMeta}>{list.length ? "Nessun incantesimo disponibile." : "Lista non disponibile. Riapri per riprovare."}</Text>
+            )}
+            <ScrollView nestedScrollEnabled style={{ maxHeight: 260 }} keyboardShouldPersistTaps="handled">
+              {choices.map((hit) => (
+                <TouchableOpacity
+                  key={`${hit.name}-${hit.level}-${hit.sourceBook}`}
+                  style={styles.spellHitRow}
+                  disabled={isSaving}
+                  onPress={() => handlePickCompendiumSpell(hit)}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.spellHitName}>{hit.name}</Text>
+                    <Text style={styles.spellHitMeta}>
+                      {hit.level === 0 ? 'Trucchetto' : `Livello ${hit.level}`}
+                      {access.arcanumLevels.includes(hit.level) ? " • Arcanum Mistico" : ""}
+                      {hit.sourceBook ? ` • ${hit.sourceBook}` : ''}
                     </Text>
-                  )}
-                </View>
-                <View style={styles.addSmallBadge}>
-                  <Plus size={14} color={colors.void} />
-                </View>
-              </TouchableOpacity>
-            ))}
+                    {Boolean(hit.summary) && (
+                      <Text style={styles.spellHitSummary} numberOfLines={2}>
+                        {hit.summary}
+                      </Text>
+                    )}
+                  </View>
+                  <View style={styles.addSmallBadge}>
+                    <Plus size={14} color={colors.void} />
+                  </View>
+                </TouchableOpacity>
+              ))}
 
+            </ScrollView>
             <View style={styles.divider} />
             <Text style={styles.fieldLabel}>OPPURE INSERISCI MANUALMENTE</Text>
             <View style={styles.twoCol}>
@@ -477,7 +491,7 @@ export const SpellAddModal: React.FC<SpellAddModalProps> = ({
             />
 
             <View style={styles.inlineRow}>
-              {(Number.parseInt(manualLevel, 10) || 0) > 0 && (
+              {Number(manualLevel) > 0 && !access.arcanumLevels.includes(Number(manualLevel)) && (
                 <TouchableOpacity
                   style={[styles.togglePill, manualPrepared && styles.togglePillActive]}
                   onPress={() => setManualPrepared((v) => !v)}

@@ -2,11 +2,10 @@ import {
   getManualMarkdownByFileName,
   preloadManualMarkdownFile,
 } from "./phb-spell-excerpt";
-import type { CharacterSheetSpell } from "@/lib/character-sheet";
+import { classByLabel, PHB_MD_FILE } from "@/lib/character-build-catalog";
+import type { CompendiumSpell } from "../../../mobile/src/lib/character-spells";
 
-export type CompendiumSpellResult = CharacterSheetSpell & {
-  sourceBook: string;
-};
+export type CompendiumSpellResult = CompendiumSpell;
 
 let cachedIndex: CompendiumSpellResult[] | null = null;
 
@@ -51,7 +50,8 @@ function parseSpellBlocksFromMarkdown(textRaw: string, sourceBook: string): Comp
   for (let i = 0; i < matches.length; i += 1) {
     const current = matches[i]!;
     const next = matches[i + 1];
-    const rawTitle = (current[1] ?? current[2] ?? "").replace(/\*+/g, "").trim();
+    const rawTitle = (current[1] ?? current[2] ?? "").replace(/\*+/g, "").trim()
+      .replace(/^LENZA ELETTRZANTE$/i, "LENZA ELETTRIZZANTE");
     const start = current.index ?? 0;
     const end = next?.index ?? chapter.length;
     let block = chapter.slice(start, end).trim();
@@ -151,4 +151,44 @@ export async function searchCompendiumSpells(params: {
   }
 
   return filtered.slice(0, limit);
+}
+
+// I titoli di livello possono avere la stessa profondità del titolo di classe.
+export function parseClassSpellList(markdown: string, heading: string) {
+  const spells: Array<{ name: string; level: number }> = [];
+  let inClass = false;
+  let level = -1;
+  for (const raw of markdown.split("\n")) {
+    const line = raw.trim();
+    if (!inClass) {
+      inClass = line.replace(/^#+\s+/, "").toUpperCase() === heading.toUpperCase();
+      continue;
+    }
+    if (line.startsWith("#")) {
+      const match = line.match(/^#+\s+(?:TRUCCHETTI(?:\s*\(LIVELLO 0\))?|([1-9])°\s*LIVELLO)$/i);
+      if (!match) break;
+      level = Number(match[1] ?? 0);
+    } else if (line && level >= 0 && !/^\d+$|^(?:\d+\s+)?CAPITOLO 11\b/i.test(line)) {
+      // Nella lista del Mago il titolo al 5° è al plurale, nella descrizione al singolare.
+      const name = line.replace(/\s*\(rituale\)$/i, "").replace(/^Evoca Elementali$/i, "Evoca Elementale");
+      spells.push({ name, level });
+    }
+  }
+  return spells;
+}
+
+export async function getClassSpells(classLabel: string, requestOrigin?: string | null): Promise<CompendiumSpell[]> {
+  const definition = classByLabel(classLabel);
+  const list = definition?.spellList;
+  if (!list) return [];
+  const file = definition.supplementRulesSource?.markdownFile ?? PHB_MD_FILE;
+  const heading = list.style === "h1" ? list.chapter : list.sectionHeading;
+  const index = await ensureCompendiumSpellIndex(requestOrigin);
+  const byName = new Map(index.map(spell => [`${spell.level}:${normalizeSearch(spell.name)}`, spell]));
+  const sourceBook = SOURCE_FILES.find(source => source.file === file)?.label ?? file;
+  return parseClassSpellList(getManualMarkdownByFileName(file), heading).map(({ name, level }) => {
+    const detail = byName.get(`${level}:${normalizeSearch(name)}`) ??
+      byName.get(`${level}:${normalizeSearch(name)} (rituale)`);
+    return { summary: "", sourceBook, ...detail, name, level };
+  });
 }

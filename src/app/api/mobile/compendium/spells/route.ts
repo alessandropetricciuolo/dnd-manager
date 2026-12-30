@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseAdminClient } from "@/utils/supabase/admin";
 import { getRequestAuthContext } from "@/utils/supabase/request-auth-context";
-import { searchCompendiumSpells } from "@/lib/server/compendium-spell-search";
+import { getClassSpells, searchCompendiumSpells } from "@/lib/server/compendium-spell-search";
 
 export const runtime = "nodejs";
 
@@ -29,6 +29,11 @@ export async function GET(req: NextRequest) {
     levelRaw !== null && /^[0-9]$/.test(levelRaw.trim()) ? Number.parseInt(levelRaw.trim(), 10) : null;
 
   try {
+    const classLabel = url.searchParams.get("class")?.trim();
+    if (classLabel) {
+      const spells = await getClassSpells(classLabel, url.origin);
+      return NextResponse.json({ spells }, { headers: { "Cache-Control": "private, max-age=60" } });
+    }
     const spells = await searchCompendiumSpells({
       query: q,
       level,

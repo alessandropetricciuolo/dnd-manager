@@ -1,9 +1,12 @@
 "use client";
 
+import { SpellPicker } from "./spell-picker";
+import { classSpellAccess, isArcanum } from "../../../mobile/src/lib/character-spells";
+
 import { useEffect, useState } from "react";
 import { useRouter } from "nextjs-toploader/app";
 import { toast } from "sonner";
-import { Plus, Search, Sparkles, Trash2 } from "lucide-react";
+import { Plus, Sparkles, Trash2 } from "lucide-react";
 import type { CampaignCharacterRow } from "@/app/campaigns/character-actions";
 import {
   QUICK_WEAPONS_5E,
@@ -230,9 +233,6 @@ export function LongSpellsListSection({
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [openAdd, setOpenAdd] = useState(false);
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<Array<CharacterSheetSpell & { sourceBook?: string }>>([]);
-  const [searching, setSearching] = useState(false);
   const [draft, setDraft] = useState<CharacterSheetSpell>({
     level: 0,
     name: "",
@@ -241,6 +241,8 @@ export function LongSpellsListSection({
   });
 
   const spells = sheet?.spells ?? [];
+  const access = classSpellAccess(character.character_class ?? sheet?.classLabel, character.level ?? sheet?.level ?? 1, character.class_subclass);
+  const used = (character.rules_snapshot as { usedArcanum?: Record<number, boolean> } | null)?.usedArcanum;
 
   async function runOp(op: MobileCharacterOperation, msg: string) {
     setBusy(true);
@@ -258,23 +260,19 @@ export function LongSpellsListSection({
     }
   }
 
-  async function searchCompendium() {
-    if (!query.trim()) return;
-    setSearching(true);
-    try {
-      const res = await fetch(`/api/mobile/compendium/spells?q=${encodeURIComponent(query.trim())}`);
-      const body = (await res.json().catch(() => ({}))) as { spells?: Array<CharacterSheetSpell & { sourceBook?: string }> };
-      setResults(Array.isArray(body.spells) ? body.spells : []);
-    } finally {
-      setSearching(false);
-    }
-  }
-
   return (
     <div className="space-y-3">
+      {access.arcanumLevels.length > 0 && (
+        <p className="text-xs text-barber-gold">
+          Arcanum Mistico · 1 uso per riposo lungo, senza slot
+          {access.arcanumLevels.filter(level => !spells.some(spell => spell.level === level && isArcanum(spell, access.arcanumLevels)))
+            .map(level => ` · ${level}° da scegliere`)}
+        </p>
+      )}
       {spells.length ? (
         <div className="space-y-2">
           {spells.map((spell, index) => {
+            const arcanum = isArcanum(spell, access.arcanumLevels);
             const spellFlags = [
               ["Rituale", spell.ritual],
               ["Concentrazione", spell.concentration],
@@ -291,11 +289,16 @@ export function LongSpellsListSection({
                     <span className="text-barber-paper/55">
                       · {spell.level === 0 ? "Trucchetto" : `Livello ${spell.level}`}
                     </span>
-                    {spell.prepared ? <span className="ml-2 rounded bg-emerald-900/40 px-1.5 py-0.5 text-[11px] text-emerald-300">Preparato</span> : null}
+                    {arcanum ? <span className="ml-2 text-barber-gold">Arcanum · {used?.[spell.level] ? "Usato" : "Disponibile"}</span> : spell.prepared ? <span className="ml-2 rounded bg-emerald-900/40 px-1.5 py-0.5 text-[11px] text-emerald-300">Preparato</span> : null}
                   </span>
                   {isLongCampaign ? (
                     <span className="flex items-center gap-1" onClick={(e) => e.preventDefault()}>
-                      {spell.level > 0 ? (
+                      {arcanum ? (
+                        <Button type="button" size="sm" variant="ghost" disabled={busy}
+                          onClick={() => void runOp({ type: "toggleArcanum", level: spell.level }, "Arcanum aggiornato.")}>
+                          {used?.[spell.level] ? "Ripristina" : "Usa"}
+                        </Button>
+                      ) : spell.level > 0 ? (
                         <Button
                           type="button"
                           size="sm"
@@ -344,51 +347,8 @@ export function LongSpellsListSection({
             </Button>
           ) : (
             <div className="space-y-3 rounded border border-barber-gold/25 bg-black/30 p-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs text-barber-gold">Cerca dal Compendio (PHB / Xanathar / Tasha)</Label>
-                <div className="flex gap-2">
-                  <Input
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        void searchCompendium();
-                      }
-                    }}
-                    placeholder="Cerca per nome…"
-                    className="h-8 border-barber-gold/30 bg-barber-dark/80 text-xs text-barber-paper"
-                  />
-                  <Button type="button" size="sm" variant="outline" disabled={searching} onClick={() => void searchCompendium()}>
-                    <Search className="mr-1 h-3.5 w-3.5" />
-                    Cerca
-                  </Button>
-                </div>
-                {results.length > 0 ? (
-                  <div className="max-h-40 space-y-1 overflow-y-auto pt-1">
-                    {results.map((sp, i) => (
-                      <div key={`${sp.name}-${i}`} className="flex items-center justify-between gap-2 rounded border border-barber-gold/15 bg-barber-dark/80 px-2 py-1 text-xs">
-                        <span className="truncate">
-                          <strong>{sp.name}</strong> ({sp.level === 0 ? "Trucchetto" : `${sp.level}°`})
-                        </span>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="h-7 text-xs"
-                          disabled={busy}
-                          onClick={() => {
-                            const { sourceBook: _s, ...clean } = sp;
-                            void runOp({ type: "upsertSpell", spell: { ...clean, prepared: true } }, `Aggiunto «${sp.name}».`);
-                          }}
-                        >
-                          Aggiungi
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
+              <SpellPicker access={access} existing={spells} disabled={busy}
+                onPick={spell => void runOp({ type: "upsertSpell", spell }, `Aggiunto «${spell.name}».`)} />
 
               <div className="space-y-2 border-t border-barber-gold/15 pt-2">
                 <Label className="text-xs">Oppure inserisci incantesimo dal cartaceo</Label>

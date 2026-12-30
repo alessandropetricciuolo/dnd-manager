@@ -1,3 +1,5 @@
+import { getClassSpells } from "@/lib/server/compendium-spell-search";
+import { classSpellMarkdown } from "../../mobile/src/lib/character-spells";
 import { headers } from "next/headers";
 import { createSupabaseAdminClient } from "@/utils/supabase/admin";
 import { readExcludedManualBookKeysFromAiContextJson } from "@/lib/campaign-ai-context";
@@ -13,7 +15,6 @@ import {
   PHB_MD_FILE,
   backgroundBySlug,
   classByLabel,
-  maxSpellLevelOnSheet,
   raceBySlug,
 } from "@/lib/character-build-catalog";
 import { wikiManualBookLabel } from "@/lib/manual-book-catalog";
@@ -75,38 +76,6 @@ function mergeMdChunks(rows: MkRow[]): string {
     .map((r) => (typeof r.content === "string" ? r.content.trim() : ""))
     .filter(Boolean)
     .join("\n\n");
-}
-
-/** Estrae blocchi ###/## TRUCCHETTI e N° LIVELLO fino al livello massimo (liste cap. 11). */
-function extractSpellListByMaxLevel(raw: string, maxSpellLevel: number): string {
-  if (maxSpellLevel < 0 || !raw.trim()) return "";
-  const lines = raw.replace(/\r/g, "").split("\n");
-  const out: string[] = [];
-  let take = false;
-  for (const line of lines) {
-    const trimmed = line.trim();
-    const m =
-      trimmed.match(/^(#{2,3})\s+(TRUCCHETTI(?:\s*\(LIVELLO\s*0\))?)\s*$/i) ||
-      trimmed.match(/^(#{2,3})\s+(TRUCCHETTI(?:\s*\(LIVELLO\s*0\))?)\s+/i) ||
-      trimmed.match(/^(#{2,3})\s+(\d+)°\s*LIVELLO\s*$/i);
-    if (m) {
-      if (/TRUCCHETTI/i.test(m[2] ?? "")) {
-        take = maxSpellLevel >= 0;
-      } else {
-        const lvl = Number.parseInt(m[2] ?? "0", 10);
-        take = Number.isFinite(lvl) && lvl >= 1 && lvl <= maxSpellLevel;
-      }
-      if (take) out.push(line);
-      continue;
-    }
-    if (take) out.push(line);
-  }
-  const text = out.join("\n").trim();
-  const MAX = 14_000;
-  if (text.length > MAX) {
-    return `${text.slice(0, MAX).trim()}\n\n_(Lista troncata per dimensione.)_`;
-  }
-  return text;
 }
 
 function normalizeHeadingForMatch(s: string): string {
@@ -492,65 +461,6 @@ async function fetchRowsSectionHeading(
   return out;
 }
 
-async function fetchRowsChapter(
-  admin: ReturnType<typeof createSupabaseAdminClient>,
-  chapter: string,
-  excluded: string[],
-  source: MkSource | null = null
-): Promise<MkRow[]> {
-  if (source) {
-    const { data, error } = await admin
-      .from("manuals_knowledge" as "campaign_characters")
-      .select("content, metadata")
-      .eq("metadata->>file_name", source.fileName)
-      .eq("metadata->>manual_book_key", source.bookKey)
-      .eq("metadata->>chapter", chapter)
-      .limit(80);
-    if (error) {
-      console.error("[character-rules-snapshot] fetchRowsChapter (source)", error);
-      return [];
-    }
-    let out = filterExcluded((data ?? []) as MkRow[], excluded);
-    if (out.length > 0) return out;
-    const { data: looseData, error: looseErr } = await admin
-      .from("manuals_knowledge" as "campaign_characters")
-      .select("content, metadata")
-      .eq("metadata->>chapter", chapter)
-      .limit(180);
-    if (looseErr) {
-      console.error("[character-rules-snapshot] fetchRowsChapter source fallback", looseErr);
-      return [];
-    }
-    out = filterExcluded(((looseData ?? []) as MkRow[]).filter((r) => rowMatchesManualSource(r, source)), excluded);
-    return out;
-  }
-
-  const { data, error } = await admin
-    .from("manuals_knowledge" as "campaign_characters")
-    .select("content, metadata")
-    .eq("metadata->>file_name", PHB_MD_FILE)
-    .eq("metadata->>manual_book_key", PHB_BOOK_KEY)
-    .eq("metadata->>chapter", chapter)
-    .limit(80);
-  if (error) {
-    console.error("[character-rules-snapshot] fetchRowsChapter", error);
-    return [];
-  }
-  let out = filterExcluded((data ?? []) as MkRow[], excluded);
-  if (out.length > 0) return out;
-  const { data: looseData, error: looseErr } = await admin
-    .from("manuals_knowledge" as "campaign_characters")
-    .select("content, metadata")
-    .eq("metadata->>chapter", chapter)
-    .limit(180);
-  if (looseErr) {
-    console.error("[character-rules-snapshot] fetchRowsChapter fallback", looseErr);
-    return [];
-  }
-  out = filterExcluded(((looseData ?? []) as MkRow[]).filter(isPhbLikeRow), excluded);
-  return out;
-}
-
 async function fetchRowsBySectionKey(
   admin: ReturnType<typeof createSupabaseAdminClient>,
   sectionKey: string,
@@ -740,30 +650,6 @@ function filterClassRulesByLevel(md: string, level: number): string {
   flushSection();
 
   return kept.join("\n\n").trim();
-}
-
-function parseSpellNamesFromList(md: string): string[] {
-  if (!md.trim()) return [];
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const rawLine of md.replace(/\r/g, "").split("\n")) {
-    const line = rawLine.trim();
-    if (!line) continue;
-    if (/^#{1,6}\s*/.test(line)) continue;
-    if (/^_*\s*(TRUCCHETTI|\d+°\s*LIVELLO)\s*_*\s*$/i.test(line)) continue;
-    const core = line
-      .replace(/^(?:[-*]|\d+[.)])\s+/, "")
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-      .replace(/\s*\([^)]*\)\s*$/g, "")
-      .replace(/[;,:.]+$/g, "")
-      .trim();
-    if (!core || core.length < 2 || core.length > 60) continue;
-    const key = core.toLocaleLowerCase("it");
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(core);
-  }
-  return out;
 }
 
 function spellRowQualityForMerge(r: MkRow, s: string): number {
@@ -1133,38 +1019,22 @@ export async function recomputeCharacterRulesSnapshot(input: {
   }
 
   let spellsListMd: string | null = null;
-  const maxSpl = maxSpellLevelOnSheet(classDef, level);
-  if (classDef?.spellList && maxSpl >= 0) {
-    const mkSource: MkSource | null = classDef.supplementRulesSource
-      ? {
-          fileName: classDef.supplementRulesSource.markdownFile,
-          bookKey: classDef.supplementRulesSource.manualBookKey,
-        }
-      : null;
-    let listRows: MkRow[] = [];
-    if (classDef.spellList.style === "h1") {
-      listRows = await fetchRowsChapter(admin, classDef.spellList.chapter, excluded, mkSource);
-      if (!listRows.length && mkSource) {
-        listRows = await fetchRowsSectionHeading(
-          admin,
-          classDef.spellList.chapter.toUpperCase(),
-          excluded,
-          mkSource
-        );
-      }
+  let spellsDetailsMd: Record<string, string> | null = null;
+  if (classDef?.spellList) {
+    const origin = await resolveRequestOriginForPhb();
+    const spells = await getClassSpells(classDef.label, origin);
+    if (spells.length) {
+      const catalog = classSpellMarkdown(spells);
+      spellsListMd = catalog.list;
+      // Mantieni compatto lo snapshot. La consultazione carica il catalogo completo.
+      const saved = spells.slice(0, 80);
+      const missing = saved.filter(spell => !spell.fullTextMd).map(spell => spell.name);
+      const extra = missing.length ? await fetchSpellDetails(admin, missing, excluded, origin) : null;
+      spellsDetailsMd = { ...classSpellMarkdown(saved).details, ...extra };
     } else {
-      listRows = await fetchRowsSectionHeading(admin, classDef.spellList.sectionHeading, excluded, mkSource);
+      warnings.push(`Lista incantesimi non trovata o vuota per «${classDef.label}».`);
     }
-    const mergedList = mergeMdChunks(listRows);
-    spellsListMd = extractSpellListByMaxLevel(mergedList, maxSpl) || null;
-    if (!spellsListMd?.trim())
-      warnings.push(`Lista incantesimi non trovata o vuota per «${classDef.label}» (capitolo PHB).`);
   }
-  const spellNames = parseSpellNamesFromList(spellsListMd ?? "");
-  const requestOrigin = spellNames.length ? await resolveRequestOriginForPhb() : null;
-  const spellsDetailsMd = spellNames.length
-    ? await fetchSpellDetails(admin, spellNames, excluded, requestOrigin)
-    : null;
 
   let backgroundRulesMd: string | null = null;
   if (bgDef) {
