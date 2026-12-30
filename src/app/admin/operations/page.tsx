@@ -40,7 +40,7 @@ const fieldNames: Record<string, string> = {
   label: "Etichetta", role: "Ruolo", party_id: "Gruppo", color: "Colore", description: "Descrizione",
   assigned_to: "Giocatore", current_xp: "PE", xp_earned: "PE", level: "Livello", character_class: "Classe",
   class_subclass: "Classe e sottoclasse", race_slug: "Razza", subclass_slug: "Sottoclasse",
-  background_slug: "Background", background: "Retroscena", sheet_file_path: "Scheda",
+  background_slug: "Background", background: "Retroscena", sheet_file_path: "Scheda", rules_snapshot: "Scheda",
 };
 const values: Record<string, string> = {
   admin: "Admin", gm: "Master", player: "Giocatore", public: "Pubblica", secret: "Segreta",

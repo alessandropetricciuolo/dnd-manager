@@ -800,6 +800,49 @@ export interface Database {
         Insert: Omit<Database["public"]["Tables"]["campaign_characters"]["Row"], "created_at" | "updated_at">;
         Update: Partial<Database["public"]["Tables"]["campaign_characters"]["Insert"]>;
       };
+      admin_operation_events: {
+        Row: {
+          id: number;
+          occurred_at: string;
+          actor_id: string | null;
+          origin: "web" | "mobile" | "mcp" | "command_center" | null;
+          campaign_id: string | null;
+          category: string;
+          action: string;
+          subject_id: string;
+          subject_name: string | null;
+          player_id: string | null;
+          previous_player_id: string | null;
+          related_id: string | null;
+          revision: number | null;
+          fields: string[];
+          previous_values: Record<string, string | boolean | number | null>;
+          new_values: Record<string, string | boolean | number | null>;
+          request_key: string | null;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      content_versions: {
+        Row: {
+          id: number;
+          created_at: string;
+          last_at: string;
+          expires_at: string;
+          request_keys: string[];
+          actor_id: string | null;
+          table_name: string;
+          row_id: string;
+          operation: "insert" | "update" | "delete";
+          old_row: Record<string, Json> | null;
+          new_row: Record<string, Json> | null;
+          changed: Record<string, string>;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       account_deletion_requests: {
         Row: {
           id: string;
