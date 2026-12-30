@@ -101,3 +101,14 @@ Le versioni contengono dati dei giocatori. La cancellazione di un account (`comp
 ## Scelte lasciate all'implementazione
 
 Nomi di tabelle e funzioni, forma del confronto a schermo, meccanismo della pulizia giornaliera (il progetto oggi non ha attività pianificate).
+
+## Note per i passi 2 e 3
+
+Emerse dalle revisioni del passo 1.
+
+- Raggruppare le versioni per identificativo di richiesta **e** autore: un client autenticato può inviare l'identificativo di un altro.
+- Le impronte in `changed` dei campi data dipendono dal fuso della sessione, e quelle della scheda si calcolano dopo `sheet_without_play_state`.
+- `entity_permissions` non ha chiave esterna verso la Wiki: dopo un'eliminazione le righe restano.
+- La cancellazione di un account elimina tutte le versioni dei PG che gli sono stati assegnati, anche per i periodi di altri giocatori.
+- La pulizia del passo 3 deve eliminare anche PDF e video non più usati. Il passo 3 va rilasciato entro 30 giorni dal passo 1 se arriva una richiesta di cancellazione.
+- Controllare lo spazio del database dopo la prima settimana.
