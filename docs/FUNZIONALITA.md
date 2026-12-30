@@ -13,6 +13,11 @@ Inventario dei comportamenti individuabili nel repository. Cerca il nome, i sino
 
 ## Rilasci
 
+### Web · Editor unico di creazione PG · 30 dicembre 2026
+
+- `PG-01`, `PG-03`, `PG-06` e `PG-07` in produzione su [barberanddragons.com](https://barberanddragons.com/dashboard) dal commit [efccda4e](https://github.com/alessandropetricciuolo/dnd-manager/commit/efccda4e837cd647e91b9466187310d834be4f16). [Deploy Vercel](https://vercel.com/alessandropetricciuolos-projects/barberanddragons.com/8EQ2ENtrp7nay3XNPw1kw1kewud4) READY con dominio assegnato. Nessuna migrazione o distribuzione mobile.
+- Verificati in locale 285 test, TypeScript e tre percorsi Playwright isolati (Long manuale, One Shot V2, Quest classica). In produzione home e login HTTP 200, dashboard anonima reindirizzata al login e POST anonimo su `/api/character-draft-pdf` HTTP 401. Nessun PG creato in produzione.
+
 ### Web · Cattura delle versioni per il ripristino · 30 dicembre 2026
 
 - Alessandro ha autorizzato merge, deploy e migrazione del passo 1 di `ADM-12`. Coinvolge anche `ADM-11`, `PG-01` e le API mobile del server. Il client mobile resta fuori dal rilascio. Il ripristino non è incluso.
