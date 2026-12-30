@@ -59,7 +59,8 @@ Inventario dei comportamenti individuabili nel repository. Cerca il nome, i sino
 ### Candidata mobile 1.0.3 · 30 dicembre 2026
 
 - iOS 1.0.3 (14) e Android 1.0.3 (16), da `main` in locale. Rispetto alle build da `f9848430` aggiunge le liste di classe e gli Arcanum nelle schede, gli avvisi «Bisogni del PG» attivi di base e la morte del PG (`TAV-07`, spenta finché non viene accesa).
-- Verificati in locale 241 test mobile con le migrazioni e il controllo dei tipi Web e mobile. Da fare: migrazione `20261230130000` su database di test e produzione, deploy Web, build, prove sui dispositivi.
+- Verificati in locale 241 test mobile con le migrazioni e il controllo dei tipi Web e mobile. Da fare: build, prove sui dispositivi, accensione di `TAV-07`.
+- Il 30 dicembre Alessandro ha autorizzato migrazione e deploy. Migrazione `tavern_pg_death` applicata a test e produzione, funzioni identiche al file, `death_active_since` vuoto. [Deploy Vercel](https://vercel.com/alessandropetricciuolos-projects/barberanddragons.com/FPzXmimx9ntxAXeJc84dFZXbMyXL) da `012ae022` READY: home, login e `/app-mobile` HTTP 200, API Taverna anonima 401, lavoro `mobile-push-dispatch` riuscito.
 
 ### Canali disponibili e prove
 
