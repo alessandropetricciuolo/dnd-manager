@@ -49,8 +49,6 @@ export default function MobileLaunchPage() {
                 </span>
               </a>
             </div>
-
-            <p className={styles.event}><strong>Evento di lancio</strong><span>Data in via di definizione</span></p>
           </div>
         </section>
 

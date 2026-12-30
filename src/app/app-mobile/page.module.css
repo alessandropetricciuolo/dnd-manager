@@ -143,19 +143,6 @@
   font-weight: 500;
 }
 
-.event {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .25rem .75rem;
-  margin-top: 2rem;
-  color: var(--muted);
-  font-size: .875rem;
-}
-
-.event strong {
-  color: var(--gold);
-}
-
 .guide {
   display: grid;
   grid-template-columns: 1.05fr 1fr 1fr;
