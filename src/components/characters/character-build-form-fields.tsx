@@ -219,3 +219,71 @@ export function CharacterBuildFormFields({
     </div>
   );
 }
+
+export type CharacterCreateBuild = {
+  raceSlug: string;
+  subraceSlug: string;
+  classLabel: string;
+  classSubclass: string;
+  backgroundSlug: string;
+};
+
+/** Campi controllati condivisi dal nuovo dialogo e dal motore di generazione. */
+export function CharacterCreateBuildFields({
+  value, onChange, disabled = false, afterBackground,
+}: {
+  value: CharacterCreateBuild;
+  onChange: (value: CharacterCreateBuild) => void;
+  disabled?: boolean;
+  afterBackground?: React.ReactNode;
+}) {
+  const subraces = raceBySlug(value.raceSlug)?.subraces ?? [];
+  const subclasses = supplementSubclassesForClass(value.classLabel || null);
+  const selectClass = "h-10 w-full rounded-md border border-barber-gold/30 bg-barber-dark/80 px-3 text-sm text-barber-paper";
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <div className="space-y-1.5">
+        <Label htmlFor="create-race">Razza</Label>
+        <select id="create-race" name="race_slug" className={selectClass} value={value.raceSlug} disabled={disabled}
+          onChange={(e) => onChange({ ...value, raceSlug: e.target.value, subraceSlug: "" })}>
+          <option value="">Non specificata</option>
+          {RACE_OPTIONS.map((r) => <option key={r.slug} value={r.slug}>{r.label}</option>)}
+        </select>
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="create-subrace">Sottorazza</Label>
+        <select id="create-subrace" name="subclass_slug" className={selectClass} value={value.subraceSlug}
+          disabled={disabled || !subraces.length} onChange={(e) => onChange({ ...value, subraceSlug: e.target.value })}>
+          <option value="">Nessuna</option>
+          {subraces.map((r) => <option key={r.slug} value={r.slug}>{r.label}</option>)}
+        </select>
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="create-class">Classe</Label>
+        <select id="create-class" name="character_class" className={selectClass} value={value.classLabel} disabled={disabled}
+          onChange={(e) => onChange({ ...value, classLabel: e.target.value, classSubclass: "" })}>
+          <option value="">Non specificata</option>
+          {CLASS_OPTIONS.map((c) => <option key={c.slug} value={c.label}>{c.label}</option>)}
+        </select>
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="create-subclass">Sottoclasse</Label>
+        <input id="create-subclass" name="class_subclass" className={selectClass} value={value.classSubclass}
+          disabled={disabled || !value.classLabel} list="create-subclass-options"
+          placeholder="Scegli o scrivi" onChange={(e) => onChange({ ...value, classSubclass: e.target.value })} />
+        <datalist id="create-subclass-options">
+          {subclasses.map((s) => <option key={s.slug} value={s.label}>{subclassCatalogSourceSuffix(s)}</option>)}
+        </datalist>
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="create-background">Background</Label>
+        <select id="create-background" name="background_slug" className={selectClass} value={value.backgroundSlug}
+          disabled={disabled} onChange={(e) => onChange({ ...value, backgroundSlug: e.target.value })}>
+          <option value="">Non specificato</option>
+          {BACKGROUND_OPTIONS.map((b) => <option key={b.slug} value={b.slug}>{b.label}</option>)}
+        </select>
+      </div>
+      {afterBackground}
+    </div>
+  );
+}

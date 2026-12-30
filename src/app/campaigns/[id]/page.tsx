@@ -34,6 +34,7 @@ import { CharactersSection } from "@/components/characters/characters-section";
 import { ImportCharactersFromCatalogDialog } from "@/components/characters/import-characters-from-catalog-dialog";
 import { DownloadCampaignSheetsButton } from "@/components/characters/download-campaign-sheets-button";
 import { CreateCharacterDialog } from "@/components/characters/create-character-dialog";
+import { isCampaignType } from "@/lib/campaign-type";
 import { getCampaignCharacters, getCampaignEligiblePlayers } from "@/app/campaigns/character-actions";
 import { getPreClosedSessionForCampaign, type PreClosedSessionRow } from "@/app/campaigns/gm-actions";
 import { Button } from "@/components/ui/button";
@@ -503,7 +504,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
     />
   ) : undefined;
   const characterCreateAction = isGmOrAdmin ? (
-    <CreateCharacterDialog campaignId={campaign.id} initialOpen={openCreateDialogOnLoad} />
+    <CreateCharacterDialog campaignId={campaign.id} initialOpen={openCreateDialogOnLoad} campaignType={isCampaignType(campaign.type) ? campaign.type : null} />
   ) : undefined;
   const gmPrimaryAction = isGmOrAdmin ? (
     <div className="flex flex-wrap items-center justify-end gap-1.5">

@@ -118,7 +118,7 @@ export type ExistingLongCharacterRecord = {
   updated_at: string;
 };
 
-function sanitizeGmFeatures(
+export function sanitizeGmFeatures(
   inputs: GmDefinedFeatureInput[],
   existingFeatures: unknown,
 ): Array<Record<string, unknown>> | null {

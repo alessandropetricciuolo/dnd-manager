@@ -15,6 +15,37 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Headers', 'authorization, apikey, content-type, x-client-info, x-supabase-api-version');
   if(req.method==='OPTIONS'){res.writeHead(204);res.end();return;}
   const url = new URL(req.url, `http://127.0.0.1:${port}`);
+  if (url.pathname === '/rest/v1/campaigns' && /(?:103|104)$/.test(url.searchParams.get('id') ?? '')) {
+    const isLong = url.searchParams.get('id').endsWith('103');
+    const row = { id: url.searchParams.get('id').slice(3), name: isLong ? 'Prova Long' : 'Prova Quest', type: isLong ? 'long' : 'quest', is_long_campaign: isLong, is_public: true };
+    res.end(JSON.stringify(String(req.headers.accept).includes('object') ? row : [row]));
+    return;
+  }
+  if (req.method === 'POST' && url.pathname === '/rest/v1/campaign_characters') {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    saveFixture.insert = { id: saveCharacterId, ...JSON.parse(Buffer.concat(chunks).toString()) };
+    res.end(JSON.stringify(saveFixture.insert));
+    return;
+  }
+  if (req.method === 'POST' && url.pathname.startsWith('/storage/v1/object/')) {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    let bytes = Buffer.concat(chunks);
+    if (req.headers['content-type']?.includes('multipart/form-data')) {
+      try {
+        const form = await new Response(bytes, { headers: { 'content-type': req.headers['content-type'] } }).formData();
+        const file = [...form.values()].find(value => typeof value !== 'string');
+        if (!file) throw new Error('File mancante');
+        bytes = Buffer.from(await file.arrayBuffer());
+      } catch {
+        res.writeHead(400); res.end(JSON.stringify({ error: 'Multipart non valido' })); return;
+      }
+    }
+    if (url.pathname.includes('character_sheets')) saveFixture.pdfSignature = bytes.subarray(0, 5).toString();
+    res.end(JSON.stringify({ Key: url.pathname.slice('/storage/v1/object/'.length) }));
+    return;
+  }
   if(url.pathname==='/__test/session'){
     res.end(JSON.stringify({name:'sb-127-auth-token',value:'base64-'+Buffer.from(JSON.stringify(session)).toString('base64url')}));return;
   }
@@ -32,7 +63,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (url.pathname === '/rest/v1/campaigns' && url.searchParams.get('id') === `eq.${saveCampaignId}`) {
-    const campaign = { type: 'oneshot', ai_context: null };
+    const campaign = { id: saveCampaignId, name: 'Verifica PG', type: 'oneshot', ai_context: null };
     res.end(JSON.stringify(String(req.headers.accept).includes('object') ? campaign : [campaign]));
     return;
   }
@@ -50,18 +81,11 @@ const server = http.createServer(async (req, res) => {
     }));
     return;
   }
-  if (req.method === 'POST' && url.pathname.startsWith(`/storage/v1/object/character_sheets/${saveCampaignId}/`)) {
-    const chunks = [];
-    for await (const chunk of req) chunks.push(chunk);
-    saveFixture.pdfSignature = Buffer.concat(chunks).subarray(0, 5).toString();
-    res.end(JSON.stringify({ Key: url.pathname.slice('/storage/v1/object/'.length) }));
-    return;
-  }
   if(url.pathname==='/auth/v1/logout'){res.end('{}');return;}
   res.end('[]');
 });
 server.listen(port,'127.0.0.1',()=>{
-  const next=spawn(process.execPath,['node_modules/next/dist/bin/next','dev','-p','3119'],{stdio:'inherit',env:{...process.env,NEXT_PUBLIC_SUPABASE_URL:`http://127.0.0.1:${port}`,NEXT_PUBLIC_SUPABASE_ANON_KEY:token,SUPABASE_SERVICE_ROLE_KEY:'unused-local-test-key'}});
+  const next=spawn(process.execPath,['node_modules/next/dist/bin/next','dev','-p','3119'],{stdio:'inherit',env:{...process.env,TELEGRAM_BOT_TOKEN:'',TELEGRAM_CHAT_ID:'',NEXT_PUBLIC_SUPABASE_URL:`http://127.0.0.1:${port}`,NEXT_PUBLIC_SUPABASE_ANON_KEY:token,SUPABASE_SERVICE_ROLE_KEY:'unused-local-test-key'}});
   const stop=()=>{next.kill('SIGTERM');server.close();};
   process.on('SIGINT',stop);process.on('SIGTERM',stop);
   next.on('exit',code=>{server.close();process.exitCode=code??0;});

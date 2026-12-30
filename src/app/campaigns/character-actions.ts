@@ -39,6 +39,7 @@ import {
   normalizeCharacterSheetStoragePath,
 } from "@/lib/character-sheets/storage-path";
 import type { GeneratedSheetBuildMeta } from "@/lib/character-sheet-build-meta";
+import { normalizeCharacterDraftSheet } from "@/lib/normalize-character-draft-sheet";
 import { resolveCharacterXp, type CharacterXpSyncStatus } from "@/lib/character-xp";
 import {
   isCharacterSheetV1,
@@ -51,9 +52,11 @@ import {
   mergeRecomputedSnapshot,
   nextMonotonicTimestamp,
   prepareLongCharacterSheetPatch,
+  sanitizeGmFeatures,
   spellSlotsForRulesSnapshot,
   validateCharacterLevelAndSubclass,
   type SaveLongCharacterSheetInput,
+  type GmDefinedFeatureInput,
 } from "@/lib/character-sheet-mutations";
 
 const SIGNED_URL_EXPIRY_SEC = 3600;
@@ -378,25 +381,51 @@ export async function createCharacter(
   const generatedHitPointsRaw = (formData.get("generated_sheet_hit_points") as string | null)?.trim() || "";
   const generatedSpellcastingRaw =
     (formData.get("generated_sheet_spellcasting") as string | null)?.trim() || "";
-  const generatedSheetRaw = (formData.get("character_sheet") as string | null)?.trim() || "";
-  const generatedSheet = generatedSheetRaw ? parseCharacterSheet(generatedSheetRaw) : null;
-  if (generatedSheetRaw && !generatedSheet) {
-    return { success: false, error: "Dati della scheda generata non validi." };
+  const sheetRaw = (formData.get("character_sheet") as string | null)?.trim() || "";
+  let characterSheet = sheetRaw ? parseCharacterSheet(sheetRaw) : null;
+  if (sheetRaw && !characterSheet) {
+    return { success: false, error: "Dati della scheda non validi." };
   }
-  if (generatedSheet && (generatedSheet.source !== "generator" || !["quest", "oneshot"].includes(campaignType))) {
-    return { success: false, error: "Il generatore è disponibile solo per Quest e Oneshot." };
+  if (characterSheet && !(
+    (campaignType === "long" && characterSheet.source === "manual") ||
+    (["quest", "oneshot"].includes(campaignType) && characterSheet.source === "generator")
+  )) {
+    return { success: false, error: "Tipo di scheda non consentito per questa campagna." };
   }
   if (generatedSheetPdfBase64 && !["quest", "oneshot"].includes(campaignType)) {
     return { success: false, error: "Il PDF del generatore è disponibile solo per Quest e Oneshot." };
   }
-  if (generatedSheet && generatedSheet.characterName && generatedSheet.characterName !== name) {
+  if (characterSheet && characterSheet.characterName && characterSheet.characterName !== name) {
     return { success: false, error: "Il nome della scheda non corrisponde al personaggio." };
   }
-  if (generatedSheet && generatedSheet.classLabel && characterClass && generatedSheet.classLabel !== characterClass) {
+  if (characterSheet && characterSheet.classLabel && characterClass && characterSheet.classLabel !== characterClass) {
     return { success: false, error: "La classe della scheda non corrisponde al personaggio." };
+  }
+  if (characterSheet && (
+    (characterSheet.level !== undefined && characterSheet.level !== level) ||
+    ((characterSheet.classSubclass?.trim() || null) !== classSubclass)
+  )) return { success: false, error: "Livello o sottoclasse della scheda non corrispondono al personaggio." };
+
+  const featuresRaw = (formData.get("tracked_features") as string | null)?.trim() || "";
+  let trackedFeatures: Array<Record<string, unknown>> | undefined;
+  if (featuresRaw) {
+    if (campaignType !== "long" || !characterSheet) return { success: false, error: "Capacità non consentite per questa campagna." };
+    try {
+      trackedFeatures = sanitizeGmFeatures(JSON.parse(featuresRaw) as GmDefinedFeatureInput[], []) ?? undefined;
+    } catch { /* Invalid JSON is rejected below. */ }
+    if (!trackedFeatures) return { success: false, error: "Capacità a usi non valide." };
   }
 
   if (!name) return { success: false, error: "Il nome del personaggio è obbligatorio." };
+  if (characterSheet) {
+    const synced = syncCharacterSheetWithRegistry(characterSheet, {
+      name, character_class: characterClass, class_subclass: classSubclass,
+      armor_class: characterSheet.armorClass ?? null, level,
+    });
+    const normalized = normalizeCharacterDraftSheet(synced);
+    if (!normalized.ok) return { success: false, error: normalized.error };
+    characterSheet = normalized.sheet;
+  }
   const armorClass = armorClassRaw !== "" ? Number.parseInt(armorClassRaw, 10) : null;
   const hitPoints = hitPointsRaw !== "" ? Number.parseInt(hitPointsRaw, 10) : null;
   if (armorClassRaw !== "" && (Number.isNaN(armorClass as number) || (armorClass as number) < 0)) {
@@ -498,7 +527,14 @@ export async function createCharacter(
     const parsed = Number.parseInt(generatedHitPointsRaw, 10);
     if (Number.isFinite(parsed) && parsed >= 0) finalHitPoints = parsed;
   }
-  if (finalHitPoints == null && generatedSheet?.hpMax !== undefined) finalHitPoints = generatedSheet.hpMax;
+  if (characterSheet?.armorClass !== undefined) finalArmorClass = characterSheet.armorClass;
+  if (characterSheet?.hpMax !== undefined) finalHitPoints = characterSheet.hpMax;
+  if (characterSheet) {
+    characterSheet = syncCharacterSheetWithRegistry(characterSheet, {
+      name, character_class: characterClass, class_subclass: classSubclass,
+      armor_class: finalArmorClass, level,
+    });
+  }
 
   let rules_snapshot = await recomputeCharacterRulesSnapshot({
     campaignId,
@@ -509,11 +545,12 @@ export async function createCharacter(
     subclassSlug: subclass_slug,
     backgroundSlug: background_slug,
   });
-  if (generatedSheet) {
+  if (characterSheet) {
     Object.assign(rules_snapshot, {
-      character_sheet: generatedSheet,
-      ...(generatedSheet.hpMax === undefined ? {} : { max_hp: generatedSheet.hpMax }),
-      ...(spellSlotsForRulesSnapshot(generatedSheet) === undefined ? {} : { spellSlots: spellSlotsForRulesSnapshot(generatedSheet) }),
+      character_sheet: characterSheet,
+      ...(characterSheet.hpMax === undefined ? {} : { max_hp: characterSheet.hpMax }),
+      ...(spellSlotsForRulesSnapshot(characterSheet) === undefined ? {} : { spellSlots: spellSlotsForRulesSnapshot(characterSheet) }),
+      ...(trackedFeatures?.length ? { features: trackedFeatures } : {}),
     });
   }
   const generatedSpellcasting = parseSpellcastingMetaFromJson(generatedSpellcastingRaw);

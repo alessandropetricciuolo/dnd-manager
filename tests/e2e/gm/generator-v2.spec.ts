@@ -1024,3 +1024,152 @@ test.describe('Generatore V2', () => {
     expect(text).not.toContain('dō');
   });
 });
+
+test('Creazione PG Long: stampa bozza, salva scheda manuale e rifiuta origine errata', async ({ page, context, request }) => {
+  test.skip(!process.env.SHEET_V2_ISOLATED_TEST, 'Richiede il backend locale isolato');
+  test.setTimeout(120_000);
+  const campaignId = '00000000-0000-4000-8000-000000000103';
+  const cookie = await (await request.get('http://127.0.0.1:54449/__test/session')).json();
+  await context.addCookies([{ ...cookie, url: 'http://localhost:3119', sameSite: 'Lax' }]);
+  const invalid = await page.request.post('/api/character-draft-pdf', {
+    data: { campaignId, sheet: { version: 1, source: 'generator' } },
+  });
+  expect(invalid.status()).toBe(400);
+  await page.goto(`/campaigns/${campaignId}?tab=pg&openCreateCharacter=1`);
+  const dialog = page.getByRole('dialog').last();
+  await expect(dialog).toBeVisible();
+  await page.locator('input[name=name]').fill('Alba di Vetro');
+  await page.locator('#create-race').selectOption('umano');
+  await page.locator('#create-class').selectOption('Guerriero');
+  await page.locator('#create-background').selectOption('accolito');
+  await page.locator('[name=level]').fill('5');
+  const combat = dialog.locator('#create-combat');
+  if (!(await combat.evaluate((el: HTMLDetailsElement) => el.open))) await combat.locator('summary').first().click();
+  await dialog.locator('#armorClass').fill('19');
+  await dialog.locator('#hpMax').fill('37');
+  const featureSummary = dialog.locator('summary').filter({ hasText: 'Capacità a usi limitati' }).first();
+  const featureOpen = await featureSummary.evaluate(el => (el.parentElement as HTMLDetailsElement).open);
+  if (!featureOpen) await featureSummary.click();
+  await dialog.getByRole('button', { name: /Aggiungi capacità/i }).click();
+  await dialog.getByLabel('Nome capacità').fill('Riflesso di luna');
+  await dialog.getByLabel('Usi massimi').fill('3');
+  await dialog.getByLabel('Ricarica').selectOption('shortRest');
+  await dialog.getByLabel('Descrizione').fill('Un riflesso luminoso.');
+  const pending = page.waitForResponse(r => r.url().includes('/api/character-draft-pdf') && r.request().method() === 'POST');
+  await dialog.getByRole('button', { name: /Genera PDF/i }).click();
+  const pdf = await pending;
+  expect(pdf.status()).toBe(200);
+  await dialog.locator('#armorClass').fill('21');
+  const attachments = dialog.locator('#create-attachments');
+  await expect(attachments.getByText('PDF superato', { exact: true })).toBeVisible();
+  await expect(attachments.locator('summary')).toContainText('PDF da aggiornare');
+  const regenerated = page.waitForResponse(r => r.url().includes('/api/character-draft-pdf') && r.request().method() === 'POST');
+  await dialog.getByRole('button', { name: /Rigenera PDF|Genera PDF/i }).click();
+  expect((await regenerated).status()).toBe(200);
+  await expect(attachments.getByText('PDF allegato', { exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: /^Crea personaggio$/i }).click();
+  await expect.poll(async () => {
+    const data = await (await request.get('http://127.0.0.1:54449/__test/saved-sheet')).json();
+    return data.insert?.name;
+  }).toBe('Alba di Vetro');
+  const { insert, pdfSignature } = await (await request.get('http://127.0.0.1:54449/__test/saved-sheet')).json();
+  expect(pdfSignature).toBe('%PDF-');
+  expect(insert).toMatchObject({
+    campaign_id: campaignId, armor_class: 21, hit_points: 37, level: 5,
+    rules_snapshot: { character_sheet: { version: 1, source: 'manual', characterName: 'Alba di Vetro' }, max_hp: 37 },
+  });
+  expect(insert.rules_snapshot.features).toEqual(expect.arrayContaining([
+    expect.objectContaining({ name: 'Riflesso di luna', usesMax: 3, usesCurrent: 3, resetOn: 'shortRest' }),
+  ]));
+  expect(insert.sheet_file_path).toContain(campaignId);
+});
+
+test('Creazione PG One Shot: build automatica V2 e allegato conservato', async ({ page, context, request }) => {
+  test.skip(!process.env.SHEET_V2_ISOLATED_TEST, 'Richiede il backend locale isolato');
+  test.setTimeout(180_000);
+  const campaignId = '00000000-0000-4000-8000-000000000101';
+  const cookie = await (await request.get('http://127.0.0.1:54449/__test/session')).json();
+  await context.addCookies([{ ...cookie, url: 'http://localhost:3119', sameSite: 'Lax' }]);
+  await page.route('https://example.com/avatar.png', route => route.fulfill({ path: 'public/logo.png', contentType: 'image/png' }));
+  const url = `/campaigns/${campaignId}?tab=pg&openCreateCharacter=1`;
+  await page.goto(url);
+  const dialog = page.getByRole('dialog').last();
+  await expect(dialog).toBeVisible();
+  await dialog.locator('input[name=name]').fill('Arianna della Vita');
+  await dialog.locator('#create-race').selectOption('umano');
+  await dialog.locator('#create-class').selectOption('Chierico');
+  await dialog.locator('#create-subclass').fill('Dominio della Vita');
+  await dialog.locator('#create-background').selectOption('accolito');
+  await dialog.locator('#char-level').fill('5');
+  await dialog.getByRole('button', { name: /Completa automaticamente/i }).click();
+  const combat = dialog.locator('#create-combat');
+  if (!(await combat.evaluate((el: HTMLDetailsElement) => el.open))) await combat.locator('summary').first().click();
+  await expect(dialog.locator('#armorClass')).toHaveValue(/^\d+$/, { timeout: 90_000 });
+  const attachments = dialog.locator('#create-attachments');
+  if (!(await attachments.evaluate((el: HTMLDetailsElement) => el.open))) await attachments.locator('summary').first().click();
+  const avatar = dialog.locator('input[type=file][name=image]');
+  await avatar.setInputFiles('public/logo.png');
+  await expect.poll(() => avatar.evaluate((el: HTMLInputElement) => el.files?.length ?? 0)).toBe(1);
+  const pending = page.waitForResponse(r => r.url().includes('/api/sheet-pdf-v2') && r.request().method() === 'POST', { timeout: 90_000 });
+  await dialog.getByRole('button', { name: /Genera PDF/i }).click();
+  const pdf = await pending;
+  expect(pdf.status(), pdf.status() === 200 ? '' : await pdf.text()).toBe(200);
+  await expect(dialog.getByText('PDF allegato', { exact: true })).toBeVisible();
+  const downloadPending = page.waitForEvent('download');
+  await dialog.getByRole('link', { name: 'Scarica', exact: true }).click();
+  const download = await downloadPending;
+  const destination = test.info().outputPath('one-shot-created.pdf');
+  await download.saveAs(destination);
+  expect(fs.readFileSync(destination).subarray(0, 5).toString()).toBe('%PDF-');
+  expect(await avatar.evaluate((el: HTMLInputElement) => el.files?.length)).toBe(1);
+  await expect(page).toHaveURL(new RegExp(`/campaigns/${campaignId}\\?tab=pg&openCreateCharacter=1$`));
+  // Save with a URL so the isolated test never uploads an image to Telegram.
+  await dialog.getByRole('tab', { name: 'Incolla URL' }).click();
+  await dialog.getByPlaceholder('https://... o link Google Drive').fill('https://example.com/avatar.png');
+  await dialog.getByRole('button', { name: /^Crea personaggio$/i }).click();
+  await expect.poll(async () => {
+    const data = await (await request.get('http://127.0.0.1:54449/__test/saved-sheet')).json();
+    return data.insert?.name;
+  }, { timeout: 30_000 }).toBe('Arianna della Vita');
+  const { insert, pdfSignature } = await (await request.get('http://127.0.0.1:54449/__test/saved-sheet')).json();
+  expect(pdfSignature).toBe('%PDF-');
+  expect(insert.sheet_file_path).toContain(campaignId);
+  expect(insert.rules_snapshot.character_sheet).toMatchObject({
+    source: 'generator', classLabel: 'Chierico', classSubclass: 'Dominio della Vita', level: 5,
+    spells: expect.arrayContaining([expect.objectContaining({ name: expect.any(String) })]),
+  });
+});
+
+test('Quest: un clic genera il PDF classico nella finestra', async ({ page, context, request }) => {
+  test.skip(!process.env.SHEET_V2_ISOLATED_TEST, 'Richiede il backend locale isolato');
+  test.setTimeout(180_000);
+  const campaignId = '00000000-0000-4000-8000-000000000104';
+  const cookie = await (await request.get('http://127.0.0.1:54449/__test/session')).json();
+  await context.addCookies([{ ...cookie, url: 'http://localhost:3119', sameSite: 'Lax' }]);
+  await page.goto(`/campaigns/${campaignId}?tab=pg&openCreateCharacter=1`);
+  const url = page.url();
+  const dialog = page.getByRole('dialog').last();
+  await expect(dialog).toBeVisible();
+  await dialog.locator('input[name=name]').fill('Serena della Luce');
+  await dialog.locator('#create-race').selectOption('umano');
+  await dialog.locator('#create-class').selectOption('Chierico');
+  await dialog.locator('#create-subclass').fill('Dominio della Vita');
+  await dialog.locator('#create-background').selectOption('accolito');
+  await dialog.locator('#char-level').fill('5');
+  const attachments = dialog.locator('#create-attachments');
+  if (!(await attachments.evaluate((el: HTMLDetailsElement) => el.open))) await attachments.locator('summary').first().click();
+  await attachments.getByLabel('Formato').selectOption('classic');
+  const pending = page.waitForResponse(r => r.url().endsWith('/api/sheet-pdf') && r.request().method() === 'POST', { timeout: 90_000 });
+  await dialog.getByRole('button', { name: /Genera PDF/i }).click();
+  const response = await pending;
+  expect(response.status(), response.status() === 200 ? '' : await response.text()).toBe(200);
+  await expect(attachments.getByText('PDF allegato', { exact: true })).toBeVisible();
+  const downloadPending = page.waitForEvent('download');
+  await attachments.getByRole('link', { name: 'Scarica', exact: true }).click();
+  const download = await downloadPending;
+  const destination = test.info().outputPath('quest-classic.pdf');
+  await download.saveAs(destination);
+  expect(fs.readFileSync(destination).subarray(0, 5).toString()).toBe('%PDF-');
+  expect(page.url()).toBe(url);
+  await expect(dialog).toBeVisible();
+});
