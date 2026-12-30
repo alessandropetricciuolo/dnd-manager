@@ -330,6 +330,22 @@ test("deleting a character keeps its cascaded and unlinked rows", async () => {
   }
 });
 
+test("unlinks never merge: each keeps the link it removed", async () => {
+  const db = await setup();
+  try {
+    const next = "dddddddd-0000-4000-8000-000000000002";
+    await db.exec(`${links}; DELETE FROM content_versions; SET test.uid = '${admin}';
+      INSERT INTO wiki_entities(id, name) VALUES ('${next}', 'Ponte');
+      UPDATE map_pins SET link_entity_id = NULL;
+      UPDATE map_pins SET link_entity_id = '${next}';
+      UPDATE map_pins SET link_entity_id = NULL;`);
+    const rows = (await versions(db)).filter((row) => row.table_name === "map_pins");
+    assert.deepEqual(rows.map((row) => row.old_row.link_entity_id), [wiki, next]);
+  } finally {
+    await db.close();
+  }
+});
+
 test("deleting a whole campaign still succeeds", async () => {
   const db = await setup();
   try {
@@ -399,6 +415,8 @@ test("account deletion removes that player's versions and anonymises authorship"
       UPDATE campaign_characters SET name = 'PG2' WHERE id = '${character}';
       UPDATE campaign_characters SET name = 'PNG2' WHERE name = 'PNG';
       RESET test.uid;
+      UPDATE eldaria_mcp_summaries SET author_id = '${other}';
+      DELETE FROM eldaria_mcp_summaries;
     `);
     assert.ok((await versions(db)).some((row) => row.actor_id === other));
 
@@ -410,6 +428,9 @@ test("account deletion removes that player's versions and anonymises authorship"
       }
       assert.notEqual(row.actor_id, other);
     }
+    // Summaries are kept, without their author.
+    const summaries = rows.filter((row) => row.table_name === "eldaria_mcp_summaries");
+    assert.deepEqual(summaries.map((row) => row.old_row), [{ entity_id: wiki, author_id: null }]);
     assert.ok(rows.every((row) => row.row_id !== character || row.table_name !== "campaign_characters"));
     // Other content survives, also the Wiki edit that player wrote.
     assert.ok(rows.some((row) => row.table_name === "wiki_entities" && row.row_id === wiki && row.actor_id === null));

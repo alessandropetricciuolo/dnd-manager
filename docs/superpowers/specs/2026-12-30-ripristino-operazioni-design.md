@@ -56,7 +56,7 @@ Per i PG si crea una versione solo se cambia un campo ripristinabile. Le variazi
 
 **Raggruppamento.** Un salvataggio Wiki è fatto di più richieste al database e riscrive tutte le relazioni. Il server assegna un identificativo a ogni operazione (intestazione accanto a `x-bd-origin`) e l'archivio la mostra come una sola azione. In mancanza, vale la transazione.
 
-**Salvataggi ravvicinati.** Stesso autore, stessa riga, entro 10 minuti: resta la prima versione precedente e si aggiorna l'impronta successiva. Le eliminazioni non si accorpano mai.
+**Salvataggi ravvicinati.** Stesso autore, stessa riga, entro 10 minuti: resta la prima versione precedente e si aggiorna l'impronta successiva. Le eliminazioni non si accorpano mai. Gli scollegamenti automatici non si accorpano mai.
 
 **Registro.** Le modifiche alla sola scheda devono comparire in `ADM-11` come «Modifica» del personaggio.
 

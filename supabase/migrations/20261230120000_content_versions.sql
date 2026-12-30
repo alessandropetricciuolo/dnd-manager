@@ -78,7 +78,8 @@ BEGIN
 
     -- Close saves by one author keep the first previous row. Anonymous writes
     -- never merge, and only the latest version of the row can absorb a save.
-    IF actor IS NOT NULL THEN
+    -- Unlinks never merge: re-linking is not captured, so each keeps its link.
+    IF actor IS NOT NULL AND TG_NAME <> 'content_versions_unlink' THEN
       SELECT * INTO latest FROM public.content_versions v
         WHERE v.table_name = TG_TABLE_NAME AND v.row_id = subject
         ORDER BY v.created_at DESC, v.id DESC LIMIT 1;
@@ -346,6 +347,11 @@ BEGIN
       SELECT c.row_id FROM public.content_versions c
       WHERE c.table_name = 'campaign_characters' AND c.old_row->>'assigned_to' = target));
   UPDATE public.content_versions SET actor_id = NULL WHERE actor_id = p_user_id;
+  -- Summaries belong to the Wiki entry: keep them, without the author.
+  UPDATE public.content_versions SET
+    old_row = CASE WHEN old_row->>'author_id' = target THEN jsonb_set(old_row, '{author_id}', 'null') ELSE old_row END,
+    new_row = CASE WHEN new_row->>'author_id' = target THEN jsonb_set(new_row, '{author_id}', 'null') ELSE new_row END
+  WHERE table_name = 'eldaria_mcp_summaries' AND target IN (old_row->>'author_id', new_row->>'author_id');
 END;
 $$;
 REVOKE ALL ON FUNCTION public.purge_content_versions_for_user(uuid) FROM PUBLIC, anon, authenticated, service_role;
