@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { ApiError } from "./contracts";
+import { requestKeyHeaders } from "@/utils/supabase/operation-origin";
 
 export type McpAuthContext = {
   db: SupabaseClient;
@@ -15,7 +16,7 @@ export async function authenticate(request: Request): Promise<McpAuthContext> {
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) throw new ApiError(503, "Backend not configured");
   const db = createClient(url, key, {
-    global: { headers: { Authorization: authorization, "x-bd-origin": "mcp" } },
+    global: { headers: { ...requestKeyHeaders(request.headers), Authorization: authorization, "x-bd-origin": "mcp" } },
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const { data: authData, error: authError } = await db.auth.getUser(authorization.slice(7));

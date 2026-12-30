@@ -1,5 +1,5 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
-import { webOperationOrigin } from "./operation-origin";
+import { requestKeyHeaders, webOperationOrigin } from "./operation-origin";
 import { cookies } from "next/headers";
 
 export async function createSupabaseServerClient() {
@@ -18,7 +18,7 @@ export async function createSupabaseServerClient() {
     url,
     anonKey,
     {
-      global: { headers: { "x-bd-origin": webOperationOrigin() } },
+      global: { headers: { ...requestKeyHeaders(), "x-bd-origin": webOperationOrigin() } },
       cookies: {
         get(name: string) {
           return cookieStore.get(name)?.value;

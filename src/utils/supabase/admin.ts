@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { webOperationOrigin } from "./operation-origin";
+import { requestKeyHeaders, webOperationOrigin } from "./operation-origin";
 import type { Database } from "@/types/database.types";
 
 /**
@@ -28,13 +28,14 @@ export function createSupabaseAdminClient(operation?: {
 
   return createClient<Database>(url, serviceRoleKey, {
     auth: { persistSession: false },
-    ...(operation && {
-      global: {
-        headers: {
+    global: {
+      headers: {
+        ...requestKeyHeaders(),
+        ...(operation && {
           "x-bd-actor": operation.actorId,
           "x-bd-origin": operation.origin ?? webOperationOrigin(),
-        },
+        }),
       },
-    }),
+    },
   });
 }
