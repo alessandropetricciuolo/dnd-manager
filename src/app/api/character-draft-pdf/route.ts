@@ -29,24 +29,45 @@ export async function POST(req: Request): Promise<Response> {
       (body.story !== undefined && (typeof body.story !== "string" || body.story.length > MAX_CHARACTER_STORY_PDF_CHARS))) {
     return Response.json({ error: "Dati della scheda non validi." }, { status: 400 });
   }
+  if (body.currentHp !== undefined && body.currentHp !== null &&
+      (typeof body.currentHp !== "number" || !Number.isInteger(body.currentHp) || body.currentHp < 0 ||
+       body.currentHp > (body.sheet.hpMax ?? 100000))) {
+    return Response.json({ error: "PF attuali non validi." }, { status: 400 });
+  }
+  let sheet = body.sheet;
   const { data: campaign, error } = await supabase.from("campaigns").select("type").eq("id", campaignId).maybeSingle();
   if (error || !campaign) return Response.json({ error: "Campagna non trovata." }, { status: 404 });
   const type = String((campaign as { type?: unknown }).type ?? "");
-  if (!((type === "long" && body.sheet.source === "manual") ||
-        (["quest", "oneshot"].includes(type) && body.sheet.source === "generator"))) {
+  const characterId = typeof body.characterId === "string" ? body.characterId.trim() : "";
+  let editing = false;
+  if (characterId) {
+    if (!["long", "quest", "oneshot"].includes(type)) return Response.json({ error: "Campagna non consentita." }, { status: 400 });
+    const { data: character, error: characterError } = await supabase.from("campaign_characters")
+      .select("rules_snapshot").eq("id", characterId).eq("campaign_id", campaignId).maybeSingle();
+    if (characterError || !character) return Response.json({ error: "Personaggio non trovato." }, { status: 404 });
+    editing = true;
+    if (sheet.source === "recovered") {
+      const prior = character.rules_snapshot as Record<string, unknown> | null;
+      const original = prior?.character_sheet as Record<string, unknown> | undefined;
+      if (original?.source !== "recovered") return Response.json({ error: "Provenienza non valida." }, { status: 400 });
+      sheet = { ...sheet, level: original.level as number | undefined, recovery: original.recovery as typeof sheet.recovery };
+    }
+  }
+  if (!editing && !((type === "long" && sheet.source === "manual") ||
+        (["quest", "oneshot"].includes(type) && sheet.source === "generator"))) {
     return Response.json({ error: "Tipo di scheda non consentito per questa campagna." }, { status: 400 });
   }
-  const normalized = normalizeCharacterDraftSheet(body.sheet);
+  const normalized = editing ? { ok: true as const, sheet: sheet } : normalizeCharacterDraftSheet(sheet);
   if (!normalized.ok) return Response.json({ error: normalized.error }, { status: 400 });
   let features: GmDefinedFeatureInput[] = [];
   if (body.trackedFeatures !== undefined) {
-    if (type !== "long" || !sanitizeGmFeatures(body.trackedFeatures as GmDefinedFeatureInput[], [])) {
+    if ((!editing && type !== "long") || !sanitizeGmFeatures(body.trackedFeatures as GmDefinedFeatureInput[], [])) {
       return Response.json({ error: "Capacità a usi non valide." }, { status: 400 });
     }
     features = body.trackedFeatures as GmDefinedFeatureInput[];
   }
   try {
-    const bytes = await renderCharacterDraftPdf(normalized.sheet, body.story as string | undefined, features);
+    const bytes = await renderCharacterDraftPdf(normalized.sheet, body.story as string | undefined, features, body.currentHp as number | null | undefined);
     return new Response(Buffer.from(bytes), {
       headers: {
         "Content-Type": "application/pdf",

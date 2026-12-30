@@ -1173,3 +1173,165 @@ test('Quest: un clic genera il PDF classico nella finestra', async ({ page, cont
   expect(page.url()).toBe(url);
   await expect(dialog).toBeVisible();
 });
+
+test.describe('Modifica PG dal registro', () => {
+  test.skip(!process.env.SHEET_V2_ISOLATED_TEST, 'Richiede il backend locale isolato');
+  const service = 'http://127.0.0.1:54449/__test';
+  const long = '00000000-0000-4000-8000-000000000105';
+  const oneShot = '00000000-0000-4000-8000-000000000106';
+
+  test.beforeEach(async ({ context, request }) => {
+    const cookie = await (await request.get(service + '/session')).json();
+    await context.addCookies([{ ...cookie, url: 'http://localhost:3119', sameSite: 'Lax' }]);
+  });
+
+  async function openEditor(page: import('@playwright/test').Page, campaign: string) {
+    await page.goto('/campaigns/' + campaign + '?tab=pg');
+    await page.locator('[title="Modifica personaggio"]:visible').first().click();
+    const dialog = page.getByRole('dialog').last();
+    await expect(dialog.getByRole('heading', { name: /Modifica personaggio/i })).toBeVisible();
+    await expect(dialog.locator('input[name=name]')).toHaveValue('Iris');
+    const combat = dialog.locator('#create-combat');
+    if (!(await combat.evaluate((el: HTMLDetailsElement) => el.open))) await combat.locator('summary').first().click();
+    await expect(dialog.locator('#hpMax')).toHaveValue('38');
+    return dialog;
+  }
+
+  for (const [label, campaign] of [['Long', long], ['One Shot', oneShot]] as const) {
+    test(label + ' conserva risorse e assegnazione e sostituisce il PDF solo al salvataggio', async ({ page, request }) => {
+      const fixture = service + '/edit/' + campaign;
+      const before = (await (await request.post(fixture)).json()).character;
+      const dialog = await openEditor(page, campaign);
+      const url = page.url();
+      await dialog.locator('#armorClass').fill('21');
+      const stats = dialog.locator('summary').filter({ hasText: 'Caratteristiche e tiri salvezza' }).first();
+      await stats.click();
+      await dialog.getByLabel('Forza, punteggio').fill('16');
+      const pending = page.waitForResponse(r => r.url().endsWith('/api/character-draft-pdf'));
+      await dialog.getByRole('button', { name: /Genera PDF/i }).click();
+      const response = await pending;
+      expect(response.status(), response.ok() ? '' : await response.text()).toBe(200);
+      const download = page.waitForEvent('download');
+      await dialog.getByRole('link', { name: 'Scarica', exact: true }).click();
+      const destination = test.info().outputPath('modifica.pdf');
+      await (await download).saveAs(destination);
+      expect(fs.readFileSync(destination).subarray(0, 5).toString()).toBe('%PDF-');
+      expect(page.url()).toBe(url);
+      expect(await (await request.get(fixture)).json()).toMatchObject({ writes: 0, uploads: 0, character: before });
+      await dialog.getByRole('button', { name: /Salva modifiche/i }).click();
+      await expect(dialog).toBeHidden({ timeout: 15000 });
+      const saved = await (await request.get(fixture)).json();
+      expect(saved).toMatchObject({
+        writes: 1, uploads: 1,
+        character: {
+          id: before.id, image_url: before.image_url, assigned_to: before.assigned_to,
+          current_xp: 7300, coins_gp: 17, hit_points: 9, armor_class: 21, background: before.background,
+          rules_snapshot: {
+            max_hp: 38, temp_hp: 4, inspiration: true, usedSpellSlots: { 1: 2 },
+            features: [expect.objectContaining({ id: 'flame', usesCurrent: 1 })],
+            character_sheet: {
+              armorClass: 21, hpMax: 38, abilities: { str: 16, wis: 18 },
+              inventory: ['Amuleto'], spells: [expect.objectContaining({ name: 'Luce' })],
+            },
+          },
+        },
+      });
+      expect(saved.character.sheet_file_path).toContain(campaign + '/');
+      expect(saved.character.sheet_file_path).not.toBe(before.sheet_file_path);
+    });
+  }
+
+  test('Il completamento automatico richiede conferma e mantiene le risorse del PG esistente', async ({ page, request }) => {
+    const fixture = service + '/edit/' + oneShot;
+    await request.post(fixture);
+    const dialog = await openEditor(page, oneShot);
+    await dialog.getByRole('button', { name: 'Automatica', exact: true }).click();
+    const complete = dialog.getByRole('button', { name: /Completa automaticamente/i });
+    page.once('dialog', prompt => prompt.dismiss());
+    await complete.click();
+    await expect(dialog.locator('#hpMax')).toHaveValue('38');
+    page.once('dialog', prompt => prompt.accept());
+    await complete.click();
+    await expect(dialog.locator('#create-build')).toBeVisible({ timeout: 15000 });
+    await dialog.getByRole('button', { name: /Genera PDF/i }).click();
+    await expect(dialog.getByRole('link', { name: 'Scarica', exact: true })).toBeVisible({ timeout: 15000 });
+    await dialog.getByRole('button', { name: /Salva modifiche/i }).click();
+    await expect(dialog).toBeHidden({ timeout: 15000 });
+    const saved = await (await request.get(fixture)).json();
+    expect(saved).toMatchObject({
+      writes: 1, uploads: 1,
+      character: { hit_points: 9, rules_snapshot: {
+        usedSpellSlots: { 1: 2 }, features: [expect.objectContaining({ id: 'flame', usesCurrent: 1 })],
+      } },
+    });
+    expect(saved.character.rules_snapshot.character_sheet.spells.length).toBeGreaterThan(1);
+  });
+
+  test('PF attuali e monete possono cambiare senza rigenerare la scheda o toccare i massimi', async ({ page, request }) => {
+    const fixture = service + '/edit/' + long;
+    const before = (await (await request.post(fixture)).json()).character;
+    const dialog = await openEditor(page, long);
+    await expect(dialog.getByLabel('PF attuali')).toHaveValue('9');
+    await dialog.getByLabel('PF attuali').fill('0');
+    await dialog.getByLabel('Oro', { exact: true }).fill('12');
+    await dialog.getByLabel(/Mantieni il PDF attuale/i).check();
+    await dialog.getByRole('button', { name: /Salva modifiche/i }).click();
+    await expect(dialog).toBeHidden({ timeout: 15000 });
+    expect(await (await request.get(fixture)).json()).toMatchObject({
+      writes: 1, uploads: 0,
+      character: { hit_points: 0, coins_gp: 12, sheet_file_path: before.sheet_file_path, rules_snapshot: { max_hp: 38 } },
+    });
+  });
+
+  test('Il comando Long nei dettagli apre lo stesso editor. Annulla non sostituisce il PDF', async ({ page, request }) => {
+    const fixture = service + '/edit/' + long;
+    const before = await (await request.post(fixture)).json();
+    await page.goto('/campaigns/' + long + '?tab=pg');
+    await page.locator('[title="Dettagli personaggio"]:visible').first().click();
+    await page.getByRole('button', { name: /Compila .*modifica scheda Long/i }).click();
+    const dialog = page.getByRole('dialog').filter({ has: page.locator('#create-combat') });
+    await expect(dialog.getByRole('heading', { name: /Modifica personaggio/i })).toBeVisible();
+    await dialog.locator('input[name=name]').fill('Bozza da annullare');
+    await dialog.getByRole('button', { name: /Genera PDF/i }).click();
+    await expect(dialog.getByRole('link', { name: 'Scarica', exact: true })).toBeVisible({ timeout: 15000 });
+    await dialog.getByRole('button', { name: 'Annulla', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    expect(await (await request.get(fixture)).json()).toEqual(before);
+  });
+
+  for (const kind of ['legacy', 'recovered']) {
+    test('Long ' + kind + ' conserva il PDF esistente e i dati precedenti al cambio di nome', async ({ page, request }) => {
+      const fixture = service + '/edit/' + long;
+      const before = (await (await request.post(fixture + '?' + kind)).json()).character;
+      const dialog = await openEditor(page, long);
+      await dialog.locator('input[name=name]').fill('Iris del Porto');
+      await dialog.getByLabel(/Mantieni il PDF attuale/i).check();
+      await dialog.getByRole('button', { name: /Salva modifiche/i }).click();
+      await expect(dialog).toBeHidden({ timeout: 15000 });
+      const saved = await (await request.get(fixture)).json();
+      expect(saved).toMatchObject({
+        writes: 1, uploads: 0,
+        character: {
+          name: 'Iris del Porto', level: 5, sheet_file_path: before.sheet_file_path,
+          hit_points: 9, image_url: before.image_url, rules_snapshot: { max_hp: 38, temp_hp: 4 },
+        },
+      });
+      if (kind === 'recovered') {
+        expect(saved.character.rules_snapshot.character_sheet).toMatchObject({ source: 'recovered', level: 2 });
+      }
+    });
+  }
+
+  test('Una modifica concorrente dei PF protegge la versione salvata e lascia aperta la bozza', async ({ page, request }) => {
+    const fixture = service + '/edit/' + long;
+    await request.post(fixture);
+    const dialog = await openEditor(page, long);
+    await dialog.locator('#armorClass').fill('23');
+    await dialog.getByLabel(/Mantieni il PDF attuale/i).check();
+    await request.patch(fixture);
+    await dialog.getByRole('button', { name: /Salva modifiche/i }).click();
+    await expect(page.locator('[data-sonner-toast]').first()).toContainText(/aggiornat|dispositivo|conflitto|ricarica/i);
+    await expect(dialog.locator('#armorClass')).toHaveValue('23');
+    expect(await (await request.get(fixture)).json()).toMatchObject({ writes: 0, uploads: 0, character: { hit_points: 5, armor_class: 18 } });
+  });
+});

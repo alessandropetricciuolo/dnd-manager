@@ -336,6 +336,76 @@ export function prepareLongCharacterSheetPatch(
   return { ok: true, patch };
 }
 
+
+/** Prepare an edit without rederiving the submitted custom sheet or resetting live resources. */
+export function prepareCharacterEditorSnapshot(params: {
+  previous: unknown;
+  computed: CharacterRulesSnapshotV1;
+  sheet: unknown;
+  registry: { name: string; characterClass: string | null; classSubclass: string | null; armorClass: number | null; level: number };
+  replaceRecovered: boolean;
+  trackedFeatures?: GmDefinedFeatureInput[];
+}): { ok: true; snapshot: Record<string, unknown> } | { ok: false; error: string } {
+  const prior = params.previous && typeof params.previous === "object" && !Array.isArray(params.previous)
+    ? params.previous as Record<string, unknown> : {};
+  const oldSheet = isCharacterSheetV1(prior.character_sheet) ? prior.character_sheet : null;
+  if (!isCharacterSheetV1(params.sheet)) return { ok: false, error: "Dati della scheda non validi." };
+  let sheet = params.sheet;
+  if (sheet.source === "recovered") {
+    if (oldSheet?.source !== "recovered") return { ok: false, error: "Provenienza della scheda non valida." };
+    sheet = { ...sheet, level: oldSheet.level, recovery: oldSheet.recovery };
+  } else if (oldSheet?.source === "recovered" && !params.replaceRecovered) {
+    return { ok: false, error: "Conferma la sostituzione della scheda recuperata." };
+  }
+  const { name, characterClass, classSubclass, armorClass, level } = params.registry;
+  sheet = syncCharacterSheetWithRegistry(sheet, {
+    name, character_class: characterClass, class_subclass: classSubclass, armor_class: armorClass, level,
+  });
+  const { arcanumLevels, listClass } = classSpellAccess(characterClass, level, classSubclass);
+  if (sheet.spells && listClass === "Warlock") {
+    try { sheet = { ...sheet, spells: normalizeArcanumChoices(sheet.spells, arcanumLevels) }; }
+    catch (error) { return { ok: false, error: (error as Error).message }; }
+  }
+  const snapshot = mergeRecomputedSnapshot(params.computed, prior) as Record<string, unknown>;
+  // These fields describe live state and must survive an identity-only edit.
+  for (const key of ["spellSlots", "hit_dice", "features", "usedSpellSlots", "usedArcanum", "temp_hp", "death_saves", "exhaustion", "inspiration"]) {
+    if (Object.prototype.hasOwnProperty.call(prior, key)) snapshot[key] = prior[key];
+    else delete snapshot[key];
+  }
+  snapshot.character_sheet = sheet;
+  if (sheet.hpMax !== undefined) snapshot.max_hp = sheet.hpMax;
+  else if (!oldSheet && typeof prior.max_hp === "number") snapshot.max_hp = prior.max_hp;
+  else delete snapshot.max_hp;
+  if (sheet.personality !== undefined) snapshot.personality = sheet.personality;
+  const slots = spellSlotsForRulesSnapshot(sheet);
+  if (slots !== undefined && JSON.stringify(oldSheet?.spellSlots) !== JSON.stringify(sheet.spellSlots)) {
+    if (slots.length) snapshot.spellSlots = slots;
+    else delete snapshot.spellSlots;
+  }
+  if (sheet.hitDie && sheet.hitDiceTotal !== undefined &&
+      (sheet.hitDie !== oldSheet?.hitDie || sheet.hitDiceTotal !== oldSheet?.hitDiceTotal)) {
+    const hd = prior.hit_dice && typeof prior.hit_dice === "object" ? prior.hit_dice as Record<string, unknown> : null;
+    const spent = hd && typeof hd.total === "number" && typeof hd.current === "number" ? Math.max(0, hd.total - hd.current) : 0;
+    snapshot.hit_dice = { die: sheet.hitDie, total: sheet.hitDiceTotal, current: Math.max(0, sheet.hitDiceTotal - spent) };
+  }
+  if (params.trackedFeatures !== undefined) {
+    const features = sanitizeGmFeatures(params.trackedFeatures, prior.features);
+    if (!features) return { ok: false, error: "Capacità a usi non valide." };
+    // The editor only exposes entries with a name and an integer usesMax.
+    // Keep unrecognized legacy entries when replacing the editable entries.
+    const legacy = Array.isArray(prior.features) ? prior.features.filter((item: unknown) => {
+      if (!item || typeof item !== "object") return true;
+      const feature = item as Record<string, unknown>;
+      return typeof feature.name !== "string" || !feature.name.trim() ||
+        typeof feature.usesMax !== "number" || !Number.isInteger(feature.usesMax);
+    }) : [];
+    const combined = [...features, ...legacy];
+    if (combined.length) snapshot.features = combined;
+    else delete snapshot.features;
+  }
+  return { ok: true, snapshot };
+}
+
 export type LevelUpCharacterRow = {
   id?: string;
   campaign_id: string;

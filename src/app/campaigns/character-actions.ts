@@ -52,6 +52,7 @@ import {
   mergeRecomputedSnapshot,
   nextMonotonicTimestamp,
   prepareLongCharacterSheetPatch,
+  prepareCharacterEditorSnapshot,
   sanitizeGmFeatures,
   spellSlotsForRulesSnapshot,
   validateCharacterLevelAndSubclass,
@@ -626,10 +627,10 @@ export async function updateCharacter(
   const hitPointsRaw = (formData.get("hit_points") as string | null)?.trim() || "";
   const parsedArmorClass = armorClassRaw !== "" ? Number.parseInt(armorClassRaw, 10) : null;
   const parsedHitPoints = hitPointsRaw !== "" ? Number.parseInt(hitPointsRaw, 10) : null;
-  if (armorClassRaw !== "" && (Number.isNaN(parsedArmorClass as number) || (parsedArmorClass as number) < 0)) {
+  if (armorClassRaw !== "" && (!/^\d+$/.test(armorClassRaw) || !Number.isSafeInteger(parsedArmorClass) || (parsedArmorClass as number) > 1000)) {
     return { success: false, error: "CA non valida." };
   }
-  if (hitPointsRaw !== "" && (Number.isNaN(parsedHitPoints as number) || (parsedHitPoints as number) < 0)) {
+  if (hitPointsRaw !== "" && (!/^\d+$/.test(hitPointsRaw) || !Number.isSafeInteger(parsedHitPoints) || (parsedHitPoints as number) > 100000)) {
     return { success: false, error: "PF non validi." };
   }
 
@@ -677,6 +678,7 @@ export async function updateCharacter(
     .from("campaign_characters")
     .select("image_url, sheet_file_path, level, character_class, class_subclass, armor_class, hit_points, background, race_slug, subclass_slug, background_slug, rules_snapshot, updated_at")
     .eq("id", characterId)
+    .eq("campaign_id", campaignId)
     .single();
 
   if (fetchErr || !existing) return { success: false, error: "Personaggio non trovato." };
@@ -695,15 +697,53 @@ export async function updateCharacter(
     rules_snapshot?: unknown;
     updated_at: string;
   };
+  const editorRevision = formData.has("expected_updated_at") ? String(formData.get("expected_updated_at") ?? "") : null;
+  if (editorRevision !== null && (!Number.isFinite(Date.parse(editorRevision)) || editorRevision !== existingTyped.updated_at)) {
+    return { success: false, error: "Il personaggio è stato aggiornato da un altro dispositivo. Ricarica la scheda prima di salvare." };
+  }
+  if (editorRevision !== null && !["long", "quest", "oneshot"].includes(String(campaignRow?.type ?? ""))) {
+    return { success: false, error: "Editor non consentito per questa campagna." };
+  }
+  if (formData.has("character_sheet") && editorRevision === null) {
+    return { success: false, error: "Revisione della scheda mancante. Ricarica la pagina." };
+  }
+  let editorSheet: CharacterSheetV1 | null = null;
+  let editorFeatures: GmDefinedFeatureInput[] | undefined;
+  let currentHp: number | null | undefined;
+  if (editorRevision !== null) {
+    editorSheet = parseCharacterSheet(String(formData.get("character_sheet") ?? ""));
+    if (!editorSheet) return { success: false, error: "Dati della scheda non validi." };
+    if (formData.has("tracked_features")) {
+      try { editorFeatures = JSON.parse(String(formData.get("tracked_features"))); }
+      catch { return { success: false, error: "Capacità a usi non valide." }; }
+      if (!editorFeatures || !sanitizeGmFeatures(editorFeatures, [])) return { success: false, error: "Capacità a usi non valide." };
+    }
+    if (formData.has("hit_points_current")) {
+      const raw = String(formData.get("hit_points_current") ?? "").trim();
+      const max = editorSheet.hpMax ?? 100000;
+      if (raw && (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)) || Number(raw) > max)) {
+        return { success: false, error: "PF attuali non validi." };
+      }
+      currentHp = raw ? Number(raw) : null;
+    }
+  }
+  if (editorSheet?.hpMax !== undefined && (currentHp !== undefined || editorSheet.hpMax !== (existingTyped.rules_snapshot as { max_hp?: number; character_sheet?: { hpMax?: number } } | null)?.character_sheet?.hpMax)) {
+    const nextCurrent = currentHp === undefined ? (existing as { hit_points?: number | null }).hit_points : currentHp;
+    if (typeof nextCurrent === "number" && nextCurrent > editorSheet.hpMax) {
+      return { success: false, error: "I PF attuali superano i PF massimi. Correggi i PF attuali prima di salvare." };
+    }
+  }
   const characterClass = hasClassField ? characterClassFromForm : (existingTyped.character_class ?? null);
   const classSubclass = hasSubclassField ? classSubclassFromForm : (existingTyped.class_subclass ?? null);
   const armorClass = hasArmorClassField ? parsedArmorClass : (existingTyped.armor_class ?? null);
-  const race_slug = hasRaceField ? (raceBySlug(raceRaw) ? raceRaw : null) : (existingTyped.race_slug ?? null);
+  const race_slug = hasRaceField ? (raceBySlug(raceRaw) || raceRaw === existingTyped.race_slug ? raceRaw : null) : (existingTyped.race_slug ?? null);
   const subclass_slug = hasRaceField || hasSubraceField
-    ? normalizeSubraceForRace(race_slug, hasSubraceField ? formSlug(formData, "subclass_slug") : (existingTyped.subclass_slug ?? null))
+    ? (hasSubraceField && formSlug(formData, "subclass_slug") === existingTyped.subclass_slug && race_slug === existingTyped.race_slug
+      ? existingTyped.subclass_slug ?? null
+      : normalizeSubraceForRace(race_slug, hasSubraceField ? formSlug(formData, "subclass_slug") : (existingTyped.subclass_slug ?? null)))
     : (existingTyped.subclass_slug ?? null);
   const background_slug = hasBgSlugField
-    ? (backgroundBySlug(bgRaw) ? bgRaw : null)
+    ? (backgroundBySlug(bgRaw) || bgRaw === existingTyped.background_slug ? bgRaw : null)
     : (existingTyped.background_slug ?? null);
 
   const prevLevel = typeof existingTyped.level === "number" ? existingTyped.level : 1;
@@ -719,6 +759,50 @@ export async function updateCharacter(
   }
   const nextLevel = levelValidation.level;
 
+  const recomputedRulesSnapshot = await recomputeCharacterRulesSnapshot({
+    campaignId,
+    level: nextLevel,
+    characterClass,
+    classSubclass,
+    raceSlug: race_slug,
+    subclassSlug: subclass_slug,
+    backgroundSlug: background_slug,
+  });
+  let rules_snapshot = mergeRecomputedSnapshot(
+    recomputedRulesSnapshot,
+    existingTyped.rules_snapshot,
+  );
+  if (isCharacterSheetV1(rules_snapshot.character_sheet)) {
+    rules_snapshot.character_sheet = syncCharacterSheetWithRegistry(rules_snapshot.character_sheet, {
+      name,
+      character_class: characterClass,
+      class_subclass: classSubclass,
+      armor_class: armorClass,
+      level: nextLevel,
+    });
+  }
+
+
+  if (editorRevision !== null && editorSheet) {
+    const prepared = prepareCharacterEditorSnapshot({
+      previous: existingTyped.rules_snapshot, computed: recomputedRulesSnapshot, sheet: editorSheet,
+      registry: { name, characterClass, classSubclass, armorClass, level: nextLevel },
+      replaceRecovered: formData.get("replace_recovered") === "on", trackedFeatures: editorFeatures,
+    });
+    if (!prepared.ok) return { success: false, error: prepared.error };
+    rules_snapshot = prepared.snapshot as typeof rules_snapshot;
+  }
+
+  if ((imageFile instanceof File ? imageFile.size : 0) + (sheetFile instanceof File ? sheetFile.size : 0) > 4 * 1024 * 1024) {
+    return { success: false, error: "Avatar e PDF non devono superare 4 MB totali." };
+  }
+  if (sheetFile instanceof File && sheetFile.size > 0 && sheetFile.type !== "application/pdf") {
+    return { success: false, error: "La scheda tecnica deve essere un file PDF." };
+  }
+  if (sheetUrlFromFormRaw && !sheetUrlFromForm) return { success: false, error: "URL scheda non valido o non consentito." };
+  if (imageUrlFromFormRaw && imageUrlFromFormRaw.startsWith("http") && !imageUrlFromForm) {
+    return { success: false, error: "URL immagine non valido o non consentito." };
+  }
   let image_url: string | null = existing.image_url;
   if (removeImage) {
     image_url = null;
@@ -741,6 +825,7 @@ export async function updateCharacter(
     return { success: false, error: "URL immagine non valido o non consentito." };
   }
 
+  let newlyUploadedPath: string | null = null;
   let sheet_file_path: string | null = (existing as { sheet_file_path: string | null }).sheet_file_path;
   if (removeSheet) {
     sheet_file_path = null;
@@ -762,29 +847,7 @@ export async function updateCharacter(
       return { success: false, error: uploadErr.message ?? "Errore caricamento PDF." };
     }
     sheet_file_path = path;
-  }
-
-  const recomputedRulesSnapshot = await recomputeCharacterRulesSnapshot({
-    campaignId,
-    level: nextLevel,
-    characterClass,
-    classSubclass,
-    raceSlug: race_slug,
-    subclassSlug: subclass_slug,
-    backgroundSlug: background_slug,
-  });
-  const rules_snapshot = mergeRecomputedSnapshot(
-    recomputedRulesSnapshot,
-    existingTyped.rules_snapshot,
-  );
-  if (isCharacterSheetV1(rules_snapshot.character_sheet)) {
-    rules_snapshot.character_sheet = syncCharacterSheetWithRegistry(rules_snapshot.character_sheet, {
-      name,
-      character_class: characterClass,
-      class_subclass: classSubclass,
-      armor_class: armorClass,
-      level: nextLevel,
-    });
+    newlyUploadedPath = path;
   }
 
   const { data: row, error } = await supabase
@@ -795,7 +858,7 @@ export async function updateCharacter(
       character_class: characterClass,
       class_subclass: classSubclass,
       armor_class: armorClass,
-      ...(hasHitPointsField ? { hit_points: parsedHitPoints } : {}),
+      ...(editorRevision !== null ? (currentHp !== undefined ? { hit_points: currentHp } : {}) : hasHitPointsField ? { hit_points: parsedHitPoints } : {}),
       sheet_file_path,
       level: nextLevel,
       background: background === undefined ? (existingTyped.background ?? null) : background,
@@ -807,7 +870,8 @@ export async function updateCharacter(
       updated_at: nextMonotonicTimestamp(existing.updated_at),
     })
     .eq("id", characterId)
-    .eq("updated_at", existing.updated_at)
+    .eq("campaign_id", campaignId)
+    .eq("updated_at", editorRevision ?? existing.updated_at)
     .select(
       "id, campaign_id, name, image_url, character_class, class_subclass, armor_class, hit_points, current_xp, level, background, race_slug, subclass_slug, background_slug, rules_snapshot, assigned_to, coins_gp, coins_sp, coins_cp, created_at, updated_at"
     )
@@ -815,17 +879,13 @@ export async function updateCharacter(
 
   if (error) {
     console.error("[updateCharacter]", error);
-    const newlyUploadedPath = normalizeCharacterSheetStoragePath(sheet_file_path);
-    const oldPath = normalizeCharacterSheetStoragePath((existing as { sheet_file_path: string | null }).sheet_file_path);
-    if (newlyUploadedPath && newlyUploadedPath !== oldPath) {
+    if (newlyUploadedPath) {
       await supabase.storage.from(CHARACTER_SHEETS_BUCKET).remove([newlyUploadedPath]);
     }
     return { success: false, error: error.message ?? "Errore nell'aggiornamento." };
   }
   if (!row) {
-    const newlyUploadedPath = normalizeCharacterSheetStoragePath(sheet_file_path);
-    const oldPath = normalizeCharacterSheetStoragePath((existing as { sheet_file_path: string | null }).sheet_file_path);
-    if (newlyUploadedPath && newlyUploadedPath !== oldPath) {
+    if (newlyUploadedPath) {
       await supabase.storage.from(CHARACTER_SHEETS_BUCKET).remove([newlyUploadedPath]);
     }
     return { success: false, error: "Il personaggio è stato aggiornato da un altro dispositivo. Ricarica la scheda e riprova." };

@@ -94,7 +94,7 @@ export function characterDraftSections(sheet: CharacterSheetV1, features: GmDefi
   return sections;
 }
 
-export async function renderCharacterDraftPdf(sheet: CharacterSheetV1, story?: string, features: GmDefinedFeatureInput[] = []): Promise<Uint8Array> {
+export async function renderCharacterDraftPdf(sheet: CharacterSheetV1, story?: string, features: GmDefinedFeatureInput[] = [], currentHp?: number | null): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.setTitle("Scheda personaggio");
   const page = pdf.addPage([595.28, 841.89]);
@@ -148,6 +148,10 @@ export async function renderCharacterDraftPdf(sheet: CharacterSheetV1, story?: s
     text(label, x + 2, y + 1, 10, regular, 180);
     text(check ? `${signed(check.value)}${check.expertise ? " **" : check.proficient ? " *" : ""}` : "—", x + 205, y + 1, 10, bold, 50);
   });
+  if (currentHp != null) {
+    text("PF attuali", 34, 294, 11, bold);
+    text(currentHp, 110, 294, 10);
+  }
   text("Dadi Vita", 34, 272, 11, bold);
   text([sheet.hitDiceTotal, sheet.hitDie].filter(v => v !== undefined).join(" × ") || undefined, 110, 272, 10);
   text("Percezione passiva", 303, 272, 11, bold);

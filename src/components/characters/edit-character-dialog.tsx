@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import { ImageSourceField } from "@/components/ui/image-source-field";
 import { Textarea } from "@/components/ui/textarea";
 import { updateCharacter } from "@/app/campaigns/character-actions";
+import { CharacterEditorDialogContent } from "./create-character-dialog";
 import type { CampaignCharacterRow } from "@/app/campaigns/character-actions";
 import { resolveEffectiveCharacterFields } from "@/lib/character-sheet";
 import { CharacterBuildFormFields } from "@/components/characters/character-build-form-fields";
@@ -33,9 +34,11 @@ type EditCharacterDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   isLongCampaign?: boolean;
+  isTorneoCampaign?: boolean;
+  campaignType?: "long" | "quest" | "oneshot" | "torneo" | null;
 };
 
-export function EditCharacterDialog({
+function LegacyEditCharacterDialog({
   character,
   open,
   onOpenChange,
@@ -481,6 +484,21 @@ export function EditCharacterDialog({
             </Button>
           </DialogFooter>
         </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Torneo retains its restricted editor. Other formats share the creation editor. */
+export function EditCharacterDialog(props: EditCharacterDialogProps) {
+  const { character, open, onOpenChange, isLongCampaign, isTorneoCampaign, campaignType } = props;
+  if (isTorneoCampaign || campaignType === "torneo") return <LegacyEditCharacterDialog {...props} />;
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[min(94dvh,1000px)] w-[calc(100%-2rem)] max-w-3xl overflow-hidden border-barber-gold/40 bg-barber-dark text-barber-paper [&>div:last-child]:flex [&>div:last-child]:min-h-0 [&>div:last-child]:flex-col [&>div:last-child]:gap-3 [&>div:last-child]:overflow-hidden [&>div:last-child]:p-0">
+        {open && <CharacterEditorDialogContent key={character.id} campaignId={character.campaign_id}
+          campaignType={campaignType ?? (isLongCampaign ? "long" : null)} isLong={Boolean(isLongCampaign)}
+          character={character} onCancel={() => onOpenChange(false)} onCreated={() => onOpenChange(false)} />}
       </DialogContent>
     </Dialog>
   );

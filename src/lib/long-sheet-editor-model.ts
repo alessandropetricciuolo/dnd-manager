@@ -67,7 +67,7 @@ export function parseOptionalStrictInt(raw: string): { ok: true; value: number |
   return { ok: true, value: parsed };
 }
 
-function readExistingTrackedFeatures(rawSnapshot: unknown): GmDefinedFeatureInput[] {
+export function readExistingTrackedFeatures(rawSnapshot: unknown): GmDefinedFeatureInput[] {
   const snapshot = readCharacterSheetSnapshot(rawSnapshot);
   if (!Array.isArray(snapshot.features)) return [];
   return snapshot.features.flatMap((item, idx) => {

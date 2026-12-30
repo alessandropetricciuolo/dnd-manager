@@ -12,7 +12,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ImageSourceField } from "@/components/ui/image-source-field";
 import { NameGeneratorField } from "@/components/name-generator/name-generator-field";
-import { createCharacter } from "@/app/campaigns/character-actions";
+import { createCharacter, updateCharacter, type CampaignCharacterRow } from "@/app/campaigns/character-actions";
+import { createCharacterEditState } from "@/lib/character-editor-state";
 import { CharacterCreateBuildFields, type CharacterCreateBuild } from "./character-build-form-fields";
 import { CharacterDraftFields } from "./character-draft-fields";
 import { CharacterTextGenChat } from "./character-text-gen-chat";
@@ -80,23 +81,29 @@ export function CreateCharacterDialog({ campaignId, initialOpen = false, campaig
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[min(94dvh,1000px)] w-[calc(100%-2rem)] max-w-3xl overflow-hidden border-barber-gold/40 bg-barber-dark text-barber-paper [&>div:last-child]:flex [&>div:last-child]:min-h-0 [&>div:last-child]:flex-col [&>div:last-child]:gap-3 [&>div:last-child]:overflow-hidden [&>div:last-child]:p-0">
-        {open && <CreateCharacterEditor campaignId={campaignId} campaignType={campaignType} isLong={isLong}
+        {open && <CharacterEditorDialogContent campaignId={campaignId} campaignType={campaignType} isLong={isLong}
           onCancel={() => setOpen(false)} onCreated={() => setOpen(false)} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function CreateCharacterEditor({ campaignId, campaignType, isLong, onCancel, onCreated }: {
-  campaignId: string; campaignType?: Props["campaignType"]; isLong: boolean; onCancel: () => void; onCreated: () => void;
+export function CharacterEditorDialogContent({ campaignId, campaignType, isLong, character, onCancel, onCreated }: {
+  campaignId: string; campaignType?: Props["campaignType"]; isLong: boolean; character?: CampaignCharacterRow; onCancel: () => void; onCreated: () => void;
 }) {
   const router = useRouter();
-  const [build, setBuild] = useState<CharacterCreateBuild>(EMPTY_BUILD);
-  const [sheet, setSheet] = useState<CharacterSheetV1>(EMPTY_SHEET);
+  const [expectedUpdatedAt] = useState(character?.updated_at);
+  const [initial] = useState(() => character ? createCharacterEditState(character, isLong) : null);
+  const [build, setBuild] = useState<CharacterCreateBuild>(initial?.build ?? EMPTY_BUILD);
+  const [sheet, setSheet] = useState<CharacterSheetV1>(initial?.sheet ?? EMPTY_SHEET);
+  const [currentLevel, setLevel] = useState(initial?.level ?? 1);
+  const level = currentLevel;
+  const [currentHp, setCurrentHp] = useState(character?.hit_points == null ? "" : String(character.hit_points));
+  const [coins, setCoins] = useState({ gp: character?.coins_gp ?? 0, sp: character?.coins_sp ?? 0, cp: character?.coins_cp ?? 0 });
   const [manualEdited, setManualEdited] = useState(false);
   const [bonusSkills, setBonusSkills] = useState<SkillKey[] | null>(null);
-  const [trackedFeatures, setTrackedFeatures] = useState<GmDefinedFeatureInput[]>([]);
-  const [story, setStory] = useState("");
+  const [trackedFeatures, setTrackedFeatures] = useState<GmDefinedFeatureInput[]>(initial?.trackedFeatures ?? []);
+  const [story, setStory] = useState(character?.background ?? "");
   const [includeStory, setIncludeStory] = useState(true);
   const [storyDraft, setStoryDraft] = useState<CharacterAiStoryDraft | null>(null);
   const [storyLoading, setStoryLoading] = useState(false);
@@ -107,23 +114,32 @@ function CreateCharacterEditor({ campaignId, campaignType, isLong, onCancel, onC
   const [choicesPending, setChoicesPending] = useState(false);
   const [generated, setGenerated] = useState<GenerateSheetResult | null>(null);
   const [generatedSheetJson, setGeneratedSheetJson] = useState("");
-  const [format, setFormat] = useState<"v2" | "classic">("v2");
+  const [format, setFormat] = useState<"v2" | "classic" | "draft">(character ? "draft" : "v2");
   const [pdf, setPdf] = useState<{ file: File; signature: string; url: string } | null>(null);
-  const [attachment, setAttachment] = useState<"generated" | "file" | "link">("generated");
+  const [attachment, setAttachment] = useState<"current" | "none" | "generated" | "file" | "link">(character ? "current" : "generated");
   const formRef = useRef<HTMLFormElement>(null);
   const [externalFile, setExternalFile] = useState<File | null>(null);
   const [externalUrl, setExternalUrl] = useState("");
   const [pdfError, setPdfError] = useState("");
+  const [removeImage, setRemoveImage] = useState(false);
+  const [replacedRecovered, setReplacedRecovered] = useState(false);
+  const [keepCurrentPdf, setKeepCurrentPdf] = useState(false);
+  const [initialPrintSignature] = useState(() => JSON.stringify({
+    sheet: initial?.sheet, level: initial?.level, build: initial?.build,
+    trackedFeatures: initial?.trackedFeatures, story: character?.background ?? "", currentHp: character?.hit_points == null ? "" : String(character.hit_points),
+  }));
+  const currentPrintSignature = JSON.stringify({ sheet, level, build, trackedFeatures, story, currentHp });
+  const currentPdfStale = !!character?.sheet_url && currentPrintSignature !== initialPrintSignature;
   const canGenerate = isLong || campaignType === "quest" || campaignType === "oneshot";
-  const [mode, setMode] = useState<"manual" | "auto">(isLong ? "manual" : "auto");
+  const [mode, setMode] = useState<"manual" | "auto">(character || isLong ? "manual" : "auto");
   const name = sheet.characterName ?? "";
-  const signature = JSON.stringify({ sheet, trackedFeatures, bonusSkills, story: includeStory ? story : "", format, overrides, choicesPending });
+  const signature = JSON.stringify({ sheet, trackedFeatures, bonusSkills, story: includeStory ? story : "", format, overrides, choicesPending, level, build, currentHp });
   const pdfStale = !!pdf && pdf.signature !== signature;
   const mechanicalSheetJson = (value: CharacterSheetV1) => JSON.stringify({
     ...value, characterName: undefined, alignment: undefined, age: undefined, height: undefined, weight: undefined, sex: undefined,
   });
   const hasCustomSheet = !!generated && mechanicalSheetJson(sheet) !== mechanicalSheetJson(JSON.parse(generatedSheetJson) as CharacterSheetV1);
-  const isLoreBard = build.classLabel === "Bardo" && /sapienza/i.test(build.classSubclass) && (sheet.level ?? 1) >= 3;
+  const isLoreBard = build.classLabel === "Bardo" && /sapienza/i.test(build.classSubclass) && level >= 3;
   const availableBonusSkills = ALL_SKILL_KEYS.filter((key) => !generated?.sheet?.skills[key]?.proficient);
   const chosenBonusSkills = bonusSkills ?? availableBonusSkills.slice(0, 3);
 
@@ -167,20 +183,28 @@ function CreateCharacterEditor({ campaignId, campaignType, isLong, onCancel, onC
     const race = raceBySlug(next.raceSlug);
     const subrace = race?.subraces?.find((r) => r.slug === next.subraceSlug);
     const identity = {
-      raceLabel: race?.label || undefined, subraceLabel: subrace?.label || null,
-      classLabel: next.classLabel || undefined, classSubclass: next.classSubclass || null,
-      backgroundLabel: backgroundBySlug(next.backgroundSlug)?.label || undefined,
+      ...(next.raceSlug !== build.raceSlug || next.subraceSlug !== build.subraceSlug
+        ? { raceLabel: race?.label || undefined, subraceLabel: subrace?.label || null } : {}),
+      ...(next.classLabel !== build.classLabel ? { classLabel: next.classLabel || undefined } : {}),
+      ...(next.classSubclass !== build.classSubclass ? { classSubclass: next.classSubclass || null } : {}),
+      ...(next.backgroundSlug !== build.backgroundSlug ? { backgroundLabel: backgroundBySlug(next.backgroundSlug)?.label || undefined } : {}),
     };
-    if (generated) {
-      setSheet({ ...EMPTY_SHEET(), characterName: name, level: sheet.level ?? 1, alignment: sheet.alignment,
+    if (character) {
+      let nextSheet: CharacterSheetV1 = { ...sheet, ...identity };
+      if (next.classLabel !== build.classLabel && next.classLabel && sheet.source !== "recovered") {
+        nextSheet = applyClassDefaultSavingThrows(nextSheet, next.classLabel, level);
+      }
+      setSheet(nextSheet);
+    } else if (generated) {
+      setSheet({ ...EMPTY_SHEET(), characterName: name, level: level, alignment: sheet.alignment,
         age: sheet.age, height: sheet.height, weight: sheet.weight, sex: sheet.sex, ...identity });
     } else {
       let nextSheet: CharacterSheetV1 = { ...sheet, ...identity };
       if (next.classLabel !== build.classLabel && next.classLabel) {
-        nextSheet = applyClassDefaultSavingThrows(nextSheet, next.classLabel, sheet.level ?? 1);
+        nextSheet = applyClassDefaultSavingThrows(nextSheet, next.classLabel, level);
       }
       setSheet(deriveCharacterSheetRules(nextSheet, {
-        characterClass: next.classLabel || null, classSubclass: next.classSubclass || null, level: sheet.level ?? 1,
+        characterClass: next.classLabel || null, classSubclass: next.classSubclass || null, level: level,
       }));
     }
     setGenerated(null);
@@ -193,10 +217,21 @@ function CreateCharacterEditor({ campaignId, campaignType, isLong, onCancel, onC
     setPdfError("");
   }
 
-  function changeLevel(level: number) {
-    if (!Number.isInteger(level) || level < 1 || level > 20 || level === sheet.level) return;
-    if (generated && (hasCustomSheet || choicesPending) &&
+  function changeLevel(nextLevel: number) {
+    const level = nextLevel;
+    if (!Number.isInteger(level) || level < 1 || level > 20 || level === currentLevel) return;
+    if (!character && generated && (hasCustomSheet || choicesPending) &&
       !window.confirm("Cambiare livello richiede una nuova generazione. Vuoi sostituire le modifiche alla scheda?")) return;
+    setLevel(level);
+    if (sheet.source === "recovered") { setPdfError(""); return; }
+    if (character) {
+      setSheet(deriveCharacterSheetRules({ ...sheet, level }, {
+        characterClass: build.classLabel || null, classSubclass: build.classSubclass || null, level,
+      }));
+      setGenerated(null); setGeneratedSheetJson(""); setPreview(null); setOverrides(null); setChoicesPending(false);
+      setPdfError("");
+      return;
+    }
     setSheet(generated ? { ...EMPTY_SHEET(), characterName: name, raceLabel: sheet.raceLabel,
       subraceLabel: sheet.subraceLabel, classLabel: sheet.classLabel, classSubclass: sheet.classSubclass,
       backgroundLabel: sheet.backgroundLabel, alignment: sheet.alignment, age: sheet.age,
@@ -213,7 +248,7 @@ function CreateCharacterEditor({ campaignId, campaignType, isLong, onCancel, onC
     const fields: Record<string, string> = {
       characterName: name, raceSlug: build.raceSlug, subraceSlug: build.subraceSlug,
       classLabel: build.classLabel, classSubclass: build.classSubclass, backgroundSlug: build.backgroundSlug,
-      level: String(sheet.level ?? 1), alignment: sheet.alignment ?? "", age: sheet.age ?? "",
+      level: String(level), alignment: sheet.alignment ?? "", age: sheet.age ?? "",
       height: sheet.height ?? "", weight: sheet.weight ?? "", sex: sheet.sex ?? "",
       characterStory: story, includeBackgroundStoryInPdf: includeStory ? "1" : "",
     };
@@ -246,7 +281,8 @@ function CreateCharacterEditor({ campaignId, campaignType, isLong, onCancel, onC
     setGenerated(built);
     setManualEdited(false);
     setBonusSkills(null);
-    if (isLong) setTrackedFeatures([]);
+    if (isLong && !character) setTrackedFeatures([]);
+    if (sheet.source === "recovered") setReplacedRecovered(true);
     if (!useCurrentChoices) {
       setPreview(result.preview);
       setOverrides(nextOverrides ?? null);
@@ -258,7 +294,7 @@ function CreateCharacterEditor({ campaignId, campaignType, isLong, onCancel, onC
 
   async function runComplete(useCurrentChoices = false) {
     if (busyRef.current) return;
-    const manualData = manualEdited || (!generated && (sheet.armorClass != null || sheet.hpMax != null ||
+    const manualData = !!character || manualEdited || (!generated && (sheet.armorClass != null || sheet.hpMax != null ||
       Object.keys(sheet.abilities ?? {}).length > 0 || trackedFeatures.length > 0 ||
       (sheet.weaponRows?.length ?? 0) > 0 || (sheet.spells?.length ?? 0) > 0));
     if (((generated && (hasCustomSheet || choicesPending || bonusSkills !== null)) || manualData) &&
@@ -283,7 +319,7 @@ function CreateCharacterEditor({ campaignId, campaignType, isLong, onCancel, onC
       let printSheet = sheet;
       let printGenerated = generated;
       let printOverrides = overrides;
-      if (canGenerate && !isLong && !generated) {
+      if (canGenerate && !isLong && !generated && !character) {
         if (manualEdited && !window.confirm("Il completamento automatico sostituirà le statistiche inserite. Continuare?")) return;
         const completed = await completeBuild();
         if (!completed) return;
@@ -293,14 +329,14 @@ function CreateCharacterEditor({ campaignId, campaignType, isLong, onCancel, onC
       }
       if (choicesPending) throw new Error("Applica le scelte della scheda prima di generare il PDF.");
       let response: Response;
-      if (!isLong && canGenerate && printGenerated && (!generated || !hasCustomSheet) && !trackedFeatures.length) {
+      if ((!character || format !== "draft") && !isLong && canGenerate && printGenerated && (!generated || !hasCustomSheet) && !trackedFeatures.length) {
         const fd = generatorForm();
         if (printOverrides) fd.set("buildOverridesJson", JSON.stringify(printOverrides));
         if (format === "v2") {
           const input = Object.fromEntries([...fd.entries()].filter((entry): entry is [string, string] => typeof entry[1] === "string"));
           response = await fetch("/api/sheet-pdf-v2", {
             method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ input, bonusSkills: build.classLabel === "Bardo" && /sapienza/i.test(build.classSubclass) && (sheet.level ?? 1) >= 3
+            body: JSON.stringify({ input, bonusSkills: build.classLabel === "Bardo" && /sapienza/i.test(build.classSubclass) && level >= 3
               ? (bonusSkills ?? ALL_SKILL_KEYS.filter((key) => !printGenerated?.sheet?.skills[key]?.proficient).slice(0, 3))
               : printOverrides?.bonusSkills ?? [] }),
           });
@@ -321,9 +357,10 @@ function CreateCharacterEditor({ campaignId, campaignType, isLong, onCancel, onC
       } else {
         response = await fetch("/api/character-draft-pdf", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ campaignId, sheet: withBonusSkills({
+          body: JSON.stringify({ campaignId, ...(character ? { characterId: character.id,
+            currentHp: currentHp.trim() === "" ? null : Number(currentHp) } : {}), sheet: withBonusSkills({
             ...printSheet, characterName: name.trim(), classSubclass: build.classSubclass.trim() || null,
-          }), ...(isLong ? { trackedFeatures } : {}), story: includeStory ? story : "" }),
+          }), ...(isLong || character ? { trackedFeatures } : {}), story: includeStory ? story : "" }),
         });
       }
       if (!response.ok) {
@@ -332,7 +369,7 @@ function CreateCharacterEditor({ campaignId, campaignType, isLong, onCancel, onC
       }
       const blob = await response.blob();
       const file = new File([blob], `${name.trim().replace(/[^a-zA-Z0-9À-ÿ_-]+/g, "-") || "personaggio"}.pdf`, { type: "application/pdf" });
-      setPdf({ file, signature: JSON.stringify({ sheet: printSheet, trackedFeatures, bonusSkills, story: includeStory ? story : "", format, overrides: printOverrides, choicesPending: false }), url: URL.createObjectURL(blob) });
+      setPdf({ file, signature: JSON.stringify({ sheet: printSheet, trackedFeatures, bonusSkills, story: includeStory ? story : "", format, overrides: printOverrides, choicesPending: false, level, build, currentHp }), url: URL.createObjectURL(blob) });
       setAttachment("generated");
       toast.success("PDF pronto e allegato alla bozza.");
     } catch (error) {
@@ -346,14 +383,17 @@ function CreateCharacterEditor({ campaignId, campaignType, isLong, onCancel, onC
     if (busyRef.current) return;
     const fd = new FormData(event.currentTarget);
     if (!name.trim()) { openSection("create-identity"); toast.error("Il nome è obbligatorio."); return; }
-    if (!isLong && (sheet.level ?? 1) >= 3 && !build.classSubclass.trim()) {
+    if (!isLong && level >= 3 && !build.classSubclass.trim()) {
       openSection("create-identity"); toast.error("Dal livello 3 seleziona una sottoclasse."); return;
     }
     const image = fd.get("image");
     const hasImage = (image instanceof File && image.size > 0) || !!String(fd.get("image_url") ?? "").trim();
-    if (!isLong && !hasImage) { openSection("create-attachments"); toast.error("Inserisci un avatar."); return; }
+    if (!isLong && !character && !hasImage) { openSection("create-attachments"); toast.error("Inserisci un avatar."); return; }
     if (choicesPending && attachment === "generated") {
       openSection("create-build"); toast.error("Applica prima le scelte della scheda."); return;
+    }
+    if (character && attachment === "generated" && !pdf) {
+      openSection("create-attachments"); toast.error("Genera il PDF prima di allegarlo."); return;
     }
     if (attachment === "generated" && pdfStale) {
       openSection("create-attachments"); toast.error("Il PDF è superato. Genera una nuova versione."); return;
@@ -361,6 +401,8 @@ function CreateCharacterEditor({ campaignId, campaignType, isLong, onCancel, onC
     if (attachment === "file" && !externalFile) {
       openSection("create-attachments"); toast.error("Seleziona un PDF."); return;
     }
+    if (attachment === "current" && currentPdfStale && !keepCurrentPdf &&
+      !window.confirm("Il PDF attuale potrebbe non riflettere le modifiche. Vuoi mantenerlo comunque?")) return;
     if (attachment === "link" && !externalUrl.trim()) {
       openSection("create-attachments"); toast.error("Inserisci il link al PDF."); return;
     }
@@ -368,26 +410,38 @@ function CreateCharacterEditor({ campaignId, campaignType, isLong, onCancel, onC
     if ((image instanceof File ? image.size : 0) + (attachedFile?.size ?? 0) > MAX_TOTAL_BYTES) {
       openSection("create-attachments"); toast.error("Avatar e PDF non devono superare 4 MB totali."); return;
     }
-    fd.set("name", name.trim()); fd.set("level", String(sheet.level ?? 1));
+    fd.set("name", name.trim()); fd.set("level", String(level));
     fd.set("race_slug", build.raceSlug); fd.set("subclass_slug", build.subraceSlug);
     fd.set("character_class", build.classLabel); fd.set("class_subclass", build.classSubclass);
     fd.set("background_slug", build.backgroundSlug); fd.set("background", story);
     fd.set("armor_class", sheet.armorClass == null ? "" : String(sheet.armorClass));
-    fd.set("hit_points", sheet.hpMax == null ? "" : String(sheet.hpMax));
-    if (isLong || generated) {
+    if (!character) fd.set("hit_points", sheet.hpMax == null ? "" : String(sheet.hpMax));
+    else fd.delete("hit_points");
+    if (isLong || generated || character) {
       const normalizedSheet = withBonusSkills({ ...sheet, characterName: name.trim(), classSubclass: build.classSubclass.trim() || null });
       fd.set("character_sheet", JSON.stringify(normalizedSheet));
     }
-    if (isLong && trackedFeatures.length) fd.set("tracked_features", JSON.stringify(trackedFeatures));
+    if ((isLong || character) && (trackedFeatures.length || character) &&
+      (!character || JSON.stringify(trackedFeatures) !== JSON.stringify(initial?.trackedFeatures))) fd.set("tracked_features", JSON.stringify(trackedFeatures));
+    if (character) {
+      fd.set("expected_updated_at", expectedUpdatedAt ?? character.updated_at);
+      if (replacedRecovered) fd.set("replace_recovered", "on");
+      if (removeImage) fd.set("remove_image", "on");
+      if (currentHp !== (character.hit_points == null ? "" : String(character.hit_points))) fd.set("hit_points_current", currentHp);
+      if (isLong && (coins.gp !== (character.coins_gp ?? 0) || coins.sp !== (character.coins_sp ?? 0) || coins.cp !== (character.coins_cp ?? 0))) {
+        fd.set("coins_gp", String(coins.gp)); fd.set("coins_sp", String(coins.sp)); fd.set("coins_cp", String(coins.cp));
+      }
+    }
     fd.delete("sheet"); fd.delete("sheet_url");
     if (attachedFile) fd.set("sheet", attachedFile);
     if (attachment === "link") fd.set("sheet_url", externalUrl.trim());
+    if (attachment === "none") fd.set("remove_sheet", "on");
     busyRef.current = true; setBusy(true);
     try {
-      const result = await createCharacter(campaignId, fd);
+      const result = character ? await updateCharacter(character.id, campaignId, fd) : await createCharacter(campaignId, fd);
       if (!result.success) { toast.error(result.error); return; }
-      toast.success("Personaggio creato."); onCreated(); router.refresh();
-    } catch { toast.error("Errore durante la creazione."); }
+      toast.success(character ? "Personaggio aggiornato." : "Personaggio creato."); onCreated(); router.refresh();
+    } catch { toast.error(character ? "Errore durante l’aggiornamento." : "Errore durante la creazione."); }
     finally { busyRef.current = false; setBusy(false); }
   }
 
@@ -401,9 +455,9 @@ function CreateCharacterEditor({ campaignId, campaignType, isLong, onCancel, onC
   return (
     <>
       <DialogHeader className="shrink-0 px-5 pt-5 pr-12">
-        <DialogTitle>Nuovo personaggio</DialogTitle>
+        <DialogTitle>{character ? "Modifica personaggio" : "Nuovo personaggio"}</DialogTitle>
         <DialogDescription className="text-barber-paper/70">
-          Prepara la scheda nella stessa finestra. Potrai assegnare il personaggio dalla griglia.
+          {character ? "Modifica la scheda e aggiorna il PDF nella stessa finestra." : "Prepara la scheda nella stessa finestra. Potrai assegnare il personaggio dalla griglia."}
         </DialogDescription>
       </DialogHeader>
       <form ref={formRef} onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
@@ -426,17 +480,23 @@ function CreateCharacterEditor({ campaignId, campaignType, isLong, onCancel, onC
               </Button>
             </div>
           )}
-          <Section title="Identità e regole" summary={[name || "Nome da inserire", build.classLabel, `Livello ${sheet.level ?? 1}`].filter(Boolean).join(" · ")} initialOpen sectionId="create-identity">
+          <Section title="Identità e regole" summary={[name || "Nome da inserire", build.classLabel, `Livello ${level}`].filter(Boolean).join(" · ")} initialOpen sectionId="create-identity">
             <NameGeneratorField id="char-name" name="name" value={name} onChange={(v) => updateSheet({ ...sheet, characterName: v })}
               kind="character" campaignId={campaignId} label="Nome" placeholder="Es. Aelar il Saggio" required disabled={busy}
               inputClassName={FIELD_CLASS} />
-            <CharacterCreateBuildFields value={build} onChange={changeBuild} disabled={busy} afterBackground={
+            <CharacterCreateBuildFields value={build} onChange={changeBuild} disabled={busy} allowCustomClass={!!character} afterBackground={
               <div className="space-y-1.5">
                 <Label htmlFor="char-level">Livello</Label>
-                <Input id="char-level" name="level" type="number" min={1} max={20} value={sheet.level ?? 1} disabled={busy}
+                <Input id="char-level" name="level" type="number" min={1} max={20} value={level} disabled={busy}
                   onChange={(e) => changeLevel(Number(e.target.value))} className={FIELD_CLASS} />
               </div>
             } />
+            {character && !raceBySlug(build.raceSlug) && <label className="block space-y-1 text-sm">Razza personalizzata
+              <Input value={sheet.raceLabel ?? ""} disabled={busy} onChange={(e) => updateSheet({ ...sheet, raceLabel: e.target.value })} className={FIELD_CLASS} />
+            </label>}
+            {character && !backgroundBySlug(build.backgroundSlug) && <label className="block space-y-1 text-sm">Background personalizzato
+              <Input value={sheet.backgroundLabel ?? ""} disabled={busy} onChange={(e) => updateSheet({ ...sheet, backgroundLabel: e.target.value })} className={FIELD_CLASS} />
+            </label>}
             <details className="rounded-lg border border-barber-gold/20 p-3">
               <summary className="cursor-pointer text-sm text-barber-gold">Caratteristiche fisiche e allineamento</summary>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -450,9 +510,12 @@ function CreateCharacterEditor({ campaignId, campaignType, isLong, onCancel, onC
             </div>
             </details>
           </Section>
+          {initial?.hasRecoveredLevelMismatch && <p role="note" className="rounded border border-amber-400/50 p-3 text-sm text-amber-100">
+            Il PDF recuperato indica livello {initial.recoveredPdfLevel}; il registro indica {level}. I livelli restano separati finché non sostituisci la scheda.
+          </p>}
           {canGenerate && preview && (
             <Section title="Scelte della scheda" summary={generated ? "Scheda completata, scelte modificabili" : "Completa le scelte di classe e le competenze"} sectionId="create-build">
-              {preview && <SheetBuildChoicesPanel key={JSON.stringify(preview)} preview={preview} level={sheet.level ?? 1} disabled={busy}
+              {preview && <SheetBuildChoicesPanel key={JSON.stringify(preview)} preview={preview} level={level} disabled={busy}
                 onChange={(_slots, value) => { setOverrides(value); setChoicesPending(true); }} />}
               {isLoreBard && generated && !isLong && (
                 <div className="space-y-2">
@@ -475,17 +538,28 @@ function CreateCharacterEditor({ campaignId, campaignType, isLong, onCancel, onC
               {choicesPending && <Button type="button" disabled={busy} onClick={() => runComplete(true)}>Applica scelte</Button>}
             </Section>
           )}
-          {(isLong && mode === "manual" || generated) && (
+          {(character || isLong && mode === "manual" || generated) && (
             <div id="create-draft-fields">
               <CharacterDraftFields sheet={sheet} onChange={updateMechanics} disabled={busy}
-                trackedFeatures={isLong ? trackedFeatures : undefined}
-                onTrackedFeaturesChange={isLong ? (features) => {
+                trackedFeatures={isLong || character ? trackedFeatures : undefined}
+                onTrackedFeaturesChange={isLong || character ? (features) => {
                   setManualEdited(true); if (generated) setMode("manual"); setTrackedFeatures(features);
                 } : undefined} />
             </div>
           )}
           {(
             <Section title="Statistiche di combattimento" summary={`CA ${sheet.armorClass ?? "—"} · PF ${sheet.hpMax ?? "—"}`} sectionId="create-combat">
+              {character && <div className="space-y-1.5"><Label htmlFor="char-current-hp">PF attuali</Label>
+                <Input id="char-current-hp" type="number" min={0} value={currentHp} disabled={busy} className={FIELD_CLASS}
+                  onChange={(e) => setCurrentHp(e.target.value)} />
+              </div>}
+              {character && isLong && <div className="grid grid-cols-3 gap-3">
+                {(["gp", "sp", "cp"] as const).map((key) => <label key={key} className="space-y-1 text-sm">
+                  {({ gp: "Oro", sp: "Argento", cp: "Rame" })[key]}
+                  <Input type="number" min={0} value={coins[key]} disabled={busy} className={FIELD_CLASS}
+                    onChange={(e) => setCoins({ ...coins, [key]: Number(e.target.value) })} />
+                </label>)}
+              </div>}
               <div className="grid grid-cols-2 gap-3">
                 {([["armorClass", "CA"], ["hpMax", "PF massimi"]] as const).map(([key, label]) => (
                   <div key={key} className="space-y-1.5"><Label htmlFor={key}>{label}</Label>
@@ -513,29 +587,37 @@ function CreateCharacterEditor({ campaignId, campaignType, isLong, onCancel, onC
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={includeStory} disabled={busy}
               onChange={(e) => setIncludeStory(e.target.checked)} /> Includi storia nel PDF</label>
           </Section>
-          <Section title="Avatar e PDF" initialOpen summary={attachment === "generated" && pdf ? pdfStale ? "PDF da aggiornare" : "PDF generato allegato" : attachment === "file" ? "File esterno" : attachment === "link" ? "Link esterno" : "Allegato facoltativo"} sectionId="create-attachments">
-            <ImageSourceField fileInputName="image" urlFieldName="image_url" label="Avatar" required={!isLong}
-              disabled={busy} previewClassName="aspect-[200/280] w-32" />
+          <Section title="Avatar e PDF" initialOpen summary={attachment === "generated" && pdf ? pdfStale ? "PDF da aggiornare" : "PDF generato allegato" : attachment === "file" ? "File esterno" : attachment === "link" ? "Link esterno" : attachment === "current" ? (character?.sheet_url ? "PDF attuale" : "Nessun PDF attuale") : attachment === "none" ? "Nessun PDF" : "Allegato facoltativo"} sectionId="create-attachments">
+            <ImageSourceField fileInputName="image" urlFieldName="image_url" label="Avatar" required={!isLong && !character}
+              disabled={busy} previewUrl={removeImage ? undefined : character?.image_url} previewClassName="aspect-[200/280] w-32" />
+            {character?.image_url && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={removeImage}
+              onChange={(e) => setRemoveImage(e.target.checked)} /> Rimuovi immagine attuale</label>}
             <div className="space-y-2">
               <Label>Allegato PDF</Label>
               <div className="flex flex-wrap gap-2">
-                {([["generated", "Generato"], ["file", "Carica file"], ["link", "Link esterno"]] as const).map(([v, label]) => (
+                {(character ? [["current", "Attuale"], ["none", "Nessun PDF"], ["generated", "Generato"], ["file", "Carica file"], ["link", "Link esterno"]] as const
+                  : [["generated", "Generato"], ["file", "Carica file"], ["link", "Link esterno"]] as const).map(([v, label]) => (
                   <Button key={v} type="button" variant="outline" size="sm" disabled={busy} onClick={() => setAttachment(v)}
                     className={attachment === v ? "border-barber-gold bg-barber-gold/15 text-barber-gold" : "border-barber-gold/30"}>{label}</Button>
                 ))}
               </div>
+              {attachment === "current" && character?.sheet_url && <div className="space-y-2 text-sm">
+                <a href={character.sheet_url} target="_blank" rel="noopener noreferrer" className="text-barber-gold underline">Apri PDF attuale</a>
+                {currentPdfStale && <label className="flex items-center gap-2 text-amber-200"><input type="checkbox" checked={keepCurrentPdf}
+                  onChange={(e) => setKeepCurrentPdf(e.target.checked)} /> Mantieni il PDF attuale anche se superato</label>}
+              </div>}
               {attachment === "file" && <Input type="file" accept="application/pdf" disabled={busy}
                 onChange={(e) => setExternalFile(e.target.files?.[0] ?? null)} className={FIELD_CLASS} />}
               {attachment === "link" && <Input type="url" value={externalUrl} onChange={(e) => setExternalUrl(e.target.value)}
                 placeholder="https://…" disabled={busy} className={FIELD_CLASS} />}
-              {attachment === "generated" && canGenerate && !isLong && !hasCustomSheet && <label className="flex items-center gap-2 text-sm">
+              {attachment === "generated" && canGenerate && !isLong && !hasCustomSheet && (!character || generated) && <label className="flex items-center gap-2 text-sm">
                 Formato
-                <select value={format} onChange={(e) => setFormat(e.target.value as "v2" | "classic")} disabled={busy}
+                <select value={format} onChange={(e) => setFormat(e.target.value as "v2" | "classic" | "draft")} disabled={busy}
                   className="rounded border border-barber-gold/30 bg-barber-dark p-1.5">
-                  <option value="v2">V2</option><option value="classic">Classico</option>
+                  {character && <option value="draft">Scheda corrente</option>}<option value="v2">V2</option><option value="classic">Classico</option>
                 </select>
               </label>}
-              {attachment === "generated" && (isLong || hasCustomSheet) && (
+              {attachment === "generated" && (isLong || hasCustomSheet || character) && (
                 <p className="text-xs text-barber-paper/70">Stampa della scheda personalizzata</p>
               )}
               {attachment === "generated" && pdf && (
@@ -553,9 +635,9 @@ function CreateCharacterEditor({ campaignId, campaignType, isLong, onCancel, onC
         <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-barber-gold/25 bg-barber-dark px-5 py-3">
           <Button type="button" variant="outline" disabled={busy} onClick={onCancel} className="border-barber-gold/40">Annulla</Button>
           {(isLong || canGenerate) && <Button type="button" variant="outline" disabled={busy} onClick={generatePdf}
-            className="border-barber-gold/40 text-barber-gold"><FileText className="mr-2 h-4 w-4" /> {pdfStale ? "Rigenera PDF" : "Genera PDF"}</Button>}
+            className="border-barber-gold/40 text-barber-gold"><FileText className="mr-2 h-4 w-4" /> {pdfStale || currentPdfStale || character ? "Rigenera PDF" : "Genera PDF"}</Button>}
           <Button type="submit" disabled={busy} className="bg-barber-red text-barber-paper hover:bg-barber-red/90">
-            {busy ? "Operazione in corso…" : "Crea personaggio"}
+            {busy ? "Operazione in corso…" : character ? "Salva modifiche" : "Crea personaggio"}
           </Button>
         </div>
       </form>

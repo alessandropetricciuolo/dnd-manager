@@ -52,7 +52,7 @@ import { backgroundBySlug, backgroundRulesTooltipPrefix, raceBySlug } from "@/li
 import { sanitizeRaceTraitsMarkdown } from "@/lib/race-traits-sanitizer";
 import { isImageSourceOptimizable } from "@/lib/is-image-optimizable";
 import { CharacterSheetPanel } from "./character-sheet-panel";
-import { LongCharacterSheetEditor } from "./long-character-sheet-editor";
+
 
 const PLACEHOLDER_AVATAR = "https://placehold.co/200x280/1c1917/fbbf24/png?text=PG";
 
@@ -61,6 +61,7 @@ type CharacterCardGmProps = {
   eligiblePlayers: EligiblePlayer[];
   isLongCampaign?: boolean;
   isTorneoCampaign?: boolean;
+  campaignType?: "long" | "quest" | "oneshot" | "torneo" | null;
   autoOpenEdit?: boolean;
 };
 
@@ -284,6 +285,7 @@ export function CharacterCardGm({
   eligiblePlayers,
   isLongCampaign,
   isTorneoCampaign = false,
+  campaignType,
   autoOpenEdit = false,
 }: CharacterCardGmProps) {
   const router = useRouter();
@@ -294,7 +296,7 @@ export function CharacterCardGm({
   const [editOpen, setEditOpen] = useState(false);
   const [contentAccessOpen, setContentAccessOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [sheetEditorOpen, setSheetEditorOpen] = useState(false);
+
   const [imgError, setImgError] = useState(false);
   const [forceImagesUnoptimized, setForceImagesUnoptimized] = useState(false);
   const [sheetImgError, setSheetImgError] = useState(false);
@@ -638,7 +640,7 @@ export function CharacterCardGm({
                 <SheetDescription className="text-barber-paper/65">
                   Scheda, avanzamento e risorse del personaggio.
                 </SheetDescription>
-                {isLongCampaign ? <Button type="button" size="sm" className="mt-2 w-fit bg-barber-red text-barber-paper" onClick={() => setSheetEditorOpen(true)}>Compila / modifica scheda Long</Button> : null}
+                {isLongCampaign ? <Button type="button" size="sm" className="mt-2 w-fit bg-barber-red text-barber-paper" onClick={() => setEditOpen(true)}>Compila / modifica scheda Long</Button> : null}
               </SheetHeader>
               <div className="mt-4 shrink-0 space-y-4 border-b border-barber-gold/25 pb-4">
                 <div className="relative mx-auto aspect-[4/5] w-full max-w-[220px] overflow-hidden rounded-lg bg-barber-dark ring-1 ring-barber-gold/30">
@@ -703,9 +705,11 @@ export function CharacterCardGm({
             open={editOpen}
             onOpenChange={setEditOpen}
             isLongCampaign={Boolean(isLongCampaign)}
+            campaignType={campaignType}
+            isTorneoCampaign={isTorneoCampaign}
           />
         )}
-        {isLongCampaign && <LongCharacterSheetEditor character={character} open={sheetEditorOpen} onOpenChange={setSheetEditorOpen} />}
+
       </>
     );
   }
@@ -828,7 +832,7 @@ export function CharacterCardGm({
                 <SheetHeader className="shrink-0 space-y-1 border-b border-barber-gold/20 pb-3 text-left">
                   <SheetTitle className="font-cinzel text-lg font-bold text-gold-relief">Dossier Personaggio — {character.name}</SheetTitle>
                   <SheetDescription className="text-barber-paper/65">Scheda completa, contenuti e risorse del personaggio.</SheetDescription>
-                  {isLongCampaign ? <Button type="button" size="sm" className="mt-2 w-fit bg-barber-red text-barber-paper" onClick={() => setSheetEditorOpen(true)}>Compila / modifica scheda Long</Button> : null}
+                  {isLongCampaign ? <Button type="button" size="sm" className="mt-2 w-fit bg-barber-red text-barber-paper" onClick={() => setEditOpen(true)}>Compila / modifica scheda Long</Button> : null}
                 </SheetHeader>
                 <div className="mt-4 space-y-4 border-b border-barber-gold/25 pb-4">
                   <div className="relative mx-auto aspect-[4/5] w-full max-w-[220px] overflow-hidden rounded-lg bg-barber-dark ring-1 ring-barber-gold/30">
@@ -884,9 +888,11 @@ export function CharacterCardGm({
           open={editOpen}
           onOpenChange={setEditOpen}
           isLongCampaign={Boolean(isLongCampaign)}
+          campaignType={campaignType}
+          isTorneoCampaign={isTorneoCampaign}
         />
       )}
-      {isLongCampaign && <LongCharacterSheetEditor character={character} open={sheetEditorOpen} onOpenChange={setSheetEditorOpen} />}
+
     </>
   );
 }
