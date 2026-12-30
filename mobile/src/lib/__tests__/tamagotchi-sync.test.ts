@@ -18,6 +18,9 @@ import {
   classifyHttpStatus,
   enqueueAndFlushMutation,
   readPendingQueue,
+  readServerSnapshot,
+  resurrectOnServer,
+  type TamagotchiResurrectionTransport,
   syncTamagotchiState,
   writePendingQueue,
   writeServerSnapshot,
@@ -29,6 +32,7 @@ import {
   processTamagotchiPostMutation,
   type TamagotchiCasStore,
 } from '../tamagotchi-mutation-processor';
+import { getTavernLife } from '../tavern-life';
 
 function createMemoryStorage(opts?: { failNextQueueWrite?: boolean }): TamagotchiStorageAdapter & {
   data: Map<string, string>;
@@ -63,6 +67,9 @@ class InMemoryServerBackend {
   forceOneCasConflict = false;
   postDelayMs = 0;
   postCalls = 0;
+  deathActiveSince: string | null = null;
+  /** Server time sent with the answers; unset like a server without the field. */
+  serverNow: string | undefined;
 
   constructor(initialState: TamagotchiState | null) {
     this.rawState = initialState ? JSON.parse(JSON.stringify(initialState)) : null;
@@ -100,6 +107,8 @@ class InMemoryServerBackend {
           state: applyTamagotchiDecay(canonical, nowIso),
           canonicalState: canonical,
           lowpolyAvatarUrl: this.lowpolyAvatarUrl,
+          deathActiveSince: this.deathActiveSince,
+          serverNow: this.serverNow,
         };
       },
       postMutation: async (_characterId, mutation: PendingTamagotchiMutation) => {
@@ -165,6 +174,7 @@ class InMemoryServerBackend {
           parsed,
           store: this.createCasStore(),
           serverNowIso: getNowIso(),
+          deathActiveSince: this.deathActiveSince,
         });
 
         if (mode === 'lost_response') {
@@ -187,6 +197,48 @@ class InMemoryServerBackend {
           ...(res.body.before !== undefined ? { before: res.body.before } : {}),
           ...(res.body.after !== undefined ? { after: res.body.after } : {}),
           ...(res.body.trophyUnlocked !== undefined ? { trophyUnlocked: res.body.trophyUnlocked } : {}),
+          deathActiveSince: this.deathActiveSince,
+          serverNow: this.serverNow,
+        };
+      },
+    };
+  }
+
+  createResurrectionTransport(getNowIso: () => string): TamagotchiResurrectionTransport {
+    return {
+      ...this.createTransport(getNowIso),
+      resurrect: async (_characterId, mutationId) => {
+        this.postCalls += 1;
+        const mode = this.failNextPostWith;
+        this.failNextPostWith = null;
+        if (mode === 'network') {
+          return { ok: false, errorKind: 'retryable', status: 0, errorCode: 'network_error' };
+        }
+        const parsed = parseTamagotchiPostBody({ kind: 'resurrect', mutationId });
+        assert.ok(parsed);
+        const res = await processTamagotchiPostMutation({
+          initialRawState: this.rawState ? JSON.parse(JSON.stringify(this.rawState)) : null,
+          characterName: this.characterName,
+          lowpolyAvatarUrl: this.lowpolyAvatarUrl,
+          parsed,
+          store: this.createCasStore(),
+          serverNowIso: getNowIso(),
+          deathActiveSince: this.deathActiveSince,
+        });
+        assert.equal(res.status, 200);
+        if (mode === 'lost_response' || res.status !== 200) {
+          return { ok: false, errorKind: 'retryable', status: 0, errorCode: 'network_timeout' };
+        }
+        return {
+          ok: true,
+          state: res.body.state,
+          canonicalState: res.body.canonicalState,
+          applied: res.body.applied,
+          cooldownRemainingMs: 0,
+          message: res.body.message,
+          lowpolyAvatarUrl: res.body.lowpolyAvatarUrl,
+          deathActiveSince: this.deathActiveSince,
+          serverNow: this.serverNow,
         };
       },
     };
@@ -1144,5 +1196,303 @@ describe('Care mini-game rewards (care_game_reward): +8/+12, cap 100, independen
     assert.equal(replay.serverState?.interactionsCount, 1);
     assert.equal(replay.serverState?.innkeeperTrophyUnlockedAt, t0);
     assert.equal(replay.serverState?.lastCareGameRewardByStat?.happiness, t0);
+  });
+});
+
+describe('Morte del PG in Taverna: copia locale, coda e resurrezione', () => {
+  const t0 = '2027-01-01T00:00:00.000Z';
+  const active = '2026-12-01T00:00:00.000Z';
+  const hours = (h: number) => new Date(Date.parse(t0) + h * 3_600_000).toISOString();
+  const empty = (): TamagotchiState => ({
+    ...createInitialTamagotchiState(t0),
+    hunger: 0,
+    happiness: 0,
+    energy: 0,
+    hygiene: 0,
+    dyingSince: t0,
+  });
+  const scope = { userId: 'user-1', characterId: 'char-1', characterName: 'Eldrin' };
+  const offline: TamagotchiTransport = {
+    getState: async () => ({ ok: false, errorKind: 'retryable', status: 0 }),
+    postMutation: async () => ({ ok: false, errorKind: 'retryable', status: 0 }),
+  };
+  const queued = (mutationId: string, occurredAt: string): PendingTamagotchiMutation => ({
+    mutationId,
+    payload: { kind: 'action', action: 'feed' },
+    occurredAt,
+    enqueuedAt: occurredAt,
+    attempts: 0,
+  });
+
+  function setup(initial: TamagotchiState, nowIso: string) {
+    const storage = createMemoryStorage();
+    const backend = new InMemoryServerBackend(initial);
+    backend.deathActiveSince = active;
+    const transport = backend.createResurrectionTransport(() => nowIso);
+    return { storage, backend, transport, params: { ...scope, storage, transport, nowIso } };
+  }
+
+  it('salva deathActiveSince nella copia locale e lo conserva senza rete', async () => {
+    const { storage, params } = setup(empty(), hours(10));
+    const online = await syncTamagotchiState(params);
+    assert.equal(online.deathActiveSince, active);
+    assert.equal((await readServerSnapshot(storage, 'user-1', 'char-1'))?.deathActiveSince, active);
+
+    const later = await syncTamagotchiState({ ...params, transport: offline, nowIso: hours(50) });
+    assert.equal(later.deathActiveSince, active);
+    assert.equal(getTavernLife(later.lifeState, later.deathActiveSince, hours(50)).status, 'dead');
+  });
+
+  it('un server senza il campo lascia la funzione spenta', async () => {
+    const { storage, backend, params } = setup(empty(), hours(100));
+    backend.deathActiveSince = null;
+    const result = await syncTamagotchiState(params);
+    assert.equal(result.deathActiveSince, null);
+    assert.equal((await readServerSnapshot(storage, 'user-1', 'char-1'))?.deathActiveSince, null);
+  });
+
+  it('lo stato di vita parte dal salvataggio canonico, senza calo a ogni lettura', async () => {
+    const full = createInitialTamagotchiState(t0);
+    const { params } = setup(full, hours(10));
+    const result = await syncTamagotchiState(params);
+    assert.equal(result.lifeState.lastUpdatedAt, t0);
+    assert.equal(result.lifeState.hunger, full.hunger);
+    assert.ok(result.projectedState.hunger < full.hunger);
+  });
+
+  it('senza rete, una cura su PG morto non cambia lo stato e non entra in coda', async () => {
+    const { storage, params } = setup(empty(), hours(10));
+    await syncTamagotchiState(params);
+
+    const result = await enqueueAndFlushMutation({
+      ...params,
+      transport: offline,
+      nowIso: hours(60),
+      payload: { kind: 'action', action: 'feed' },
+    });
+    assert.equal(result.applied, false);
+    assert.match(result.message, /Eldrin è morto/);
+    assert.equal(result.projectedState.hunger, 0);
+    assert.equal(result.pendingCount, 0);
+    assert.deepEqual(await readPendingQueue(storage, 'user-1', 'char-1'), []);
+  });
+
+  it('una cura fatta senza rete prima della morte salva il PG anche se inviata dopo', async () => {
+    const { params } = setup(empty(), hours(10));
+    await syncTamagotchiState(params);
+    const cure = await enqueueAndFlushMutation({
+      ...params,
+      transport: offline,
+      nowIso: hours(40),
+      payload: { kind: 'action', action: 'feed' },
+    });
+    assert.equal(cure.applied, true);
+    assert.equal(cure.lifeState.dyingSince, undefined);
+    // The cure restarts the countdown: at the old time of death the PG is only dying again.
+    assert.equal(getTavernLife(cure.lifeState, cure.deathActiveSince, hours(50)).status, 'dying');
+  });
+
+  it('non riapplica in locale le azioni in coda precedenti alla nuova vita', async () => {
+    const reborn: TamagotchiState = {
+      ...createInitialTamagotchiState(hours(100)),
+      hunger: 50,
+      bornAt: hours(100),
+      deaths: 1,
+    };
+    const { storage, params } = setup(reborn, hours(100));
+    await syncTamagotchiState(params);
+    await writePendingQueue(storage, 'user-1', 'char-1', [queued('old-life', hours(30))]);
+
+    const result = await syncTamagotchiState({ ...params, transport: offline, nowIso: hours(100) });
+    assert.equal(result.pendingCount, 1);
+    assert.equal(result.lifeState.hunger, 50);
+    assert.equal(result.projectedState.hunger, 50);
+    assert.equal(result.projectedState.interactionsCount, 0);
+  });
+
+  it('un premio rifiutato dal server non mostra barre né trofei', async () => {
+    const { storage, params } = setup(empty(), hours(60));
+    // Stale local copy: the phone does not know yet that the feature is on.
+    await writeServerSnapshot(storage, 'user-1', 'char-1', {
+      state: empty(),
+      lowpolyAvatarUrl: null,
+      syncedAt: t0,
+    });
+    const result = await enqueueAndFlushMutation({
+      ...params,
+      payload: { kind: 'care_game_reward', stat: 'happiness', excellent: true },
+    });
+    assert.equal(result.applied, false);
+    assert.match(result.message, /Eldrin è morto/);
+    assert.equal(result.before, undefined);
+    assert.equal(result.after, undefined);
+    assert.equal(result.trophyUnlocked, false);
+    assert.equal(result.deathActiveSince, active);
+  });
+
+  it('il rito invia prima la coda, poi riporta in vita e salva la nuova copia', async () => {
+    const { storage, backend, params } = setup(empty(), hours(60));
+    await syncTamagotchiState(params);
+    await writePendingQueue(storage, 'user-1', 'char-1', [queued('late-cure', hours(55))]);
+
+    const result = await resurrectOnServer(params);
+    assert.equal(result.applied, true);
+    assert.equal(result.lifeState.deaths, 1);
+    assert.equal(result.lifeState.hunger, 50);
+    assert.equal(result.pendingCount, 0);
+    assert.equal(backend.postCalls, 2);
+    assert.equal((await readServerSnapshot(storage, 'user-1', 'char-1'))?.state.bornAt, hours(60));
+
+    const again = await resurrectOnServer(params);
+    assert.equal(again.applied, false);
+    assert.match(again.message, /è vivo/);
+    assert.equal(again.lifeState.deaths, 1);
+  });
+
+  it('senza rete il rito non si compie e non entra in coda', async () => {
+    const { storage, params } = setup(empty(), hours(60));
+    await syncTamagotchiState(params);
+    const result = await resurrectOnServer({
+      ...params,
+      transport: { ...offline, resurrect: async () => ({ ok: false, errorKind: 'retryable', status: 0 }) },
+    });
+    assert.equal(result.applied, false);
+    assert.match(result.message, /connessione/);
+    assert.equal(result.lifeState.deaths, undefined);
+    assert.deepEqual(await readPendingQueue(storage, 'user-1', 'char-1'), []);
+  });
+
+  it('se la coda non parte il rito non viene nemmeno tentato', async () => {
+    const { storage, backend, params } = setup(empty(), hours(60));
+    await syncTamagotchiState(params);
+    await writePendingQueue(storage, 'user-1', 'char-1', [queued('stuck', hours(10))]);
+    backend.failNextPostWith = 'network';
+    const result = await resurrectOnServer(params);
+    assert.equal(result.applied, false);
+    assert.equal(result.pendingCount, 1);
+    assert.equal(backend.postCalls, 1);
+  });
+
+  it('se si perde la risposta del rito, rilegge lo stato e lo riconosce compiuto', async () => {
+    const { backend, params } = setup(empty(), hours(60));
+    await syncTamagotchiState(params);
+    backend.failNextPostWith = 'lost_response';
+    const result = await resurrectOnServer(params);
+    assert.equal(result.applied, true);
+    assert.equal(result.lifeState.deaths, 1);
+  });
+
+  it('il rito non ripristina la data di accensione quando il server la azzera', async () => {
+    const { storage, transport, params } = setup(empty(), hours(60));
+    await syncTamagotchiState(params);
+    await resurrectOnServer({
+      ...params,
+      transport: {
+        ...transport,
+        resurrect: async (id, mutationId) => {
+          const res = await transport.resurrect(id, mutationId);
+          return res.ok ? { ...res, deathActiveSince: null } : res;
+        },
+      },
+    });
+    assert.equal((await readServerSnapshot(storage, 'user-1', 'char-1'))?.deathActiveSince, null);
+  });
+
+  // Phone 90 hours ahead: it believes the PG is dead, the server does not.
+  async function fastPhone() {
+    const context = setup(empty(), hours(10));
+    await writeServerSnapshot(context.storage, 'user-1', 'char-1', {
+      state: empty(),
+      lowpolyAvatarUrl: null,
+      syncedAt: t0,
+      deathActiveSince: active,
+    });
+    const care = { ...context.params, nowIso: hours(100), payload: { kind: 'action', action: 'feed' } as const };
+    return { ...context, care };
+  }
+
+  it('telefono avanti: la cura passa dal server, che decide', async () => {
+    const { care } = await fastPhone();
+    const result = await enqueueAndFlushMutation(care);
+    assert.equal(result.applied, true);
+    assert.equal(result.pendingCount, 0);
+    assert.ok(result.lifeState.hunger > 0);
+  });
+
+  it('PG creduto morto e rete caduta durante l’invio: rifiuto, niente in coda', async () => {
+    const { storage, backend, care } = await fastPhone();
+    backend.failNextPostWith = 'network';
+    const result = await enqueueAndFlushMutation(care);
+    assert.equal(result.applied, false);
+    assert.match(result.message, /Eldrin è morto/);
+    assert.deepEqual(await readPendingQueue(storage, 'user-1', 'char-1'), []);
+  });
+
+  it('PG morto anche per il server: rifiuta il server', async () => {
+    const { params } = setup(empty(), hours(60));
+    await syncTamagotchiState(params);
+    const result = await enqueueAndFlushMutation({ ...params, payload: { kind: 'action', action: 'feed' } });
+    assert.equal(result.applied, false);
+    assert.match(result.message, /Eldrin è morto/);
+    assert.equal(result.pendingCount, 0);
+    assert.equal(result.projectedState.hunger, 0);
+  });
+
+  it('con l’ora del server lo schermo resta d’accordo con il rito rifiutato', async () => {
+    const { backend, params } = setup(empty(), hours(10));
+    backend.serverNow = hours(10);
+    const phone = { ...params, nowIso: hours(100) };
+    const synced = await syncTamagotchiState(phone);
+    assert.equal(synced.clockOffsetMs, -90 * 3_600_000);
+
+    const rite = await resurrectOnServer(phone);
+    assert.equal(rite.applied, false);
+    assert.match(rite.message, /è vivo/);
+    const screenNow = new Date(Date.parse(hours(100)) + rite.clockOffsetMs).toISOString();
+    assert.equal(getTavernLife(rite.lifeState, rite.deathActiveSince, screenNow).status, 'dying');
+
+    const later = await syncTamagotchiState({ ...phone, transport: offline });
+    assert.equal(later.clockOffsetMs, -90 * 3_600_000);
+    const care = await enqueueAndFlushMutation({ ...phone, transport: offline, payload: { kind: 'action', action: 'feed' } });
+    assert.equal(care.applied, true);
+  });
+
+  it('un rito rifiutato restituisce il premio del server', async () => {
+    const full = { ...createInitialTamagotchiState(t0), tavernRewardUnlocked: false };
+    const { params } = setup(full, hours(1));
+    const result = await resurrectOnServer(params);
+    assert.equal(result.applied, false);
+    assert.equal(result.reward?.unlocked, false);
+
+    const none = await resurrectOnServer({
+      ...params,
+      transport: { ...offline, resurrect: async () => ({ ok: false, errorKind: 'retryable', status: 0 }) },
+    });
+    assert.equal(none.reward, undefined);
+  });
+
+  it('orologio corretto dopo l’ultima sincronizzazione: lo scarto salvato non vale più', async () => {
+    const { backend, params } = setup(empty(), hours(10));
+    backend.serverNow = hours(10);
+    await syncTamagotchiState({ ...params, nowIso: hours(100) });
+    const secondsBack = new Date(Date.parse(hours(100)) - 30_000).toISOString();
+    const jitter = await syncTamagotchiState({ ...params, transport: offline, nowIso: secondsBack });
+    assert.equal(jitter.clockOffsetMs, -90 * 3_600_000);
+
+    const fixed = await syncTamagotchiState({ ...params, transport: offline, nowIso: hours(10) });
+    assert.equal(fixed.clockOffsetMs, 0);
+  });
+
+  it('lo scarto si misura quando arriva la risposta, non a inizio operazione', async () => {
+    const arrival = hours(10.2);
+    const { storage, backend, params } = setup(empty(), hours(10));
+    backend.serverNow = arrival;
+    const slow = { ...params, nowIso: hours(10), clock: () => arrival };
+
+    assert.equal((await syncTamagotchiState(slow)).clockOffsetMs, 0);
+    assert.equal((await readServerSnapshot(storage, 'user-1', 'char-1', arrival))?.syncedAt, arrival);
+    const care = await enqueueAndFlushMutation({ ...slow, payload: { kind: 'action', action: 'feed' } });
+    assert.equal(care.clockOffsetMs, 0);
+    assert.equal((await resurrectOnServer(slow)).clockOffsetMs, 0);
   });
 });

@@ -33,6 +33,30 @@ test('Tamagotchi need push stays generic and includes only the route identifiers
   });
   assert.equal('value' in payload.data, false);
 });
+test('dying character push opens the Tavern without naming a care bar', () => {
+  const job: PushJob = {
+    id: 3, user_id: 'user', token: 'ExpoPushToken[abc]', kind: 'tamagotchi_dying',
+    campaign_id: 'campaign', session_id: null, character_id: 'character', stat: null,
+    source_id: 'character:dying:1', attempts: 1,
+  };
+  const payload = pushPayload(job);
+  assert.equal(payload.body, 'Il tuo personaggio sta morendo. Corri in Taverna.');
+  assert.deepEqual(payload.data, {
+    kind: 'tamagotchi_dying', campaignId: 'campaign', sessionId: null, recipientId: 'user', characterId: 'character',
+  });
+});
+test('dying push follows the needs preference, not the sessions one', async () => {
+  const dyingJob: PushJob = { ...whisperJob, kind: 'tamagotchi_dying', character_id: 'character', source_id: 'character:dying:1' };
+  for (const needs of [true, false]) {
+    let sent = 0;
+    await dispatchMobilePushes(dispatchDeps({
+      claimJobs: async () => [dyingJob],
+      getPreferences: async () => ({ enabled: true, whispers: true, sessions: !needs, needs, notificationsDisabled: false }),
+      send: async () => { sent++; return { status: 'ok', id: 'ticket' }; },
+    }), 1000);
+    assert.equal(sent, needs ? 1 : 0);
+  }
+});
 test('tickets distinguish accepted, transient failure and invalid devices; retry bounded', () => {
   assert.equal(ticketOutcome({ status: 'ok', id: 'receipt' }, 1).status, 'ticket');
   assert.equal(ticketOutcome(undefined, 1).status, 'pending');

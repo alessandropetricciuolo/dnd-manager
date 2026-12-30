@@ -22,16 +22,38 @@ import {
 } from './character-tamagotchi';
 import { isValidAppearancePayload } from './tamagotchi-appearance';
 import { evaluateTavernGameEvidence, readTavernGameEvidence, type TavernGameEvidence } from './tavern-game-evidence';
+import { getTavernLife, resurrectTamagotchi } from './tavern-life';
 
 const VALID_ACTIONS = new Set<TamagotchiAction>(['feed', 'play', 'rest', 'clean', 'pet']);
 const MAX_CAS_ATTEMPTS = 5;
+/**
+ * Phone clocks can run behind the server. No real care of the previous life
+ * falls this close to the rite: it would have stopped the dying countdown.
+ */
+export const PREVIOUS_LIFE_TOLERANCE_MS = 10 * 60 * 1000;
+/** Postgres / PostgREST codes for a table that does not exist yet. */
+const MISSING_TABLE_CODES = new Set(['42P01', 'PGRST205']);
+
+/**
+ * Reads the `tavern_settings` query result. Only a missing table means "off";
+ * any other error must fail the request, or a dead PG could be cared for.
+ */
+export function resolveDeathActiveSince(result: {
+  data: { death_active_since?: string | null } | null;
+  error: { code?: string } | null;
+}): { ok: true; deathActiveSince: string | null } | { ok: false } {
+  if (!result.error) return { ok: true, deathActiveSince: result.data?.death_active_since ?? null };
+  return MISSING_TABLE_CODES.has(result.error.code ?? '') ? { ok: true, deathActiveSince: null } : { ok: false };
+}
 
 export type ParsedTamagotchiPostBody =
   | { kind: 'action'; action: TamagotchiAction; mutationId?: string; occurredAt?: string }
   | { kind: 'care_game_reward'; stat: TamagotchiCareStat; excellent: boolean; evidence?: TavernGameEvidence; mutationId?: string; occurredAt?: string }
   | { kind: 'dice_reward'; won: boolean; mutationId?: string; occurredAt?: string }
   | { kind: 'innkeeper_trophy'; mutationId?: string; occurredAt?: string }
-  | { kind: 'set_appearance'; appearance: TamagotchiAppearance | null; mutationId?: string; occurredAt?: string };
+  | { kind: 'set_appearance'; appearance: TamagotchiAppearance | null; mutationId?: string; occurredAt?: string }
+  // Always judged at server time: a rite cannot be backdated.
+  | { kind: 'resurrect'; mutationId: string; occurredAt?: never };
 
 export function parseTamagotchiPostBody(body: unknown): ParsedTamagotchiPostBody | null {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
@@ -51,6 +73,10 @@ export function parseTamagotchiPostBody(body: unknown): ParsedTamagotchiPostBody
       return null;
     }
     occurredAt = obj.occurredAt;
+  }
+
+  if (obj.kind === 'resurrect') {
+    return mutationId ? { kind: 'resurrect', mutationId } : null;
   }
 
   if (obj.kind === 'care_game_reward') {
@@ -135,7 +161,9 @@ export interface TamagotchiCasStore {
       mutationId: string;
       points: number;
       source: 'action' | 'care_game_reward' | 'dice_reward';
-    }
+    },
+    /** `resetScore` zeroes the score column in the same conditional write as the state. */
+    options?: { resetScore: true }
   ): Promise<{ swapped: boolean; duplicate?: boolean; tavernScore?: number; pointsAwarded?: number; error?: string }>;
 }
 
@@ -147,6 +175,8 @@ export async function processTamagotchiPostMutation(params: {
   store: TamagotchiCasStore;
   playerId?: string;
   serverNowIso?: string;
+  /** When death was switched on; null or absent while the feature is off. */
+  deathActiveSince?: string | null;
 }): Promise<
   | {
       status: 200;
@@ -223,6 +253,23 @@ export async function processTamagotchiPostMutation(params: {
       params.parsed.occurredAt,
       serverNowIso
     );
+    const characterName = params.characterName || 'Eroe';
+    const life = getTavernLife(current, params.deathActiveSince ?? null, effectiveNowIso);
+    // The raw occurredAt: the effective time is clamped up to the new life's start (lastUpdatedAt).
+    const fromPreviousLife =
+      current.bornAt !== undefined &&
+      params.parsed.occurredAt !== undefined &&
+      Date.parse(params.parsed.occurredAt) < Date.parse(current.bornAt) - PREVIOUS_LIFE_TOLERANCE_MS;
+    const refusal =
+      params.parsed.kind === 'resurrect'
+        ? life.status === 'dead'
+          ? null
+          : `${characterName} è vivo: non serve un rito di resurrezione.`
+        : fromPreviousLife
+          ? 'Questa azione appartiene alla vita precedente: non ha più effetto.'
+          : life.status === 'dead'
+            ? `${characterName} è morto: solo un rito di resurrezione può riportarlo in taverna.`
+            : null;
 
     const outcome: {
       state: TamagotchiState;
@@ -233,7 +280,16 @@ export async function processTamagotchiPostMutation(params: {
       after?: number;
       trophyUnlocked?: boolean;
     } =
-      params.parsed.kind === 'care_game_reward'
+      refusal !== null
+      ? { state: current, applied: false, cooldownRemainingMs: 0, message: refusal }
+      : params.parsed.kind === 'resurrect'
+      ? {
+          state: resurrectTamagotchi(current, current.tavernScore ?? 0, characterName, effectiveNowIso),
+          applied: true,
+          cooldownRemainingMs: 0,
+          message: `${characterName} è tornato in vita.`,
+        }
+      : params.parsed.kind === 'care_game_reward'
       ? applyTamagotchiCareGameReward(
             current,
             params.parsed.stat,
@@ -357,11 +413,14 @@ export async function processTamagotchiPostMutation(params: {
       ...extraOutcomeFields,
       pointsAwarded: confirmedPoints,
     };
-    const scoreBefore = current.tavernScore ?? 0;
+    const resetScore = params.parsed.kind === 'resurrect';
+    // A new life starts from zero: nothing of the old score or reward carries over.
+    const scoreBefore = resetScore ? 0 : current.tavernScore ?? 0;
     const stateWithScore: TamagotchiState = {
       ...outcome.state,
       tavernScore: scoreBefore + confirmedPoints,
-      tavernRewardUnlocked: current.tavernRewardUnlocked || scoreBefore + confirmedPoints >= rewardThreshold,
+      tavernRewardUnlocked:
+        (!resetScore && current.tavernRewardUnlocked) || scoreBefore + confirmedPoints >= rewardThreshold,
     };
     const stateToPersist: TamagotchiState = params.parsed.mutationId
       ? recordAppliedMutation(stateWithScore, params.parsed.mutationId, appliedRecord)
@@ -376,7 +435,8 @@ export async function processTamagotchiPostMutation(params: {
       stateToPersist,
       scoringSource && params.parsed.mutationId && params.playerId
         ? { playerId: params.playerId, mutationId: params.parsed.mutationId, points: confirmedPoints, source: scoringSource }
-        : undefined
+        : undefined,
+      ...(resetScore ? [{ resetScore: true } as const] : [])
     );
     if (swapRes.error) {
       return { status: 500, body: { error: 'database_error' } };

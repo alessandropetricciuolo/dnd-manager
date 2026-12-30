@@ -16,7 +16,7 @@ export function PushNotificationRouter() {
     if (!target || isLoading || !navigationReady || !mobileNavigationRef.isReady()) return;
     dismissActiveTour();
     const gm = (role === 'gm' || role === 'admin') && activeMode === 'gm';
-    if (target.kind === 'tamagotchi_need' && gm) {
+    if ((target.kind === 'tamagotchi_need' || target.kind === 'tamagotchi_dying') && gm) {
       switchMode('player');
       return;
     }
@@ -36,6 +36,11 @@ export function PushNotificationRouter() {
             notificationCharacterId: target.characterId,
             notificationStat: target.stat,
           },
+        });
+      } else if (target.kind === 'tamagotchi_dying' && target.characterId) {
+        mobileNavigationRef.navigate('PlayerTabs', {
+          screen: 'CharacterTamagotchi',
+          params: { notificationCharacterId: target.characterId, notificationStat: undefined },
         });
       } else {
         mobileNavigationRef.navigate(

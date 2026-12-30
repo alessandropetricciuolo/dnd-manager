@@ -1,6 +1,9 @@
 const {PGlite}=require('@electric-sql/pglite');
 const fs=require('node:fs'); const assert=require('node:assert/strict');
 const root=process.cwd();
+require('tsx/cjs');
+const { getTavernLife } = require('../mobile/src/lib/tavern-life.ts');
+const { normalizeTamagotchiState } = require('../mobile/src/lib/character-tamagotchi.ts');
 
 async function verifyTavern(db, { player, foreign, campaign }) {
   const character = '50000000-0000-0000-0000-000000000001';
@@ -70,6 +73,174 @@ async function verifyTavern(db, { player, foreign, campaign }) {
   await db.query('INSERT INTO campaign_members VALUES ($1,$2)', [campaign, player]);
   await updateBars(100, '2026-99-99T12:00:00Z');
   assert.equal((await claimNeeds()).length, 0);
+
+  await verifyTavernDeath(db, { player, campaign, character });
+}
+
+async function verifyTavernDeath(db, { player, campaign, character }) {
+  const HOUR = 60 * 60 * 1000;
+  const ago = (hours) => new Date(Date.now() - hours * HOUR).toISOString();
+  // Replaces the whole state, so no field leaks from one case to the next.
+  const setState = (state) => db.query('UPDATE campaign_characters SET tamagotchi_state = $2::jsonb WHERE id=$1',
+    [character, JSON.stringify(state)]);
+  const empty = (extra) => ({ hunger: 0, energy: 0, happiness: 0, hygiene: 0, ...extra });
+  const setActive = async (since) => {
+    await db.exec('RESET ROLE');
+    await db.query('UPDATE tavern_settings SET death_active_since=$1', [since]);
+    await db.exec('SET ROLE service_role');
+  };
+  const claimDying = async () => (await db.query(
+    "SELECT * FROM claim_mobile_push_jobs(100) WHERE kind='tamagotchi_dying' ORDER BY token"
+  )).rows;
+  const eligible = async (job) => (await db.query('SELECT mobile_push_job_is_eligible($1) AS ok', [job.id])).rows[0].ok;
+  const clearDying = () => db.query("DELETE FROM mobile_push_jobs WHERE kind='tamagotchi_dying'");
+
+  await db.query("INSERT INTO mobile_push_devices(token,user_id,platform,needs) VALUES ('ExpoPushToken[tablet]',$1,'ios',true)", [player]);
+  assert.deepEqual((await db.query('SELECT id, death_active_since FROM tavern_settings')).rows,
+    [{ id: true, death_active_since: null }]);
+
+  // Switched off: weeks of empty bars notify nobody.
+  await setState(empty({ lastUpdatedAt: ago(500), dyingSince: ago(500) }));
+  assert.equal((await claimDying()).length, 0);
+  await setActive(new Date(Date.now() + HOUR).toISOString());
+  assert.equal((await claimDying()).length, 0, 'switch-on date in the future');
+
+  // Switched on: the 48 hours start at the switch-on date.
+  const active = ago(1);
+  await setActive(active);
+  const jobs = await claimDying();
+  assert.equal(jobs.length, 2, 'one job per device');
+  for (const job of jobs) {
+    assert.equal(job.character_id, character);
+    assert.equal(job.campaign_id, campaign);
+    assert.equal(job.stat, null);
+    assert.equal(job.source_id, `${character}:dying:${Math.floor(Date.parse(active) / 1000)}`);
+    assert.equal(await eligible(job), true);
+  }
+  assert.equal((await claimDying()).length, 0, 'no duplicate on the next scan');
+
+  // A cure ends eligibility.
+  await setState({ hunger: 50, energy: 50, happiness: 50, hygiene: 50, lastUpdatedAt: ago(0) });
+  assert.equal(await eligible(jobs[0]), false);
+
+  // Entering the dying state again is a new episode; death ends eligibility.
+  await setActive(ago(100));
+  await setState(empty({ lastUpdatedAt: ago(2) }));
+  const again = await claimDying();
+  assert.equal(again.length, 2);
+  assert.equal(await eligible(again[0]), true);
+  await setActive(ago(200));
+  await setState(empty({ lastUpdatedAt: ago(2), dyingSince: ago(49) }));
+  assert.equal(await eligible(again[0]), false);
+  await clearDying();
+  assert.equal((await claimDying()).length, 0, 'dead characters are not notified');
+
+  // Recipient preferences and membership.
+  await setState(empty({ lastUpdatedAt: ago(3) }));
+  const [own] = await claimDying();
+  await db.query('UPDATE mobile_push_devices SET needs=false WHERE token=$1', [own.token]);
+  assert.equal(await eligible(own), false);
+  await db.query('UPDATE mobile_push_devices SET needs=true WHERE token=$1', [own.token]);
+  await db.query('UPDATE profiles SET notifications_disabled=true WHERE id=$1', [player]);
+  assert.equal(await eligible(own), false);
+  await db.query('UPDATE profiles SET notifications_disabled=false WHERE id=$1', [player]);
+  await db.query('DELETE FROM campaign_members WHERE campaign_id=$1 AND player_id=$2', [campaign, player]);
+  assert.equal(await eligible(own), false);
+  await db.query('INSERT INTO campaign_members VALUES ($1,$2)', [campaign, player]);
+  assert.equal(await eligible(own), true);
+
+  // Same result as the TypeScript rules, including stored values they reject.
+  const activeSince = ago(1000);
+  await setActive(activeSince);
+  const lastUpdatedAt = new Date(Math.floor(Date.now() / 1000) * 1000 - 45 * HOUR).toISOString();
+  const states = [
+    ...[1, 7, 13, 40, 65, 99, 100].flatMap((value) => ['hunger', 'happiness', 'energy', 'hygiene'].map((stat) =>
+      empty({ [stat]: value, lastUpdatedAt }))),
+    empty({ hunger: 0.4, energy: -5, lastUpdatedAt }),
+    empty({ hygiene: 2.5, lastUpdatedAt }),
+    { lastUpdatedAt },
+    { hunger: '0', energy: null, happiness: {}, hygiene: true, lastUpdatedAt },
+    empty({ hunger: 1000, lastUpdatedAt }),
+    empty({ lastUpdatedAt: 'ieri', dyingSince: ago(3) }),
+    empty({ lastUpdatedAt: ago(3), dyingSince: '2026-99-99T12:00:00Z' }),
+    empty({ lastUpdatedAt: ago(3), dyingSince: 12 }),
+    empty({ lastUpdatedAt: ago(90), dyingSince: ago(3) }),
+    empty({ hunger: 100, lastUpdatedAt: ago(30), dyingSince: ago(3) }),
+    empty({ lastUpdatedAt: '2026-99-99T12:00:00Z' }),
+    empty({ lastUpdatedAt: 5 }),
+    empty({}),
+    empty({ hunger: 100, lastUpdatedAt: ago(1) }),
+    empty({ lastUpdatedAt: ago(90), graceSince: ago(2) }),
+    empty({ lastUpdatedAt: ago(90), graceSince: ago(60) }),
+    empty({ lastUpdatedAt: ago(2), graceSince: ago(60) }),
+    empty({ lastUpdatedAt: ago(3), dyingSince: ago(3), graceSince: ago(1) }),
+    empty({ lastUpdatedAt: ago(3), graceSince: '2026-99-99T12:00:00Z' }),
+    empty({ lastUpdatedAt: ago(3), graceSince: 12 }),
+    [], 'rotto', 7,
+  ];
+  let dyingCases = 0;
+  for (const raw of states) {
+    await clearDying();
+    await setState(raw);
+    const now = new Date().toISOString();
+    // Without a stored timestamp the app restarts the clock at every read: no alert.
+    const stored = typeof raw?.lastUpdatedAt === 'string';
+    const life = getTavernLife(normalizeTamagotchiState(raw, now), activeSince, now);
+    const expected = stored && life.status === 'dying'
+      ? [`${character}:dying:${Math.floor((Date.parse(life.diesAt) - 48 * HOUR) / 1000)}`]
+      : [];
+    const found = [...new Set((await claimDying()).map((job) => job.source_id))];
+    assert.deepEqual(found, expected, `parity with TypeScript: ${JSON.stringify(raw)}`);
+    dyingCases += expected.length;
+  }
+  assert.ok(dyingCases > 30);
+
+  // Assigning the PG to a player restarts the countdown, also when a GM does it.
+  const other = '10000000-0000-0000-0000-000000000003';
+  const readState = async () => (await db.query(
+    'SELECT tamagotchi_state AS state FROM campaign_characters WHERE id=$1', [character])).rows[0].state;
+  const assign = async (to) => {
+    await db.exec('RESET ROLE; SET ROLE authenticated');
+    await db.query('UPDATE campaign_characters SET assigned_to=$2 WHERE id=$1', [character, to]);
+    await db.exec('RESET ROLE; SET ROLE service_role');
+  };
+  const before = empty({ lastUpdatedAt: ago(500), stateVersion: 7 });
+  await setState(before);
+  await assign(null);
+  assert.deepEqual(await readState(), before, 'removing the player leaves the state alone');
+  const assignedAt = Date.now();
+  await assign(other);
+  const restarted = await readState();
+  assert.match(restarted.graceSince, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  assert.ok(Math.abs(Date.parse(restarted.graceSince) - assignedAt) < 60000);
+  assert.equal(restarted.stateVersion, 8);
+  assert.equal(getTavernLife(normalizeTamagotchiState(restarted), activeSince, new Date().toISOString()).status, 'dying');
+  await assign(other);
+  assert.deepEqual(await readState(), restarted, 'same player: nothing changes');
+  await setState({ stateVersion: 'x' });
+  await assign(player);
+  assert.equal((await readState()).stateVersion, 1);
+  for (const raw of [null, [], 7]) {
+    await assign(null);
+    await setState(raw);
+    await assign(player);
+    assert.deepEqual(await readState(), raw);
+  }
+
+  // The setting is a single server-only row.
+  await assert.rejects(() => db.query('INSERT INTO tavern_settings(id) VALUES (false)'));
+  await assert.rejects(() => db.query('UPDATE tavern_settings SET death_active_since=now()'));
+  await db.exec('RESET ROLE');
+  await assert.rejects(() => db.query('INSERT INTO tavern_settings(id) VALUES (false)'));
+  await assert.rejects(() => db.query('INSERT INTO tavern_settings(id) VALUES (true)'));
+  await assert.rejects(() => db.query('INSERT INTO tavern_settings DEFAULT VALUES'));
+  for (const role of ['authenticated', 'anon']) {
+    await db.exec(`SET ROLE ${role}`);
+    await assert.rejects(() => db.query('SELECT * FROM tavern_settings'), /permission denied/);
+    await assert.rejects(() => db.query('UPDATE tavern_settings SET death_active_since=now()'), /permission denied/);
+    await assert.rejects(() => db.query('DELETE FROM tavern_settings'), /permission denied/);
+    await db.exec('RESET ROLE');
+  }
 }
 
 (async()=>{
@@ -80,6 +251,7 @@ async function verifyTavern(db, { player, foreign, campaign }) {
  CREATE TABLE auth.users(id uuid PRIMARY KEY);
  CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
  GRANT USAGE ON SCHEMA auth TO authenticated,service_role;
+ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon,authenticated,service_role;
  CREATE TABLE public.profiles(id uuid PRIMARY KEY REFERENCES auth.users(id),notifications_disabled boolean DEFAULT false);
  CREATE TABLE public.campaigns(id uuid PRIMARY KEY,gm_id uuid,type text NOT NULL DEFAULT 'long');
  CREATE TABLE public.campaign_members(campaign_id uuid, player_id uuid, PRIMARY KEY(campaign_id,player_id));
@@ -100,6 +272,7 @@ async function verifyTavern(db, { player, foreign, campaign }) {
    '_character_tamagotchi.sql',
    '_tavern_cumulative_score.sql',
    '_mobile_tamagotchi_need_pushes.sql',
+   '_tavern_pg_death.sql',
  ];
  const migrations=fs.readdirSync(root+'/supabase/migrations').filter(n=>migrationSuffixes.some(suffix=>n.endsWith(suffix))).sort();
  assert.equal(migrations.length,migrationSuffixes.length);
@@ -144,6 +317,6 @@ async function verifyTavern(db, { player, foreign, campaign }) {
  await db.query(`INSERT INTO account_deletion_requests(user_id) VALUES ('${player}')`);
  await assert.rejects(()=>db.query(`INSERT INTO account_deletion_requests(user_id) VALUES ('${player}')`));
  await verifyTavern(db, { player, foreign, campaign });
- console.log('PASS: mobile migrations, session and whisper delivery, account safety, atomic Tavern scoring and four independent need alerts');
+ console.log('PASS: mobile migrations, session and whisper delivery, account safety, atomic Tavern scoring and four independent need alerts and the dying alert');
  await db.close();
 })().catch(e=>{ console.error(e);process.exit(1); });

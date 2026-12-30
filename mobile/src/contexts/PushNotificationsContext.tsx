@@ -6,14 +6,17 @@ import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
 import { useAuth } from './AuthContext';
 import { allowPushRegistration, registerPushDevice, pushPreferencesKey, unregisterCurrentPushDevice } from '../notifications/deviceRegistration';
+import {
+  applyPreferences, defaultPreferences, parseStoredPreferences, serverPreferences,
+  type Preferences, type StoredPreferences,
+} from '../lib/push-preferences';
 
 Notifications.setNotificationHandler({ handleNotification: async () => ({
   shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false,
 }) });
 
-type Preferences = { whispers: boolean; sessions: boolean; needs: boolean };
 type Target = {
-  kind: 'whisper' | 'session_changed' | 'session_reminder' | 'tamagotchi_need';
+  kind: 'whisper' | 'session_changed' | 'session_reminder' | 'tamagotchi_need' | 'tamagotchi_dying';
   campaignId: string;
   sessionId?: string;
   characterId?: string;
@@ -29,12 +32,11 @@ type PushContext = Preferences & {
   navigationReady: boolean; setNavigationReady: () => void;
 };
 const Context = createContext<PushContext | null>(null);
-const defaults: Preferences = { whispers: true, sessions: true, needs: false };
 
 export function PushNotificationsProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const [enabled, setEnabled] = useState(false);
-  const [preferences, setPreferences] = useState<Preferences>(defaults);
+  const [preferences, setPreferences] = useState<StoredPreferences>(defaultPreferences);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notificationTarget, setTarget] = useState<Target | null>(null);
@@ -46,7 +48,7 @@ export function PushNotificationsProvider({ children }: { children: React.ReactN
   const consumed = useRef<string | null>(null);
   const generation = useRef(0);
 
-  const register = useCallback(async (prefs: Preferences, ask: boolean, userId: string) => {
+  const register = useCallback(async (prefs: StoredPreferences, ask: boolean, userId: string) => {
     if (!Device.isDevice || Platform.OS === 'web') throw new Error('Le push richiedono una build installata su un dispositivo fisico.');
     const projectId = Constants.easConfig?.projectId || Constants.expoConfig?.extra?.eas?.projectId;
     if (!projectId) throw new Error('Il progetto Expo deve essere collegato prima di attivare le push.');
@@ -56,14 +58,14 @@ export function PushNotificationsProvider({ children }: { children: React.ReactN
     if (!permission.granted) throw new Error('Consenti le notifiche nelle impostazioni del dispositivo.');
     const token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
     if (actor.current !== userId) return;
-    await registerPushDevice({ token, platform: Platform.OS, enabled: true, ...prefs }, userId);
+    await registerPushDevice({ token, platform: Platform.OS, enabled: true, ...serverPreferences(prefs) }, userId);
     if (actor.current !== userId) return;
     setEnabled(true);
   }, []);
 
   useEffect(() => {
     const revision = ++generation.current;
-    setEnabled(false); setPreferences(defaults); setError(null); setTarget(null);
+    setEnabled(false); setPreferences(defaultPreferences); setError(null); setTarget(null);
     if (!user) return;
     allowPushRegistration();
     const userId = user.id;
@@ -72,10 +74,9 @@ export function PushNotificationsProvider({ children }: { children: React.ReactN
         const raw = await SecureStore.getItemAsync(pushPreferencesKey(userId));
         if (generation.current !== revision) return;
         if (!raw) return;
-        const stored = JSON.parse(raw);
-        const prefs = { whispers: stored.whispers !== false, sessions: stored.sessions !== false, needs: stored.needs === true };
+        const { preferences: prefs, enabled: wasEnabled } = parseStoredPreferences(raw);
         setPreferences(prefs);
-        if (!stored.enabled) return;
+        if (!wasEnabled) return;
         const permission = await Notifications.getPermissionsAsync();
         if (!permission.granted) {
           await unregisterCurrentPushDevice();
@@ -94,7 +95,8 @@ export function PushNotificationsProvider({ children }: { children: React.ReactN
       if (!response || consumed.current === response.notification.request.identifier) return;
       const data = response.notification.request.content.data;
       if (!data || !actor.current || data.recipientId !== actor.current) return;
-      if (!['whisper', 'session_changed', 'session_reminder', 'tamagotchi_need'].includes(String(data.kind)) || typeof data.campaignId !== 'string') return;
+      if (!['whisper', 'session_changed', 'session_reminder', 'tamagotchi_need', 'tamagotchi_dying'].includes(String(data.kind)) || typeof data.campaignId !== 'string') return;
+      if (data.kind === 'tamagotchi_dying' && typeof data.characterId !== 'string') return;
       if (data.kind === 'tamagotchi_need' && (
         typeof data.characterId !== 'string' ||
         !['hunger', 'energy', 'happiness', 'hygiene'].includes(String(data.stat))
@@ -126,7 +128,7 @@ export function PushNotificationsProvider({ children }: { children: React.ReactN
   });
   const updatePreferences = (next: Partial<Preferences>) => run(async () => {
     if (!user) return;
-    const prefs = { ...preferences, ...next };
+    const prefs = applyPreferences(preferences, next);
     if (enabled) await register(prefs, false, user.id);
     await SecureStore.setItemAsync(pushPreferencesKey(user.id), JSON.stringify({ ...prefs, enabled }));
     setPreferences(prefs);
