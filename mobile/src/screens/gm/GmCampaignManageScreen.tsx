@@ -446,6 +446,29 @@ export const GmCampaignManageScreen: React.FC = () => {
     }
   };
 
+  const handleConcludeCampaign = () => {
+    const isLong = activeCampaign?.type === 'long';
+    Alert.alert(
+      isLong ? 'Concludi campagna' : 'Concludi Quest',
+      isLong
+        ? 'Le prenotazioni si chiuderanno. I giocatori potranno consultare le schede in archivio, in sola lettura.'
+        : 'Le prenotazioni si chiuderanno, i PG torneranno disponibili e tutti i Whisper della Quest saranno eliminati.',
+      [
+        { text: 'Annulla', style: 'cancel' },
+        {
+          text: 'Concludi',
+          style: 'destructive',
+          onPress: async () => {
+            setSavingSettings(true);
+            const result = await updateCampaignSettings({ conclude: true });
+            setSavingSettings(false);
+            Alert.alert(result.success ? 'Campagna conclusa' : 'Errore', result.error);
+          },
+        },
+      ],
+    );
+  };
+
   const handleSaveCampaignSettings = async () => {
     if (!settingsName.trim()) {
       Alert.alert('Titolo obbligatorio', 'Inserisci il nome della campagna.');
@@ -1358,6 +1381,13 @@ export const GmCampaignManageScreen: React.FC = () => {
               </View>
             )}
 
+            {canEditCampaignSettings && (isLongCampaign || activeCampaign?.type === 'quest') && (
+              <TouchableOpacity disabled={savingSettings} onPress={handleConcludeCampaign}>
+                <Text style={{ color: colors.brassLight, textAlign: 'center', padding: 16 }}>
+                  {isLongCampaign ? 'Concludi campagna' : 'Concludi Quest'}
+                </Text>
+              </TouchableOpacity>
+            )}
             {canEditCampaignSettings && (
               <TouchableOpacity
                 style={[styles.saveSettingsBtn, savingSettings && styles.disabledOpacity]}

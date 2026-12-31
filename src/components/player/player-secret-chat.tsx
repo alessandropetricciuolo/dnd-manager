@@ -65,10 +65,13 @@ export function PlayerSecretChat({ campaignId, currentUserId, gmId }: PlayerSecr
   }, [campaignId, currentUserId, gmId]);
 
   useEffect(() => {
-    if (open) {
-      loadMessages();
-      setHasUnread(false);
-    }
+    if (!open) return;
+    loadMessages();
+    setHasUnread(false);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void loadMessages();
+    }, 15_000);
+    return () => window.clearInterval(timer);
   }, [open, loadMessages]);
 
   useEffect(() => {

@@ -29,6 +29,7 @@ import { Campaign, CampaignType } from '../../types';
 
 interface CampaignSelectorModalProps {
   visible: boolean;
+  whisperCampaigns?: Campaign[];
   onClose: () => void;
 }
 
@@ -36,6 +37,7 @@ type FilterTab = 'all' | 'long' | 'quest' | 'oneshot' | 'torneo';
 
 export const CampaignSelectorModal: React.FC<CampaignSelectorModalProps> = ({
   visible,
+  whisperCampaigns,
   onClose,
 }) => {
   const { user, role, activeMode } = useAuth();
@@ -51,9 +53,11 @@ export const CampaignSelectorModal: React.FC<CampaignSelectorModalProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
 
+  const availableCampaigns = whisperCampaigns ?? campaigns;
+
   // Filter campaigns by search text and tab
   const filteredCampaigns = useMemo(() => {
-    return campaigns.filter((c) => {
+    return availableCampaigns.filter((c) => {
       // Type filter
       if (activeTab !== 'all' && c.type !== activeTab) {
         return false;
@@ -67,7 +71,7 @@ export const CampaignSelectorModal: React.FC<CampaignSelectorModalProps> = ({
       }
       return true;
     });
-  }, [campaigns, activeTab, searchQuery]);
+  }, [availableCampaigns, activeTab, searchQuery]);
 
   const handleSelect = async (campaignId: string) => {
     await selectCampaign(campaignId);
@@ -140,7 +144,7 @@ export const CampaignSelectorModal: React.FC<CampaignSelectorModalProps> = ({
                   activeTab === 'all' && styles.filterPillTextActive,
                 ]}
               >
-                Tutte ({campaigns.length})
+                Tutte ({availableCampaigns.length})
               </Text>
             </TouchableOpacity>
 

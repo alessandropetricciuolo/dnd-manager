@@ -12,6 +12,7 @@ import {
   Image,
   KeyboardAvoidingView,
   Platform,
+  AppState,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -41,7 +42,7 @@ import {
   Compass,
   Clock,
 } from 'lucide-react-native';
-import { useIsFocused } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused, useNavigation } from '@react-navigation/native';
 import { colors } from '../../theme/colors';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCampaign, CAMPAIGN_TYPE_LABELS } from '../../contexts/CampaignContext';
@@ -73,7 +74,7 @@ import {
   InventoryEditModal,
   BioNotesEditModal,
 } from '../../components/player/LongSheetModals';
-import { CampaignSelectorModal } from '../../components/common/CampaignSelectorModal';
+import { GmCharacterSheetReaderModal } from '../../components/gm/GmCharacterSheetReaderModal';
 import {
   AbilityKey,
   AbilityScoreEntry,
@@ -95,47 +96,28 @@ export const CharacterSheetScreen: React.FC = () => {
   const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const scrollYRef = useRef<number>(0);
   const { profile, user } = useAuth();
-  const {
-    activeCampaign,
-    activeCampaignId,
-    eligibleSheetCampaigns,
-    assignedCharactersMap,
-    selectCampaign,
-  } = useCampaign();
-
-  const [selectedSheetCampaignId, setSelectedSheetCampaignId] = useState<string | null>(() => {
-    if (activeCampaignId && eligibleSheetCampaigns.some((c) => c.id === activeCampaignId)) {
-      return activeCampaignId;
-    }
-    const longCamp = eligibleSheetCampaigns.find((c) => c.type === 'long');
-    return longCamp?.id ?? eligibleSheetCampaigns[0]?.id ?? activeCampaignId ?? null;
-  });
-
-  useEffect(() => {
-    if (eligibleSheetCampaigns.length === 0) {
-      setSelectedSheetCampaignId(null);
-      return;
-    }
-    if (selectedSheetCampaignId && eligibleSheetCampaigns.some((c) => c.id === selectedSheetCampaignId)) {
-      return;
-    }
-    if (activeCampaignId && eligibleSheetCampaigns.some((c) => c.id === activeCampaignId)) {
-      setSelectedSheetCampaignId(activeCampaignId);
-      return;
-    }
-    const longCamp = eligibleSheetCampaigns.find((c) => c.type === 'long');
-    setSelectedSheetCampaignId(longCamp?.id ?? eligibleSheetCampaigns[0]?.id ?? null);
-  }, [eligibleSheetCampaigns, activeCampaignId, selectedSheetCampaignId]);
-
-  const selectedSheetCampaign = useMemo(
-    () => eligibleSheetCampaigns.find((c) => c.id === selectedSheetCampaignId) ?? activeCampaign,
-    [eligibleSheetCampaigns, selectedSheetCampaignId, activeCampaign]
-  );
+  const navigation = useNavigation<any>();
+  const { eligibleSheetCampaigns, assignedCharactersMap, archivedCharacters, refreshCampaigns, isLoading } = useCampaign();
+  const [archiveId, setArchiveId] = useState<string | null>(null);
+  const archived = archivedCharacters.find(c => c.id === archiveId) ?? null;
+  const [requestedCampaignId, setRequestedCampaignId] = useState<string | null>(null);
+  const selectedSheetCampaign = eligibleSheetCampaigns.find(c => c.id === requestedCampaignId)
+    ?? eligibleSheetCampaigns[0];
+  const selectedSheetCampaignId = selectedSheetCampaign?.id ?? null;
   const isLongSheet = selectedSheetCampaign?.type === 'long';
 
+  useFocusEffect(React.useCallback(() => {
+    setRequestedCampaignId(null);
+    setArchiveId(null);
+    void refreshCampaigns();
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') void refreshCampaigns();
+    });
+    return () => subscription.remove();
+  }, [refreshCampaigns]));
+
   const handleSelectSheetCampaign = (campaignId: string) => {
-    setSelectedSheetCampaignId(campaignId);
-    void selectCampaign(campaignId);
+    setRequestedCampaignId(campaignId);
   };
 
   const otherCharacters = useMemo(() => {
@@ -159,6 +141,7 @@ export const CharacterSheetScreen: React.FC = () => {
     activeCharacter,
     safeCharacter,
     hasAssignedCharacter,
+    loading,
     selectCharacter,
     abilityScores,
     proficiencyBonus,
@@ -206,7 +189,6 @@ export const CharacterSheetScreen: React.FC = () => {
   const savedTabBeforeTourRef = useRef<SheetTab | null>(null);
 
   // Modal states
-  const [isCampaignModalOpen, setIsCampaignModalOpen] = useState<boolean>(false);
   const [isDiceModalOpen, setIsDiceModalOpen] = useState<boolean>(false);
   const [diceInitialDie, setDiceInitialDie] = useState<DieType>('d20');
   const [diceInitialCount, setDiceInitialCount] = useState<number>(1);
@@ -275,7 +257,7 @@ export const CharacterSheetScreen: React.FC = () => {
 
   useEffect(() => {
     const hasOpenModal =
-      isCampaignModalOpen ||
+      Boolean(archived) ||
       isDiceModalOpen ||
       activeDamageRoll !== null ||
       isCharSelectorOpen ||
@@ -298,7 +280,7 @@ export const CharacterSheetScreen: React.FC = () => {
   }, [
     isFocused,
     hasAssignedCharacter,
-    isCampaignModalOpen,
+    archived,
     isDiceModalOpen,
     activeDamageRoll,
     isCharSelectorOpen,
@@ -661,7 +643,7 @@ export const CharacterSheetScreen: React.FC = () => {
   };
 
   const renderSheetSwitcher = () => {
-    if (eligibleSheetCampaigns.length <= 1) return null;
+    if (eligibleSheetCampaigns.length <= 1 && !archivedCharacters.length) return null;
     return (
       <View style={styles.sheetSwitcherWrap}>
         <ScrollView
@@ -695,10 +677,34 @@ export const CharacterSheetScreen: React.FC = () => {
               </TouchableOpacity>
             );
           })}
+          {archivedCharacters.map(char => (
+            <TouchableOpacity
+              key={char.id}
+              style={styles.sheetSwitcherPill}
+              onPress={() => setArchiveId(char.id)}
+            >
+              <Text style={styles.sheetSwitcherType}>Archivio · Sola lettura</Text>
+              <Text style={styles.sheetSwitcherName} numberOfLines={1}>{char.name}</Text>
+            </TouchableOpacity>
+          ))}
         </ScrollView>
       </View>
     );
   };
+
+  const renderArchive = () => (
+    <GmCharacterSheetReaderModal
+      visible={Boolean(archived)}
+      character={archived}
+      isLongCampaign
+      assigneeLabel={archived?.campaigns?.name}
+      onClose={() => setArchiveId(null)}
+    />
+  );
+
+  if (!hasAssignedCharacter && (isLoading || (selectedSheetCampaignId && loading))) {
+    return <SafeAreaView style={styles.safeArea}>{renderSheetSwitcher()}</SafeAreaView>;
+  }
 
   if (!hasAssignedCharacter) {
     return (
@@ -712,63 +718,20 @@ export const CharacterSheetScreen: React.FC = () => {
             <Shield size={44} color={colors.brassBase} />
           </View>
           <Text style={styles.noCharTitle}>Nessuna Scheda Assegnata</Text>
-          <Text style={styles.noCharCampaignName}>
-            Tavolo: {selectedSheetCampaign?.name || 'Campagna Selezionata'}
-          </Text>
           <Text style={styles.noCharDescription}>
-            Non hai ancora una scheda PG assegnata a questo tavolo ({selectedSheetCampaign?.type ? selectedSheetCampaign.type.toUpperCase() : 'CAMPAGNA'}). Nel portale Barber & Dragons, il Game Master assegna le schede dei personaggi per ogni singola campagna.
+            Prenotati a una sessione per vedere la tua scheda.
           </Text>
           <TouchableOpacity
             style={styles.selectCampaignMainBtn}
-            onPress={() => setIsCampaignModalOpen(true)}
+            onPress={() => navigation.navigate('Sessions')}
             activeOpacity={0.8}
           >
             <Compass size={16} color={colors.void} />
-            <Text style={styles.selectCampaignMainBtnText}>Sfoglia Tutte le Campagne</Text>
+            <Text style={styles.selectCampaignMainBtnText}>Vai al calendario</Text>
           </TouchableOpacity>
-
-          {otherCharacters.length > 0 && (
-            <View style={styles.otherCharsSection}>
-              <Text style={styles.otherCharsSectionTitle}>
-                LE TUE SCHEDE IN ALTRE CAMPAGNE ({otherCharacters.length})
-              </Text>
-              <Text style={styles.otherCharsSectionSubtitle}>
-                Tocca un tuo eroe per passare subito al suo tavolo e consultare la scheda:
-              </Text>
-              {otherCharacters.map(({ char, campaignId, campaignName }) => (
-                <TouchableOpacity
-                  key={char.id}
-                  style={styles.otherCharCard}
-                  onPress={() => handleSelectSheetCampaign(campaignId)}
-                  activeOpacity={0.8}
-                >
-                  <View style={styles.otherCharAvatarWrap}>
-                    {char.image_url ? (
-                      <Image source={{ uri: char.image_url }} style={styles.otherCharAvatar} />
-                    ) : (
-                      <Shield size={18} color={colors.brassLight} />
-                    )}
-                  </View>
-                  <View style={styles.otherCharInfo}>
-                    <Text style={styles.otherCharName}>{char.name}</Text>
-                    <Text style={styles.otherCharSub}>
-                      {char.character_class || 'Classe non compilata'} • Lv. {char.level ?? '—'}
-                    </Text>
-                    <View style={styles.otherCharCampBadge}>
-                      <Text style={styles.otherCharCampText}>{campaignName}</Text>
-                    </View>
-                  </View>
-                  <ChevronRight size={18} color={colors.brassBase} />
-                </TouchableOpacity>
-              ))}
-            </View>
-          )}
         </ScrollView>
 
-        <CampaignSelectorModal
-          visible={isCampaignModalOpen}
-          onClose={() => setIsCampaignModalOpen(false)}
-        />
+        {renderArchive()}
       </SafeAreaView>
     );
   }
@@ -829,7 +792,7 @@ export const CharacterSheetScreen: React.FC = () => {
 
             <TouchableOpacity
               style={styles.campaignSelectBtn}
-              onPress={() => setIsCampaignModalOpen(true)}
+              onPress={() => setIsCharSelectorOpen(true)}
               activeOpacity={0.7}
             >
               <Text style={styles.campaignSubtitle} numberOfLines={1}>
@@ -2150,7 +2113,7 @@ export const CharacterSheetScreen: React.FC = () => {
               {characters.length > 0 && (
                 <>
                   <Text style={styles.charSelectGroupTitle}>
-                    CAMPAGNA ATTIVA ({activeCampaign?.name ?? 'Tavolo'})
+                    SCHEDA ATTUALE ({selectedSheetCampaign?.name ?? 'Tavolo'})
                   </Text>
                   {characters.map((c) => (
                     <TouchableOpacity
@@ -2167,7 +2130,7 @@ export const CharacterSheetScreen: React.FC = () => {
                       <View style={styles.charSelectInfo}>
                         <Text style={styles.charSelectName}>{c.name}</Text>
                         <Text style={styles.charSelectSub}>
-                          {c.character_class || 'Classe non compilata'} Lv.{c.level ?? '—'} • {c.campaigns?.name ?? activeCampaign?.name}
+                          {c.character_class || 'Classe non compilata'} Lv.{c.level ?? '—'} • {c.campaigns?.name ?? selectedSheetCampaign?.name}
                         </Text>
                       </View>
                       {c.id === safeCharacter.id && <Check size={18} color={colors.brassBase} />}
@@ -2245,11 +2208,7 @@ export const CharacterSheetScreen: React.FC = () => {
         </>
       )}
 
-      {/* Campaign Selector Modal */}
-      <CampaignSelectorModal
-        visible={isCampaignModalOpen}
-        onClose={() => setIsCampaignModalOpen(false)}
-      />
+      {renderArchive()}
 
       {/* Full Portrait & Dossier Modal */}
       <CharacterPortraitModal

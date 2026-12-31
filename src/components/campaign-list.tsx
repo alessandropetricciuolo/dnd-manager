@@ -48,7 +48,7 @@ export async function CampaignList({ variant = "all" }: CampaignListProps) {
 
   const isGmOrAdmin = profile?.role === "gm" || profile?.role === "admin";
 
-  let campaigns: { id: string; name: string; description: string | null; image_url: string | null; created_at: string }[] = [];
+  let campaigns: { id: string; name: string; description: string | null; image_url: string | null; created_at: string; concluded_at?: string | null }[] = [];
   let error: { message: string } | null = null;
 
   if (variant === "yours") {
@@ -56,7 +56,7 @@ export async function CampaignList({ variant = "all" }: CampaignListProps) {
     if (isGmOrAdmin) {
       const res = await supabase
         .from("campaigns")
-        .select("id, name, description, image_url, created_at")
+        .select("id, name, description, image_url, created_at, concluded_at")
         .eq("gm_id", user.id)
         .order("created_at", { ascending: false });
       campaigns = res.data ?? [];
@@ -81,7 +81,7 @@ export async function CampaignList({ variant = "all" }: CampaignListProps) {
         } else {
           const res = await supabase
             .from("campaigns")
-            .select("id, name, description, image_url, created_at")
+            .select("id, name, description, image_url, created_at, concluded_at")
             .in("id", campaignIds)
             .order("created_at", { ascending: false });
           campaigns = res.data ?? [];
@@ -94,7 +94,7 @@ export async function CampaignList({ variant = "all" }: CampaignListProps) {
     if (isGmOrAdmin) {
       const res = await supabase
         .from("campaigns")
-        .select("id, name, description, image_url, created_at")
+        .select("id, name, description, image_url, created_at, concluded_at")
         .order("created_at", { ascending: false });
       campaigns = res.data ?? [];
       error = res.error;
@@ -106,7 +106,7 @@ export async function CampaignList({ variant = "all" }: CampaignListProps) {
       const myCampaignIds = (memberRows ?? []).map((r) => r.campaign_id);
       const query = supabase
         .from("campaigns")
-        .select("id, name, description, image_url, created_at")
+        .select("id, name, description, image_url, created_at, concluded_at")
         .order("created_at", { ascending: false });
       const res = myCampaignIds.length > 0
         ? await query.or(`is_public.eq.true,id.in.(${myCampaignIds.join(",")})`)
@@ -124,6 +124,20 @@ export async function CampaignList({ variant = "all" }: CampaignListProps) {
     );
   }
 
+  if (variant === "all") {
+    campaigns = campaigns.filter(c => !c.concluded_at);
+  } else {
+    const { data: ownSheets } = await supabase.from("campaign_characters")
+      .select("campaign_id").eq("assigned_to", user.id);
+    const missingIds = [...new Set((ownSheets ?? []).map(sheet => sheet.campaign_id))]
+      .filter(id => !campaigns.some(c => c.id === id));
+    if (missingIds.length) {
+      const { data: archive } = await supabase.from("campaigns")
+        .select("id, name, description, image_url, created_at, concluded_at")
+        .in("id", missingIds).not("concluded_at", "is", null);
+      campaigns.push(...(archive ?? []));
+    }
+  }
   if (!campaigns?.length) {
     return (
       <div className="card-guild-stone relative rounded-2xl p-8 text-center max-w-md mx-auto shadow-xl">
@@ -174,7 +188,7 @@ export async function CampaignList({ variant = "all" }: CampaignListProps) {
                 </span>
 
                 <h3 className="mt-3 line-clamp-1 font-serif text-lg font-bold text-parchment-100 group-hover:text-brass-light transition-colors">
-                  {campaign.name}
+                  {campaign.name}{campaign.concluded_at ? " · Conclusa" : ""}
                 </h3>
 
                 {campaign.description && (

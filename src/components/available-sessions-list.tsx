@@ -35,7 +35,7 @@ export async function AvailableSessionsList() {
     .eq("player_id", user.id);
   const myCampaignIds = (memberRows ?? []).map((r) => r.campaign_id);
 
-  const campaignQuery = supabase.from("campaigns").select("id, name").order("name");
+  const campaignQuery = supabase.from("campaigns").select("id, name").is("concluded_at", null).order("name");
   const { data: campaigns } =
     myCampaignIds.length > 0
       ? await campaignQuery.or(`is_public.eq.true,id.in.(${myCampaignIds.join(",")})`)

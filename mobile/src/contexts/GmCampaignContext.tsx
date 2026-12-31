@@ -29,6 +29,7 @@ export interface GmCampaignCandidate {
 }
 
 export interface UpdateCampaignSettingsInput {
+  conclude?: boolean;
   name?: string;
   description?: string | null;
   isPublic?: boolean;
@@ -263,6 +264,11 @@ export const GmCampaignProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       loadCampaignDetails(activeCampaign.id).finally(() => {
         setIsLoading(false);
       });
+    } else {
+      setCharacters([]);
+      setSessions([]);
+      setActiveSession(null);
+      setManagementSnapshot(null);
     }
   }, [activeCampaign?.id, loadCampaignDetails]);
 
@@ -930,9 +936,13 @@ export const GmCampaignProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           ok: boolean;
           message?: string;
         }>(activeCampaign.id, {
-          action: 'update_campaign_settings',
+          action: patch.conclude ? 'conclude_campaign' : 'update_campaign_settings',
           ...patch,
         });
+        if (patch.conclude) {
+          await refreshGlobalCampaigns();
+          return { success: true, message: res.message };
+        }
         await Promise.all([
           refreshGlobalCampaigns(),
           loadManagementSnapshot(activeCampaign.id),

@@ -21,7 +21,7 @@ export function useWhisperRead(
     if (!visible || !partnerId) return;
     const ids = messages.filter(message =>
       message.campaign_id === campaignId && message.sender_id === partnerId &&
-      message.receiver_id === currentUserId && message.read_at === null
+      message.receiver_id === currentUserId && !message.archived_at && message.read_at === null
     ).map(message => message.id);
     if (!ids.length) return;
     const supabase = createSupabaseBrowserClient();

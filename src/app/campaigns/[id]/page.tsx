@@ -30,6 +30,8 @@ import { InteractiveMap, type MapCharacterPin } from "@/components/map/Interacti
 import type { Portal } from "@/lib/nav/navigation-math";
 import { MissionBoardSection } from "@/components/missions/mission-board-section";
 import { BulkImportMissionsDialog } from "@/components/missions/bulk-import-missions-dialog";
+import { ConcludeCampaignButton } from "@/components/campaigns/conclude-campaign-button";
+import { CharacterCardPlayer } from "@/components/characters/character-card-player";
 import { CharactersSection } from "@/components/characters/characters-section";
 import { ImportCharactersFromCatalogDialog } from "@/components/characters/import-characters-from-catalog-dialog";
 import { DownloadCampaignSheetsButton } from "@/components/characters/download-campaign-sheets-button";
@@ -123,7 +125,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
   const { data: campaign, error } = await supabase
     .from("campaigns")
     .select(
-      "id, name, description, gm_id, is_public, type, image_url, is_long_campaign, player_primer, primer_typography, long_registrations_open, admin_drafts_enabled"
+      "id, name, description, gm_id, is_public, type, image_url, is_long_campaign, player_primer, primer_typography, long_registrations_open, concluded_at, admin_drafts_enabled"
     )
     .eq("id", id)
     .single();
@@ -158,6 +160,21 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
 
   /** Solo ruoli globali GM/Admin possono gestire PG/schede in tutte le campagne. */
   const isGmOrAdmin = profile?.role === "gm" || profile?.role === "admin";
+  if (campaign.concluded_at) {
+    const result = campaign.type === "long" ? await getCampaignCharacters(id) : null;
+    const archive = result?.success ? result.data ?? [] : [];
+    return (
+      <main className="mx-auto max-w-5xl space-y-6 p-6">
+        <Link href="/dashboard" className="underline">Torna alla plancia</Link>
+        <h1 className="font-cinzel text-xl text-gold-relief">{campaign.name} · Conclusa</h1>
+        {archive.length > 0 && <p>Archivio delle schede · Sola lettura</p>}
+        {archive.map(character => (
+          <CharacterCardPlayer key={character.id} character={character} isLongCampaign={false} />
+        ))}
+        <CompletedSessionsListForPlayer campaignId={id} />
+      </main>
+    );
+  }
   const isAdmin = profile?.role === "admin";
   const wantsSessionTab = requestedTab == null || requestedTab === "sessioni";
   const wantsWikiTab = requestedTab === "wiki";
@@ -463,6 +480,9 @@ export default async function CampaignPage({ params, searchParams }: PageProps) 
           player_primer: campaign.player_primer ?? null,
         }}
       />
+      {(isLongCampaign || campaign.type === "quest") && (
+        <ConcludeCampaignButton id={campaign.id} name={campaign.name} isLong={isLongCampaign} />
+      )}
       <CampaignVisibilityToggle campaignId={campaign.id} isPublic={campaign.is_public ?? false} />
       {isLongCampaign && !isEldaria ? (
         <LongRegistrationsToggle

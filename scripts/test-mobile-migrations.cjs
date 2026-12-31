@@ -52,6 +52,76 @@ async function verifyWhisperReadState(db, { player, gm, foreign, campaign }) {
   await db.exec('RESET ROLE; SET ROLE service_role');
 }
 
+async function verifyWhisperAssignments(db, { player, gm, foreign }) {
+  await db.exec("RESET ROLE; ALTER TABLE campaigns ADD COLUMN concluded_at timestamptz");
+  await db.exec("ALTER TABLE campaign_characters ADD COLUMN created_at timestamptz DEFAULT now()");
+  await db.exec("ALTER TABLE profiles ADD COLUMN role text DEFAULT 'player'");
+  await db.query("UPDATE profiles SET role='gm' WHERE id=$1", [gm]);
+  await db.exec(fs.readFileSync(root + '/supabase/migrations/20261231092953_whisper_assignment.sql', 'utf8'));
+  const login = async actor => {
+    await db.exec('RESET ROLE');
+    await db.query("SELECT set_config('request.jwt.claim.sub',$1,false)", [actor]);
+    await db.exec('SET ROLE authenticated');
+  };
+  const send = (campaign, sender, receiver) => db.query(
+    "INSERT INTO secret_whispers(campaign_id,sender_id,receiver_id,message) VALUES ($1,$2,$3,'test') RETURNING id",
+    [campaign, sender, receiver],
+  );
+  const read = async campaign => (await db.query(
+    "SELECT id, archived_at FROM secret_whispers WHERE campaign_id=$1", [campaign],
+  )).rows;
+  for (const type of ['oneshot', 'quest', 'long']) {
+    await db.exec('RESET ROLE');
+    const campaign = (await db.query("INSERT INTO campaigns(id,gm_id,type) VALUES (gen_random_uuid(),$1,$2) RETURNING id", [gm,type])).rows[0].id;
+    const pg = (await db.query("INSERT INTO campaign_characters(id,campaign_id,name) VALUES (gen_random_uuid(),$1,'PG') RETURNING id", [campaign])).rows[0].id;
+    await login(player);
+    await assert.rejects(() => send(campaign, player, gm), /PG assegnato/);
+    await db.exec('RESET ROLE');
+    await db.query('UPDATE campaign_characters SET assigned_to=$1 WHERE id=$2', [player,pg]);
+    await login(player);
+    await send(campaign, player, gm);
+    await login(gm);
+    const delivered = await send(campaign, gm, player);
+    assert.equal((await read(campaign)).length, 2);
+    if (type === 'long') continue;
+    await db.exec('RESET ROLE');
+    await db.query('UPDATE campaign_characters SET assigned_to=NULL WHERE id=$1', [pg]);
+    await login(player);
+    assert.deepEqual(await read(campaign), []);
+    await login(gm);
+    const archived = await read(campaign);
+    assert.equal(archived.length, 2);
+    assert.ok(archived.every(row => row.archived_at));
+    assert.equal((await db.query('SELECT whisper_unread_count() n')).rows[0].n, 0);
+    await db.exec('RESET ROLE; SET ROLE service_role');
+    const jobs = await db.query("SELECT id FROM mobile_push_jobs WHERE source_id=$1", [delivered.rows[0].id]);
+    assert.ok(jobs.rows.length > 0);
+    for (const job of jobs.rows) {
+      const badge = await db.query("SELECT mobile_whisper_push_count($1) n", [job.id]);
+      assert.equal(badge.rows[0].n, null);
+    }
+    await login(gm);
+    await assert.rejects(() => send(campaign, gm, player), /PG assegnato/);
+    await db.exec('RESET ROLE');
+    await db.query("UPDATE profiles SET role='admin' WHERE id=$1", [foreign]);
+    await login(foreign);
+    assert.equal((await read(campaign)).length, 2);
+    await db.exec('RESET ROLE');
+    await db.query("UPDATE profiles SET role='player' WHERE id=$1", [foreign]);
+    await db.query("UPDATE campaign_characters SET assigned_to=$1 WHERE id=$2", [foreign, pg]);
+    await login(foreign);
+    assert.deepEqual(await read(campaign), []);
+    await login(gm);
+    assert.equal((await read(campaign)).length, type === 'quest' ? 2 : 0);
+    if (type === 'quest') {
+      await send(campaign, gm, foreign);
+      await db.exec('RESET ROLE');
+      await db.query("UPDATE campaigns SET concluded_at=now() WHERE id=$1", [campaign]);
+      assert.deepEqual(await read(campaign), []);
+    }
+  }
+}
+
 async function verifyTavern(db, { player, foreign, campaign }) {
   const character = '50000000-0000-0000-0000-000000000001';
   await db.query('INSERT INTO campaign_characters(id,campaign_id,assigned_to,name) VALUES ($1,$2,$3,$4)',
@@ -369,6 +439,7 @@ async function verifyTavernDeath(db, { player, campaign, character }) {
  await db.query('DELETE FROM whisper_user_blocks WHERE blocker_id=$1', [player]);
  await db.query('DELETE FROM secret_whispers WHERE receiver_id=$1', [player]);
  await verifyWhisperReadState(db, { player, gm, foreign, campaign });
+ await verifyWhisperAssignments(db, { player, gm, foreign });
  console.log('PASS: mobile migrations, session and whisper delivery, account safety, atomic Tavern scoring and four independent need alerts and the dying alert');
  await db.close();
 })().catch(e=>{ console.error(e);process.exit(1); });

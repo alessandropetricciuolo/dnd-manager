@@ -86,10 +86,11 @@ function CampaignWhispers() {
   const route = useRoute<RouteProp<GmTabParamList, 'GmWhispers'>>();
   const navigation = useNavigation<NavigationProp<GmTabParamList>>();
   const focused = useIsFocused();
-  const { user } = useAuth();
+  const { user, role } = useAuth();
   const { activeCampaign, characters, sessions, managementSnapshot, fetchSessionSignups, refreshSessionData } = useGmCampaigns();
   const live = useGmLive();
-  const currentGmId = user?.id || '';
+  const archiveOnly = role === 'admin' && activeCampaign?.gm_id !== user?.id;
+  const currentGmId = archiveOnly ? activeCampaign?.gm_id ?? '' : user?.id ?? '';
   const activeCampaignId = activeCampaign?.id || '';
   const campaignSessions = useMemo(
     () => sessions.filter((session) => session.campaign_id === activeCampaignId && session.status !== 'cancelled')
@@ -166,16 +167,21 @@ function CampaignWhispers() {
   });
 
   const allMessages = useMemo(
-    () => campaignMessages.filter((message) => message.campaign_id === activeCampaignId),
-    [campaignMessages, activeCampaignId],
+    () => campaignMessages.filter(message =>
+      message.campaign_id === activeCampaignId && (!archiveOnly || message.archived_at)),
+    [campaignMessages, activeCampaignId, archiveOnly],
   );
   const readyRoster = roster?.sessionId === sessionId ? roster : undefined;
+  const assignedIds = useMemo(() => new Set(characters
+    .filter(c => c.campaign_id === activeCampaignId && c.assigned_to)
+    .map(c => c.assigned_to)), [characters, activeCampaignId]);
+  const requiresPg = activeCampaign?.type !== 'torneo';
   const realBroadcastTargets = useMemo(() => {
-    if (!readyRoster) return [];
+    if (!readyRoster || archiveOnly) return [];
     return getWhisperSessionRoster(readyRoster.signups, readyRoster.attendance).filter(
-      (signup) => signup.player_id !== currentGmId,
+      (signup) => signup.player_id !== currentGmId && (!requiresPg || assignedIds.has(signup.player_id)),
     );
-  }, [readyRoster, currentGmId]);
+  }, [readyRoster, currentGmId, assignedIds, requiresPg, archiveOnly]);
 
   const players = useMemo(() => {
     const list = new Map<string, PlayerTarget>();
@@ -246,9 +252,10 @@ function CampaignWhispers() {
   }, [focused, selectedTargetId, players, markAsRead]);
 
   const activeTarget = selectedTargetId === TABLE_TARGET.id ? TABLE_TARGET : players.get(selectedTargetId ?? '');
-  const canSendToActiveTarget = Boolean(activeCampaignId && activeTarget &&
-    (!activeTarget.isBroadcast || (selectedSession?.status === 'scheduled' &&
-      readyRoster?.status === 'scheduled' && realBroadcastTargets.length > 0)));
+  const canSendToActiveTarget = Boolean(!archiveOnly && activeCampaignId && activeTarget &&
+    (activeTarget.isBroadcast
+      ? selectedSession?.status === 'scheduled' && readyRoster?.status === 'scheduled' && realBroadcastTargets.length > 0
+      : !requiresPg || assignedIds.has(activeTarget.id)));
 
   // Filter messages for current view
   const currentConversationMessages = useMemo(() => {
@@ -299,7 +306,8 @@ function CampaignWhispers() {
 
         const freshRoster = await loadTableRoster(activeCampaignId, sessionId);
         const freshIds = getWhisperSessionRoster(freshRoster.signups, freshRoster.attendance)
-          .map((signup) => signup.player_id).filter((id) => id !== currentGmId);
+          .map((signup) => signup.player_id)
+          .filter(id => id !== currentGmId && (!requiresPg || assignedIds.has(id)));
         if (!stillCurrent()) return;
         if (freshRoster.status !== 'scheduled') {
           setRoster({ sessionId, ...freshRoster });
@@ -356,6 +364,7 @@ function CampaignWhispers() {
       } else if (res.requiresRules) {
         showWhisperRules();
       } else {
+        void refreshSessionData();
         Alert.alert('Invio non riuscito', res.error || 'Impossibile inviare il sussurro. Il testo è stato conservato.');
       }
     }
@@ -363,7 +372,7 @@ function CampaignWhispers() {
     setTimeout(() => {
       scrollViewRef.current?.scrollToEnd({ animated: true });
     }, 100);
-  }, [replyText, isSending, activeCampaignId, canSendToActiveTarget, activeTarget, sessionId, tablePlayers, currentGmId, sendWhisper]);
+  }, [replyText, isSending, activeCampaignId, canSendToActiveTarget, activeTarget, sessionId, tablePlayers, currentGmId, sendWhisper, requiresPg, assignedIds, refreshSessionData]);
 
   const handleApplyPreset = (presetText: string) => {
     setReplyText(presetText);
@@ -635,7 +644,7 @@ function CampaignWhispers() {
                               isGm ? styles.senderGm : styles.senderPlayer,
                             ]}
                           >
-                            {getSenderLabel(msg)}
+                            {getSenderLabel(msg)}{msg.archived_at ? " · Archivio" : ""}
                           </Text>
                           {isOptimistic && (
                             <Text style={styles.optimisticText}>Invio...</Text>
@@ -702,7 +711,9 @@ function CampaignWhispers() {
                     ? canSendToActiveTarget
                       ? 'Sussurra segretamente a TUTTO il tavolo...'
                       : 'Invio al tavolo non disponibile'
-                    : `Rispondi a ${activeTarget.charName || activeTarget.playerName}...`
+                    : canSendToActiveTarget
+                      ? `Rispondi a ${activeTarget.charName || activeTarget.playerName}...`
+                      : 'Conversazione in sola lettura'
                 }
                 placeholderTextColor={colors.parchmentMuted}
                 value={replyText}

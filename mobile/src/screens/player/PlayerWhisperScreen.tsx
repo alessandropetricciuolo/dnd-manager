@@ -10,6 +10,7 @@ import {
   Platform,
   ActivityIndicator,
   Alert,
+  AppState,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -26,7 +27,9 @@ import {
 import { colors } from '../../theme/colors';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCampaign } from '../../contexts/CampaignContext';
-import { usePlayerCharacter } from '../../hooks/usePlayerCharacter';
+import { useFocusEffect } from '@react-navigation/native';
+
+import { supabase } from '../../api/supabase';
 import { useRealtimeWhispers } from '../../hooks/useRealtimeWhispers';
 import { CampaignSelectorModal } from '../../components/common/CampaignSelectorModal';
 import { blockWhisperUser, reportWhisper } from '../../api/whisperSafety';
@@ -42,17 +45,34 @@ const QUICK_PRESETS = [
 ];
 
 export const PlayerWhisperScreen: React.FC = () => {
+  const { activeCampaignId, eligibleSheetCampaigns, assignedCharactersMap, refreshCampaigns } = useCampaign();
+  const activeCampaign = eligibleSheetCampaigns.find(c => c.id === activeCampaignId) ?? eligibleSheetCampaigns[0];
+  const activeCharacter = activeCampaign ? assignedCharactersMap[activeCampaign.id]?.[0] : null;
+
+  useFocusEffect(useCallback(() => {
+    void refreshCampaigns();
+    const listener = AppState.addEventListener('change', state => {
+      if (state === 'active') void refreshCampaigns();
+    });
+    return () => listener.remove();
+  }, [refreshCampaigns]));
+
+  return <PlayerConversation key={activeCharacter?.id ?? 'empty'} campaignId={activeCampaign?.id} />;
+};
+
+function PlayerConversation({ campaignId }: { campaignId?: string }) {
   const { user } = useAuth();
-  const { activeCampaign, activeCampaignId } = useCampaign();
-  const { activeCharacter } = usePlayerCharacter();
+  const { eligibleSheetCampaigns, assignedCharactersMap, refreshCampaigns } = useCampaign();
+  const activeCampaign = eligibleSheetCampaigns.find(c => c.id === campaignId);
+  const activeCharacter = campaignId ? assignedCharactersMap[campaignId]?.[0] : null;
   const [inputText, setInputText] = useState('');
   const [campaignModalVisible, setCampaignModalVisible] = useState<boolean>(false);
   const scrollViewRef = useRef<any>(null);
 
   const effectiveGmId = activeCampaign?.gm_id || '';
   const effectiveCampaignTitle = activeCampaign?.name || 'Nessuna campagna attiva';
-  const effectiveCampaignId = activeCampaignId || '';
-  const canSendWhisper = Boolean(user?.id && effectiveCampaignId && effectiveGmId);
+  const effectiveCampaignId = activeCampaign?.id || '';
+  const canSendWhisper = Boolean(user?.id && activeCharacter?.assigned_to === user.id && effectiveCampaignId && effectiveGmId);
 
   // Realtime hook for whispers between Player and GM
   const {
@@ -64,10 +84,31 @@ export const PlayerWhisperScreen: React.FC = () => {
     refreshMessages,
     refreshBlockedUsers,
   } = useRealtimeWhispers({
-    campaignId: effectiveCampaignId,
+    campaignId: canSendWhisper ? effectiveCampaignId : null,
     partnerId: effectiveGmId || null,
     autoMarkRead: !campaignModalVisible,
   });
+
+  useFocusEffect(useCallback(() => {
+    if (!canSendWhisper || !activeCharacter) return;
+    let active = true;
+    const timer = setInterval(async () => {
+      if (AppState.currentState !== 'active') return;
+      const { data, error } = await supabase.from('campaign_characters')
+        .select('id, campaigns!inner(id)')
+        .is('campaigns.concluded_at', null)
+        .eq('id', activeCharacter.id).eq('assigned_to', user?.id).maybeSingle();
+      if (!active || error) return;
+      if (!data) {
+        void refreshMessages();
+        void refreshCampaigns();
+      }
+    }, 15_000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [canSendWhisper, activeCharacter?.id, user?.id, refreshMessages, refreshCampaigns]));
 
   // Auto-scroll to latest message on messages update
   useEffect(() => {
@@ -101,9 +142,10 @@ export const PlayerWhisperScreen: React.FC = () => {
     } else if (res.requiresRules) {
       showWhisperRules();
     } else {
+      void refreshCampaigns();
       Alert.alert('Invio non riuscito', res.error || 'Impossibile inviare il sussurro. Il testo è stato conservato.');
     }
-  }, [inputText, isSending, canSendWhisper, sendWhisper, effectiveCampaignId, effectiveGmId]);
+  }, [inputText, isSending, canSendWhisper, sendWhisper, effectiveCampaignId, effectiveGmId, refreshCampaigns]);
 
   const handleApplyPreset = (preset: string) => {
     setInputText((prev) => (prev ? `${prev} - ${preset}` : preset));
@@ -207,22 +249,22 @@ export const PlayerWhisperScreen: React.FC = () => {
               <EyeOff size={32} color={colors.brassBase} />
               <Text style={styles.emptyStateTitle}>
                 {!effectiveCampaignId
-                  ? 'Nessuna campagna selezionata'
+                  ? 'Nessun PG assegnato'
                   : 'Game Master non assegnato'}
               </Text>
               <Text style={styles.emptyStateDesc}>
                 {!effectiveCampaignId
-                  ? 'Seleziona una campagna dal registro di gilda per aprire il canale privato con il tuo Master.'
+                  ? 'Potrai inviare Whisper al GM quando avrai un PG assegnato.'
                   : 'Questa campagna non ha ancora un Game Master valido associato. Seleziona un’altra campagna o contatta lo staff.'}
               </Text>
-              <TouchableOpacity
+              {eligibleSheetCampaigns.length > 0 && <TouchableOpacity
                 style={[styles.presetChip, { marginTop: 8 }]}
                 onPress={() => setCampaignModalVisible(true)}
                 accessibilityRole="button"
                 accessibilityLabel="Seleziona campagna"
               >
                 <Text style={styles.presetText}>Scegli Campagna</Text>
-              </TouchableOpacity>
+              </TouchableOpacity>}
             </View>
           ) : isLoading && messages.length === 0 ? (
             <View style={styles.centerLoading}>
@@ -304,7 +346,7 @@ export const PlayerWhisperScreen: React.FC = () => {
           )}
         </ScrollView>
 
-        {/* Quick Presets / Chip rapidi di whispering */}
+        {canSendWhisper && <>
         <View style={styles.presetsContainer}>
           <ScrollView
             horizontal
@@ -368,10 +410,12 @@ export const PlayerWhisperScreen: React.FC = () => {
             )}
           </TouchableOpacity>
         </View>
+        </>}
       </KeyboardAvoidingView>
 
       {/* Campaign Selector Modal */}
       <CampaignSelectorModal
+        whisperCampaigns={eligibleSheetCampaigns}
         visible={campaignModalVisible}
         onClose={() => setCampaignModalVisible(false)}
       />

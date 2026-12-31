@@ -92,7 +92,7 @@ function CampaignWhispersSheet({
     if (!open || !selectedPlayer?.id) return;
     let active = true;
     setLoadingMessages(true);
-    void getSecretWhispers(campaignId, currentUserId, selectedPlayer.id).then((res) => {
+    void getSecretWhispers(campaignId, currentUserId, selectedPlayer.id, selectedPlayer.archiveGmId).then((res) => {
       if (!active) return;
       if (res.success && res.data) {
         const history = res.data;
@@ -103,7 +103,7 @@ function CampaignWhispersSheet({
       if (active) toast.error("Conversazione non disponibile.");
     }).finally(() => { if (active) setLoadingMessages(false); });
     return () => { active = false; };
-  }, [open, campaignId, currentUserId, selectedPlayer?.id]);
+  }, [open, campaignId, currentUserId, selectedPlayer?.id, selectedPlayer?.archiveGmId]);
 
   const onRead = useCallback((ids: string[]) => {
     setReadMessageIds(prev => new Set([...prev, ...ids]));
@@ -128,7 +128,7 @@ function CampaignWhispersSheet({
           const isForThisConversation =
             (row.sender_id === currentUserId && row.receiver_id === selectedPlayer?.id) ||
             (row.sender_id === selectedPlayer?.id && row.receiver_id === currentUserId);
-          if (isForThisConversation) {
+          if (isForThisConversation && !selectedPlayer?.archiveGmId) {
             setMessages((prev) => (prev.some((m) => m.id === row.id) ? prev : [...prev, row]));
           }
           if (row.receiver_id === currentUserId) {
@@ -139,7 +139,11 @@ function CampaignWhispersSheet({
       .on("postgres_changes", {
         event: "UPDATE", schema: "public", table: "secret_whispers", filter: `receiver_id=eq.${currentUserId}`,
       }, ({ new: row }) => {
-        if (row.read_at) onRead([row.id]);
+        if (row.read_at || row.archived_at) onRead([row.id]);
+        if (row.archived_at) {
+          setMessages(prev => prev.map(m => m.id === row.id ? { ...m, archived_at: row.archived_at } : m));
+          setDirectoryRevision(revision => revision + 1);
+        }
       })
       .on("postgres_changes", { event: "DELETE", schema: "public", table: "secret_whispers" }, ({ old: row }) => {
         if (row.id) {
@@ -153,7 +157,7 @@ function CampaignWhispersSheet({
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [open, campaignId, currentUserId, selectedPlayer?.id, onRead]);
+  }, [open, campaignId, currentUserId, selectedPlayer?.id, selectedPlayer?.archiveGmId, onRead]);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -189,7 +193,7 @@ function CampaignWhispersSheet({
   );
 
   const handleSend = useCallback(async () => {
-    if (!selectedPlayer) return;
+    if (!selectedPlayer?.canSend) return;
     const hasText = messageText.trim() !== "";
     const hasImage = imageToSend != null && imageToSend.trim() !== "";
     if (!hasText && !hasImage) return;
@@ -214,6 +218,7 @@ function CampaignWhispersSheet({
   }, [campaignId, selectedPlayer, messageText, imageToSend]);
 
   const directoryData = directory?.sessionId === selectedSessionId ? directory.data : undefined;
+  const canSend = directoryData?.players.find(p => p.id === selectedPlayer?.id)?.canSend;
   const sessionPlayerIds = new Set(directoryData?.sessionPlayers);
   const unreadByPlayer = new Map<string, number>();
   for (const message of directoryData?.incoming ?? []) {
@@ -411,7 +416,7 @@ function CampaignWhispersSheet({
                               isFromMe ? "text-amber-400/70" : "text-zinc-500"
                             )}
                           >
-                            {format(new Date(msg.created_at), "HH:mm · d MMM", { locale: it })}
+                            {msg.archived_at && "Archivio · "}{format(new Date(msg.created_at), "HH:mm · d MMM", { locale: it })}
                           </p>
                           {msg.receiver_id === currentUserId && !isFromMe ? <ReportWhisperButton messageId={msg.id} /> : null}
                         </div>
@@ -421,7 +426,7 @@ function CampaignWhispersSheet({
                 </div>
               </div>
 
-              {/* Input invio */}
+              {canSend ? (
               <div className="shrink-0 border-t border-amber-600/20 p-3">
                 {imageToSend && (
                   <div className="relative mb-2 inline-block">
@@ -489,6 +494,7 @@ function CampaignWhispersSheet({
                   </Button>
                 </div>
               </div>
+              ) : <p className="p-3 text-sm text-zinc-400">Conversazione in sola lettura</p>}
             </>
           )}
         </div>

@@ -316,6 +316,7 @@ export interface Database {
           name: string;
           description: string | null;
           is_public: boolean;
+          concluded_at?: string | null;
           /** Se false, i player non possono iscriversi da soli (campagna Long pubblica). */
           long_registrations_open?: boolean;
           type: "oneshot" | "quest" | "long" | "torneo" | null;
@@ -895,6 +896,8 @@ export interface Database {
       };
       secret_whispers: {
         Row: {
+          character_id: string | null;
+          archived_at: string | null;
           read_at: string | null;
           id: string;
           campaign_id: string;
@@ -906,6 +909,8 @@ export interface Database {
         };
         Insert: {
           read_at?: string | null;
+          character_id?: string | null;
+          archived_at?: string | null;
           id?: string;
           campaign_id: string;
           sender_id: string;
@@ -1769,6 +1774,10 @@ export interface Database {
           p_gm_private_notes: string | null;
         };
         Returns: { applied_awards: number; skipped_awards: number }[];
+      };
+      conclude_campaign: {
+        Args: { p_campaign_id: string; p_actor_id: string };
+        Returns: null;
       };
       assign_character_with_xp: {
         Args: {

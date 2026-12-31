@@ -19,11 +19,11 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
 
   const userId = userData.user.id;
   const [{ data: campaign, error: campaignError }, { data: profile, error: profileError }] = await Promise.all([
-    admin.from("campaigns").select("id, type, gm_id").eq("id", campaignId).maybeSingle(),
+    admin.from("campaigns").select("id, type, gm_id, concluded_at").eq("id", campaignId).maybeSingle(),
     admin.from("profiles").select("role").eq("id", userId).maybeSingle(),
   ]);
   if (campaignError || profileError) return NextResponse.json({ error: "database_error" }, { status: 500 });
-  if (!campaign || campaign.type !== "long") return NextResponse.json({ error: "not_found" }, { status: 404 });
+  if (!campaign || campaign.concluded_at || campaign.type !== "long") return NextResponse.json({ error: "not_found" }, { status: 404 });
 
   const isAdmin = profile?.role === "admin";
   const isGm = campaign.gm_id === userId;

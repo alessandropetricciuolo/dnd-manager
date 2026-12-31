@@ -422,7 +422,7 @@ export async function listCampaignsForOpenSessionAssignment(): Promise<{
     if (!can) return { success: false, message: "Non autorizzato." };
 
     const admin = createSupabaseAdminClient();
-    const { data, error } = await admin.from("campaigns").select("id, name").order("name");
+    const { data, error } = await admin.from("campaigns").select("id, name").is("concluded_at", null).order("name");
     if (error) return { success: false, message: error.message ?? "Errore." };
     return { success: true, data: (data ?? []) as Array<{ id: string; name: string }> };
   } catch (err) {
@@ -2160,9 +2160,7 @@ async function closeSessionWithXpAndHoursRpc(
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : "Ore dei personaggi non leggibili." };
   }
-  const { error } = await admin.rpc((payload.resetOneshotAssignments
-    ? "close_oneshot_session_and_reset_assignments"
-    : payload.expectedXpDraftRevision != null ? "close_session_with_reviewed_xp" : "close_session_with_xp_and_hours") as never, {
+  const { error } = await admin.rpc((payload.expectedXpDraftRevision != null ? "close_session_with_reviewed_xp" : "close_session_with_xp_and_hours") as never, {
     p_session_id: sessionId,
     p_actor_id: actorId,
     p_attendance: payload.attendance as unknown as Json,
@@ -2174,7 +2172,7 @@ async function closeSessionWithXpAndHoursRpc(
     p_hour_updates: plan.updates as unknown as Json,
     p_calendar_config: plan.calendarConfig,
     p_calendar_base_date: plan.calendarBaseDate,
-    ...(!payload.resetOneshotAssignments && payload.expectedXpDraftRevision != null ? {p_expected_revision:payload.expectedXpDraftRevision} : {}),
+    ...(payload.expectedXpDraftRevision != null ? {p_expected_revision:payload.expectedXpDraftRevision} : {}),
   } as never);
   if (error) return { success: false, error: error.message?.includes("xp_draft_conflict") ? "La bozza è cambiata su un altro dispositivo. Riapri il riepilogo prima di chiudere." : error.message ?? "Chiusura atomica non riuscita." };
   const { data: closedSession, error: sessionReadError } = await admin
@@ -2198,16 +2196,6 @@ async function closeSessionWithXpAndHoursRpc(
       || row.hours_before !== update.expected_hours || row.hours_after !== update.next_hours;
   })) {
     return { success: false, error: "Sessione chiusa, ma la conferma delle ore non coincide." };
-  }
-  if (payload.resetOneshotAssignments) {
-    const { count, error: assignmentError } = await admin
-      .from("campaign_characters")
-      .select("id", { count: "exact", head: true })
-      .eq("campaign_id", campaignId)
-      .not("assigned_to", "is", null);
-    if (assignmentError || count !== 0) {
-      return { success: false, error: "Sessione chiusa, ma la rimozione delle assegnazioni non è confermata." };
-    }
   }
   return { success: true };
 }
@@ -2324,8 +2312,6 @@ export type CloseSessionActionPayload = {
   elapsedHours: number;
   /** Solo campagne long: tesoretto missione e aggiustamenti monete PG. */
   economy?: SessionEconomyPayload;
-  /** Solo oneshot: libera i personaggi nella stessa transazione della chiusura. */
-  resetOneshotAssignments?: boolean;
 };
 
 /** Chiusura sessione unificata: sessioni, presenze, XP, summary, note GM, mondo (global_status), sblocco contenuti. */
@@ -2386,10 +2372,6 @@ export async function closeSessionAction(
       .single();
     const campaign = campaignData as { type?: string | null } | null;
     const isLongCampaign = campaign?.type === "long";
-    if (payload.resetOneshotAssignments && campaign?.type !== "oneshot") {
-      return { success: false, message: "La rimozione delle assegnazioni è disponibile solo per le oneshot." };
-    }
-
     const xpApplyResult = await closeSessionWithXpAndHoursRpc(
       admin,
       sessionId,
@@ -2491,7 +2473,7 @@ export async function closeSessionAction(
     revalidatePath("/dashboard");
     return {
       success: true,
-      message: `Sessione chiusa. Appello, diario e mondo aggiornati.${payload.resetOneshotAssignments ? " Assegnazioni dei personaggi rimosse." : ""} ${formatSessionXpConfirmation(xpConfirmation.data)}`,
+      message: `Sessione chiusa. Appello, diario e mondo aggiornati. ${formatSessionXpConfirmation(xpConfirmation.data)}`,
       campaignId: session.campaign_id,
       xpAwards: xpConfirmation.data,
     };
@@ -2831,6 +2813,26 @@ export async function closeSessionQuestOrOneshot(
     console.error("[closeSessionQuestOrOneshot]", err);
     return { success: false, message: "Errore imprevisto. Riprova." };
   }
+}
+
+export async function concludeCampaign(campaignId: string) {
+  const supabase = await createSupabaseServerClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user || !await isGmOrAdminByRole(supabase)) {
+    return { success: false, message: "Solo GM e Admin possono concludere una campagna." };
+  }
+  const { error } = await createSupabaseAdminClient({ actorId: user.id }).rpc("conclude_campaign" as never, {
+    p_campaign_id: campaignId,
+    p_actor_id: user.id,
+  } as never);
+  if (error) {
+    return { success: false, message: error.message.includes("campaign_has_scheduled_sessions")
+      ? "Chiudi o annulla prima tutti i tavoli in programma."
+      : "Impossibile concludere la campagna." };
+  }
+  revalidatePath("/dashboard");
+  revalidatePath("/campaigns/" + campaignId);
+  return { success: true, message: "Campagna conclusa." };
 }
 
 export type SetCampaignPublicResult = { success: boolean; message: string };

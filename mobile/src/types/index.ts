@@ -39,6 +39,7 @@ export interface Campaign {
   name: string;
   description: string | null;
   is_public: boolean;
+  concluded_at?: string | null;
   type: CampaignType | null;
   image_url: string | null;
   is_long_campaign?: boolean;
@@ -118,6 +119,8 @@ export interface Character {
 }
 
 export interface WhisperMessage {
+  archived_at?: string | null;
+  character_id?: string | null;
   read_at?: string | null;
   id: string;
   campaign_id: string;
@@ -293,6 +296,7 @@ export interface PlayerCharacter extends Character {
     id: string;
     name: string;
     type?: CampaignType;
+    concluded_at?: string | null;
   } | null;
   rules_snapshot?: CharacterRulesSnapshot | null;
 }
@@ -415,6 +419,7 @@ export interface MobileCampaignManageSnapshot {
     player_primer: string | null;
     image_url: string | null;
     is_eldaria: boolean;
+    concluded_at?: string | null;
   };
   viewer: {
     isReviewGm: boolean;

@@ -15,6 +15,7 @@ export async function CampaignMiniCarousel({ isLoggedIn = false }: { isLoggedIn?
     .from("campaigns")
     .select("id, name, description, image_url")
     .eq("is_public", true)
+    .is("concluded_at", null)
     .order("created_at", { ascending: false })
     .limit(8);
 

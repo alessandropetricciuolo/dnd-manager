@@ -18,6 +18,8 @@ export type WhisperPlayer = {
   label: string;
   avatar_url: string | null;
   characterName?: string;
+  canSend: boolean;
+  archiveGmId?: string;
 };
 
 export type WhisperDirectory = {
@@ -47,19 +49,23 @@ export async function getCampaignPlayersForWhispers(
   const isGmOrAdmin = profile?.role === "gm" || profile?.role === "admin";
   if (!isGmOrAdmin) return { success: false, error: "Solo il GM può aprire i Sussurri." };
 
-  const [sessions, members, characters, threads] = await Promise.all([
+  const threadQuery = supabase.from("secret_whispers").select("*").eq("campaign_id", campaignId);
+  if (profile?.role !== "admin") {
+    threadQuery.or(`sender_id.eq.${user.id},receiver_id.eq.${user.id}`);
+  }
+  const [campaign, sessions, members, characters, threads] = await Promise.all([
+    supabase.from("campaigns").select("type, gm_id, concluded_at").eq("id", campaignId).single(),
     supabase.from("sessions").select("id, status").eq("campaign_id", campaignId),
     supabase.from("campaign_members").select("player_id").eq("campaign_id", campaignId),
     supabase.from("campaign_characters").select("name, assigned_to")
       .eq("campaign_id", campaignId).not("assigned_to", "is", null).order("name"),
-    supabase.from("secret_whispers").select("*")
-      .eq("campaign_id", campaignId)
-      .or(`sender_id.eq.${user.id},receiver_id.eq.${user.id}`)
-      .order("created_at", { ascending: false }),
+    threadQuery.order("created_at", { ascending: false }),
   ]);
-  if ([sessions, members, characters, threads].some((result) => result.error)) {
+  if (!campaign.data || [sessions, members, characters, threads].some((result) => result.error)) {
     return { success: false, error: "Elenco dei giocatori non disponibile." };
   }
+  const archiveGmId = profile?.role === "admin" && campaign.data.gm_id !== user.id
+    ? campaign.data.gm_id : undefined;
   const sessionIds = (sessions.data ?? []).map((session) => session.id);
   const selectedSession = sessions.data?.find((session) => session.id === sessionId && session.status !== "cancelled");
   const [history, selectedSignups, draft] = await Promise.all([
@@ -85,9 +91,15 @@ export async function getCampaignPlayersForWhispers(
     characterNames.set(character.assigned_to, previous ? `${previous}, ${character.name}` : character.name);
   }
   for (const thread of threads.data ?? []) {
-    playerIds.add(thread.sender_id === user.id ? thread.receiver_id : thread.sender_id);
+    if (archiveGmId) {
+      if (!thread.archived_at) continue;
+      if (thread.sender_id === archiveGmId) playerIds.add(thread.receiver_id);
+      if (thread.receiver_id === archiveGmId) playerIds.add(thread.sender_id);
+    } else {
+      playerIds.add(thread.sender_id === user.id ? thread.receiver_id : thread.sender_id);
+    }
   }
-  playerIds.delete(user.id);
+  if (!archiveGmId) playerIds.delete(user.id);
 
   const ids = Array.from(playerIds);
   const profiles = ids.length > 0 ? await supabase
@@ -101,14 +113,16 @@ export async function getCampaignPlayersForWhispers(
     const full = [profile?.first_name, profile?.last_name].filter(Boolean).join(" ").trim();
     const characterName = characterNames.get(id);
     const label = full || profile?.display_name?.trim() || characterName || `Giocatore ${id.slice(0, 8)}`;
-    return { id, label, avatar_url: profile?.avatar_url ?? null, characterName };
+    const canSend = !campaign.data?.concluded_at && campaign.data?.gm_id === user.id &&
+      (campaign.data?.type === "torneo" || characterNames.has(id));
+    return { id, label, avatar_url: profile?.avatar_url ?? null, characterName, canSend, archiveGmId };
   }).sort((a, b) => a.label.localeCompare(b.label, "it"));
   const sessionRosterAvailable = Boolean(selectedSession && !selectedSignups?.error && draft !== undefined);
   const sessionPlayers = sessionRosterAvailable ? getWhisperSessionRoster(
     selectedSignups?.data ?? [],
     draft?.draft?.attendance,
   ).map((signup) => signup.player_id).filter((id) => id !== user.id) : [];
-  const incoming = (threads.data ?? []).filter((row) => row.receiver_id === user.id && !row.read_at)
+  const incoming = (threads.data ?? []).filter((row) => row.receiver_id === user.id && !row.archived_at && !row.read_at)
     .map(({ id, sender_id }) => ({ id, sender_id }));
   return {
     success: true,
@@ -121,6 +135,7 @@ export async function getCampaignPlayersForWhispers(
 
 export type SecretWhisperRow = {
   read_at?: string | null;
+  archived_at?: string | null;
   id: string;
   campaign_id: string;
   sender_id: string;
@@ -169,7 +184,8 @@ export async function reportReceivedWhisper(whisperId: string): Promise<WhisperR
 export async function getSecretWhispers(
   campaignId: string,
   currentUserId: string,
-  otherUserId: string
+  otherUserId: string,
+  archiveGmId?: string,
 ): Promise<WhisperResult<SecretWhisperRow[]>> {
   const supabase = await createSupabaseServerClient();
   const {
@@ -180,14 +196,23 @@ export async function getSecretWhispers(
     return { success: false, error: "Non autenticato." };
   }
 
-  const { data, error } = await supabase
+  if (archiveGmId) {
+    const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).single();
+    const { data: campaign } = await supabase.from("campaigns").select("gm_id").eq("id", campaignId).single();
+    if (profile?.role !== "admin" || campaign?.gm_id !== archiveGmId) {
+      return { success: false, error: "Archivio non disponibile." };
+    }
+  }
+  const partner = archiveGmId ?? currentUserId;
+  const query = supabase
     .from("secret_whispers")
     .select("*")
     .eq("campaign_id", campaignId)
     .or(
-      `and(sender_id.eq.${currentUserId},receiver_id.eq.${otherUserId}),and(sender_id.eq.${otherUserId},receiver_id.eq.${currentUserId})`
-    )
-    .order("created_at", { ascending: true });
+      `and(sender_id.eq.${partner},receiver_id.eq.${otherUserId}),and(sender_id.eq.${otherUserId},receiver_id.eq.${partner})`
+    );
+  if (archiveGmId) query.not("archived_at", "is", null);
+  const { data, error } = await query.order("created_at", { ascending: true });
 
   if (error) {
     console.error("[getSecretWhispers]", error);

@@ -38,12 +38,12 @@ export const EMPTY_CHARACTER_FALLBACK: PlayerCharacter = {
 export const DEFAULT_FALLBACK_CHARACTER = EMPTY_CHARACTER_FALLBACK;
 
 export function usePlayerCharacter(overrideCampaignId?: string | null, enableSessionLive = false) {
-  const { user, role } = useAuth();
-  const { activeCampaignId } = useCampaign();
+  const { user } = useAuth();
+  const { activeCampaignId, refreshCampaigns } = useCampaign();
 
   const campaignId = overrideCampaignId !== undefined ? overrideCampaignId : activeCampaignId;
 
-  const scope = `${campaignId ?? ''}:${user?.id ?? ''}:${role ?? ''}`;
+  const scope = `${campaignId ?? ''}:${user?.id ?? ''}`;
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
   const fetchRevision = useRef(0);
@@ -78,36 +78,15 @@ export function usePlayerCharacter(overrideCampaignId?: string | null, enableSes
         setSaveError(null);
       }
 
-      let charRows: any[] = [];
+      const { data: userChars, error: userErr } = await supabase
+        .from('campaign_characters')
+        .select('*, campaigns(id, name, concluded_at)')
+        .eq('campaign_id', campaignId)
+        .eq('assigned_to', user.id)
+        .order('created_at', { ascending: false });
 
-      // 1. Try to find characters assigned to user if authenticated
-      if (user?.id) {
-        const { data: userChars, error: userErr } = await supabase
-          .from('campaign_characters')
-          .select('*, campaigns(id, name)')
-          .eq('campaign_id', campaignId)
-          .eq('assigned_to', user.id)
-          .order('created_at', { ascending: false });
-
-        if (userErr) throw userErr;
-        if (userChars && userChars.length > 0) {
-          charRows = userChars;
-        }
-      }
-
-      // 2. Solo GM/Admin possono ispezionare tutti i PG della campagna se non ne hanno uno assegnato
-      if (charRows.length === 0 && (role === 'gm' || role === 'admin')) {
-        const { data: allCampChars, error: campErr } = await supabase
-          .from('campaign_characters')
-          .select('*, campaigns(id, name)')
-          .eq('campaign_id', campaignId)
-          .order('name', { ascending: true });
-
-        if (campErr) throw campErr;
-        if (allCampChars && allCampChars.length > 0) {
-          charRows = allCampChars;
-        }
-      }
+      if (userErr) throw userErr;
+      const charRows = (userChars ?? []).filter(c => !c.campaigns?.concluded_at);
 
       if (!current()) return;
       if (charRows.length > 0) {
@@ -135,7 +114,7 @@ export function usePlayerCharacter(overrideCampaignId?: string | null, enableSes
     } finally {
       if (current()) setLoading(false);
     }
-  }, [campaignId, user?.id, role, scope]);
+  }, [campaignId, user?.id, scope]);
 
   useFocusEffect(useCallback(() => {
     void fetchCharacters(loadedScopeRef.current === scope);
@@ -154,7 +133,10 @@ export function usePlayerCharacter(overrideCampaignId?: string | null, enableSes
     return found ?? characters[0] ?? null;
   }, [characters, selectedCharacterId]);
 
-  const refreshAfterLive = useCallback(() => { void fetchCharacters(true); }, [fetchCharacters]);
+  const refreshAfterLive = useCallback(() => {
+    void fetchCharacters(true);
+    void refreshCampaigns();
+  }, [fetchCharacters, refreshCampaigns]);
   const liveState = useSessionLiveCharacter(enableSessionLive ? activeCharacter?.id : undefined, user?.id, refreshAfterLive);
   const liveResources = liveState?.row?.resources;
 

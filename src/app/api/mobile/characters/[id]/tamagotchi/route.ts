@@ -53,14 +53,14 @@ async function authorizeTamagotchiAccess(request: NextRequest, characterId: stri
 
   const { data: campaign, error: campaignErr } = await admin
     .from("campaigns")
-    .select("type")
+    .select("type, concluded_at")
     .eq("id", character.campaign_id)
     .maybeSingle();
 
   if (campaignErr) {
     return { error: NextResponse.json({ error: "database_error" }, { status: 500 }) };
   }
-  if (!campaign || campaign.type !== "long") {
+  if (!campaign || campaign.concluded_at || campaign.type !== "long") {
     return { error: NextResponse.json({ error: "long_campaign_only" }, { status: 403 }) };
   }
 

@@ -33,11 +33,13 @@ export function PushNotificationRouter() {
     let cancelled = false;
     const open = async () => {
       let targetPlayerId: string | undefined;
-      if (gm && target.kind === 'whisper' && target.whisperId) {
+      if (target.kind === 'whisper' && target.whisperId) {
         const { data } = await supabase.from('secret_whispers').select('sender_id')
           .eq('id', target.whisperId).eq('campaign_id', campaign.id)
-          .eq('receiver_id', target.recipientId).maybeSingle();
-        targetPlayerId = data?.sender_id;
+          .eq('receiver_id', target.recipientId).is('archived_at', null).maybeSingle();
+        if (cancelled) return;
+        if (!data) { consumeTarget(); return; }
+        targetPlayerId = data.sender_id;
       }
       if (cancelled) return;
       await selectCampaign(target.campaignId);

@@ -985,7 +985,9 @@ export async function assignCharacter(
   if (error) {
     return {
       success: false,
-      error: error.message === "character_assignment_conflict"
+      error: error.message === "oneshot_booking_required"
+        ? "Per assegnare il PG serve una prenotazione confermata a un tavolo aperto."
+        : error.message === "character_assignment_conflict"
         ? "Assegnazione modificata da un altro utente. Ricarica la scheda."
         : error.message || "Errore nell'assegnazione.",
     };
@@ -1139,10 +1141,11 @@ export async function getCampaignEligiblePlayers(
 
   const supabase = ctx.supabase;
 
-  const { data: sessions } = await supabase
-    .from("sessions")
-    .select("id")
-    .eq("campaign_id", campaignId);
+  const { data: campaign } = await supabase.from("campaigns").select("type").eq("id", campaignId).single();
+  const isOneshot = campaign?.type === "oneshot";
+  const sessionsQuery = supabase.from("sessions").select("id").eq("campaign_id", campaignId);
+  if (isOneshot) sessionsQuery.eq("status", "scheduled");
+  const { data: sessions } = await sessionsQuery;
 
   const sessionIds = (sessions ?? []).map((s) => s.id);
   const playerIds = new Set<string>();
@@ -1152,7 +1155,7 @@ export async function getCampaignEligiblePlayers(
       .from("session_signups")
       .select("player_id")
       .in("session_id", sessionIds)
-      .in("status", ["approved", "attended"]);
+      .in("status", ["approved", "confirmed", "attended"]);
     (signups ?? []).forEach((s) => playerIds.add(s.player_id));
   }
 
@@ -1160,7 +1163,7 @@ export async function getCampaignEligiblePlayers(
     .from("campaign_members")
     .select("player_id")
     .eq("campaign_id", campaignId);
-  (members ?? []).forEach((m) => playerIds.add(m.player_id));
+  if (!isOneshot) (members ?? []).forEach((m) => playerIds.add(m.player_id));
 
   const ids = Array.from(playerIds);
   if (ids.length === 0) {

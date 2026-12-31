@@ -50,7 +50,7 @@ export interface UseRealtimeWhispersReturn {
 }
 
 export function useRealtimeWhispers(options?: UseRealtimeWhispersOptions): UseRealtimeWhispersReturn {
-  const { user } = useAuth();
+  const { user, activeMode } = useAuth();
   const { refreshUnreadWhispers } = usePushNotifications();
   const focused = useIsFocused();
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
@@ -88,10 +88,10 @@ export function useRealtimeWhispers(options?: UseRealtimeWhispersOptions): UseRe
 
   const allMessages = useMemo(
     () =>
-      filterWhispersByBlockedUsers(rawMessages.filter(m => m.campaign_id === campaignId), blockedUserIds).filter(
+      filterWhispersByBlockedUsers(rawMessages.filter(m => m.campaign_id === campaignId && (activeMode === 'gm' || !m.archived_at)), blockedUserIds).filter(
         (m) => !containsObjectionableContent(m.message || '')
       ),
-    [rawMessages, blockedUserIds, campaignId]
+    [rawMessages, blockedUserIds, campaignId, activeMode]
   );
 
   // Sync activePartnerId if initialPartnerId changes
@@ -144,6 +144,7 @@ export function useRealtimeWhispers(options?: UseRealtimeWhispersOptions): UseRe
 
   // Realtime subscription using Supabase channel as requested
   useEffect(() => {
+    if (!campaignId || !currentUserId) return;
     const channel = supabase
       .channel('public:secret_whispers')
       .on(
@@ -168,6 +169,9 @@ export function useRealtimeWhispers(options?: UseRealtimeWhispersOptions): UseRe
       .on('postgres_changes', {
         event: 'UPDATE', schema: 'public', table: 'secret_whispers', filter: 'receiver_id=eq.' + currentUserId,
       }, ({ new: row }) => {
+        if (row.archived_at) {
+          setRawMessages(prev => prev.map(m => m.id === row.id ? { ...m, archived_at: row.archived_at } : m));
+        }
         if (row.read_at) {
           void dismissReadWhispers(currentUserId, [row.id]).catch(() => undefined);
           setRawMessages(prev => prev.map(message =>
@@ -275,7 +279,7 @@ export function useRealtimeWhispers(options?: UseRealtimeWhispersOptions): UseRe
     if (!foreground || !focused || !campaignId || !currentUserId || AppState.currentState !== 'active') return;
     const ids = allMessages.filter(message =>
       message.campaign_id === campaignId && message.receiver_id === currentUserId &&
-      !message.read_at && (!senderId || message.sender_id === senderId)
+      !message.archived_at && !message.read_at && (!senderId || message.sender_id === senderId)
     ).map(message => message.id);
     if (!ids.length) return;
     const commit = async () => {
@@ -315,7 +319,7 @@ export function useRealtimeWhispers(options?: UseRealtimeWhispersOptions): UseRe
   // Calculate unread count for current user
   const unreadCount = useMemo(() => {
     return allMessages.filter(
-      (m) => m.receiver_id === currentUserId && !m.read_at
+      (m) => m.receiver_id === currentUserId && !m.archived_at && !m.read_at
     ).length;
   }, [allMessages, currentUserId]);
 
@@ -323,7 +327,7 @@ export function useRealtimeWhispers(options?: UseRealtimeWhispersOptions): UseRe
   const unreadCountByPlayer = useMemo(() => {
     const map: Record<string, number> = {};
     allMessages.forEach((m) => {
-      if (m.receiver_id === currentUserId && !m.read_at) {
+      if (m.receiver_id === currentUserId && !m.archived_at && !m.read_at) {
         map[m.sender_id] = (map[m.sender_id] || 0) + 1;
       }
     });
@@ -359,7 +363,7 @@ export function useRealtimeWhispers(options?: UseRealtimeWhispersOptions): UseRe
       }
 
       // Check unread
-      if (m.receiver_id === currentUserId && !m.read_at) {
+      if (m.receiver_id === currentUserId && !m.archived_at && !m.read_at) {
         map[otherId].unreadCount += 1;
       }
     });

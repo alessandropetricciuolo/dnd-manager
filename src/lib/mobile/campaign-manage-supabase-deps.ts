@@ -82,7 +82,7 @@ export function createSupabaseMobileCampaignManageDependencies(): MobileCampaign
       const { data, error } = await admin
         .from("campaigns")
         .select(
-          "id, name, description, type, gm_id, is_public, is_long_campaign, long_registrations_open, player_primer, image_url",
+          "id, name, description, type, gm_id, is_public, is_long_campaign, long_registrations_open, player_primer, image_url, concluded_at",
         )
         .eq("id", campaignId)
         .maybeSingle();
@@ -327,6 +327,17 @@ export function createSupabaseMobileCampaignManageDependencies(): MobileCampaign
       return { ok: true };
     },
 
+    concludeCampaign: async (campaignId, actorId) => {
+      const { error } = await admin.rpc("conclude_campaign", {
+        p_campaign_id: campaignId,
+        p_actor_id: actorId,
+      });
+      if (!error) return null;
+      return error.message.includes("campaign_has_scheduled_sessions")
+        ? "Chiudi o annulla prima tutti i tavoli in programma."
+        : "Impossibile concludere la campagna.";
+    },
+
     updateCampaignRow: async (campaignId, patch) => {
       const { data, error } = await admin
         .from("campaigns")
@@ -336,7 +347,7 @@ export function createSupabaseMobileCampaignManageDependencies(): MobileCampaign
         })
         .eq("id", campaignId)
         .select(
-          "id, name, description, type, gm_id, is_public, is_long_campaign, long_registrations_open, player_primer, image_url",
+          "id, name, description, type, gm_id, is_public, is_long_campaign, long_registrations_open, player_primer, image_url, concluded_at",
         )
         .single();
       if (error) throw new Error(error.message);

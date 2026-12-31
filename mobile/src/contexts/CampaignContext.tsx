@@ -10,6 +10,7 @@ import React, {
 import { supabase } from '../api/supabase';
 import { useAuth } from './AuthContext';
 import { Campaign, CampaignType, PlayerCharacter } from '../types';
+import { playerSheetCampaigns } from '../lib/player-sheet-campaigns';
 import { projectMobileCharacter } from '../lib/character-projection';
 import { ELDARIA_CAMPAIGN_ID } from '../lib/long-campaign-helpers';
 
@@ -67,6 +68,7 @@ export interface CampaignContextType {
   refreshCampaigns: () => Promise<void>;
   assignedCharactersMap: Record<string, PlayerCharacter[]>;
   activeCampaignCharacter: PlayerCharacter | null;
+  archivedCharacters: PlayerCharacter[];
   gmNamesByCampaignId: Record<string, string>;
   sessionDirectoryMeta: Record<string, CampaignSessionDirectoryMeta>;
   confirmedGuideCampaignIds: string[];
@@ -90,6 +92,7 @@ const CampaignContext = createContext<CampaignContextType | undefined>(undefined
 export const CampaignProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const { user, profile, role, activeMode, reviewCampaignId } = useAuth();
 
+  const [archivedCharacters, setArchivedCharacters] = useState<PlayerCharacter[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [activeCampaignId, setActiveCampaignId] = useState<string | null>(null);
   const [assignedCharactersMap, setAssignedCharactersMap] = useState<Record<string, PlayerCharacter[]>>({});
@@ -139,7 +142,7 @@ export const CampaignProvider: React.FC<{ children: ReactNode }> = ({ children }
 
   const canAccessLongFeatures = isLongCampaignActive && isMemberOfActiveCampaign;
 
-  const isGmOrAdminRole = role === 'gm' || role === 'admin';
+  const isGmOrAdminRole = activeMode === 'gm' && (role === 'gm' || role === 'admin');
 
   const joinedLongCampaigns = useMemo<Campaign[]>(() => {
     const longCampaigns = campaigns.filter((c) => c.type === 'long');
@@ -159,16 +162,12 @@ export const CampaignProvider: React.FC<{ children: ReactNode }> = ({ children }
     });
   }, [campaigns, isGmOrAdminRole, upcomingSignupCampaignIds]);
 
-  const eligibleSheetCampaigns = useMemo<Campaign[]>(() => {
-    if (isGmOrAdminRole) return campaigns;
-    const allowedIds = new Set<string>([
-      ...joinedLongCampaigns.map((c) => c.id),
-      ...upcomingNonLongCampaignIds,
-    ]);
-    return campaigns.filter((c) => allowedIds.has(c.id));
-  }, [campaigns, isGmOrAdminRole, joinedLongCampaigns, upcomingNonLongCampaignIds]);
+  const eligibleSheetCampaigns = useMemo(
+    () => playerSheetCampaigns(campaigns, assignedCharactersMap, joinedCampaignIds, upcomingSignupCampaignIds),
+    [campaigns, assignedCharactersMap, joinedCampaignIds, upcomingSignupCampaignIds],
+  );
 
-  const canAccessCharacterSheet = isGmOrAdminRole || eligibleSheetCampaigns.length > 0;
+  const canAccessCharacterSheet = activeMode === 'player';
 
   // Load campaigns from Supabase according to role and permissions
   const loadCampaigns = useCallback(async () => {
@@ -186,7 +185,9 @@ export const CampaignProvider: React.FC<{ children: ReactNode }> = ({ children }
           console.warn('[CampaignContext] Public campaigns fetch error:', pubErr.message);
         }
 
-        const publicList = (publicData as Campaign[]) || [];
+        const publicList = ((publicData as Campaign[]) || []).filter(c => !c.concluded_at);
+        setArchivedCharacters([]);
+        setAssignedCharactersMap({});
         setJoinedCampaignIds([]);
         setUpcomingSignupCampaignIds([]);
         setCampaigns(publicList);
@@ -197,7 +198,7 @@ export const CampaignProvider: React.FC<{ children: ReactNode }> = ({ children }
         return;
       }
 
-      const isGmOrAdmin = role === 'gm' || role === 'admin';
+      const isGmOrAdmin = activeMode === 'gm' && (role === 'gm' || role === 'admin');
 
       let campaignList: Campaign[] = [];
 
@@ -213,17 +214,14 @@ export const CampaignProvider: React.FC<{ children: ReactNode }> = ({ children }
         setJoinedCampaignIds([]);
         setUpcomingSignupCampaignIds([]);
       } else {
-        // Player:
-        // 1. Fetch campaigns where player is member
         const { data: memberRows } = await supabase
           .from('campaign_members')
           .select('campaign_id')
           .eq('player_id', user.id);
-
         const memberCampaignIds = (memberRows ?? []).map((r) => r.campaign_id).filter(Boolean);
         setJoinedCampaignIds(memberCampaignIds);
 
-        // 2. Fetch campaigns where player has an assigned character
+        // Fetch campaigns where player has an assigned character
         const { data: charRows } = await supabase
           .from('campaign_characters')
           .select('campaign_id')
@@ -231,14 +229,14 @@ export const CampaignProvider: React.FC<{ children: ReactNode }> = ({ children }
 
         const charCampaignIds = (charRows ?? []).map((r) => r.campaign_id).filter(Boolean);
 
-        // 3. Fetch campaigns where player has session signups
+        // Fetch campaigns where player has session signups
         const { data: signupRows } = await supabase
           .from('session_signups')
           .select('session_id, status')
           .eq('player_id', user.id);
 
         const activeSignupRows = (signupRows ?? []).filter(
-          (s) => s.status !== 'rejected' && s.status !== 'absent'
+          (s) => !['rejected', 'absent', 'cancelled'].includes(s.status)
         );
         const sessionIds = activeSignupRows.map((s) => s.session_id).filter(Boolean);
         let signupCampaignIds: string[] = [];
@@ -246,17 +244,17 @@ export const CampaignProvider: React.FC<{ children: ReactNode }> = ({ children }
         if (sessionIds.length > 0) {
           const { data: sessRows } = await supabase
             .from('sessions')
-            .select('campaign_id, scheduled_at, status')
+            .select('id, campaign_id, status')
             .in('id', sessionIds);
-          const cutoffIso = new Date(Date.now() - 4 * 3600 * 1000).toISOString();
+          const bookedSessions = new Set(activeSignupRows
+            .filter(s => ['approved', 'confirmed', 'attended'].includes(s.status))
+            .map(s => s.session_id));
           signupCampaignIds = (sessRows ?? []).map((s) => s.campaign_id).filter(Boolean);
           upcomingIds = (sessRows ?? [])
             .filter(
               (s) =>
                 Boolean(s.campaign_id) &&
-                s.status !== 'completed' &&
-                s.status !== 'cancelled' &&
-                (!s.scheduled_at || s.scheduled_at >= cutoffIso)
+                s.status === 'scheduled' && bookedSessions.has(s.id)
             )
             .map((s) => s.campaign_id)
             .filter(Boolean);
@@ -284,23 +282,31 @@ export const CampaignProvider: React.FC<{ children: ReactNode }> = ({ children }
         campaignList = (data as Campaign[]) || [];
       }
 
+      campaignList = campaignList.filter(c => !c.concluded_at);
+      const archive: PlayerCharacter[] = [];
       // Load player's assigned characters across all campaigns
       const mapping: Record<string, PlayerCharacter[]> = {};
       if (user?.id) {
         const { data: userChars, error: charErr } = await supabase
           .from('campaign_characters')
-          .select('*, campaigns(id, name, type)')
+          .select('*, campaigns(id, name, type, concluded_at)')
           .eq('assigned_to', user.id);
 
-        if (!charErr && userChars && userChars.length > 0) {
+        if (charErr) throw charErr;
+        if (userChars && userChars.length > 0) {
           for (const rawChar of userChars as PlayerCharacter[]) {
             const c = projectMobileCharacter(rawChar);
             const campId = c.campaign_id;
+            if (c.campaigns?.concluded_at) {
+              if (c.campaigns?.type === 'long') archive.push(c);
+              continue;
+            }
             if (!mapping[campId]) mapping[campId] = [];
             mapping[campId].push(c);
           }
         }
       }
+      setArchivedCharacters(archive);
       setAssignedCharactersMap(mapping);
       setCampaigns(campaignList);
 
@@ -367,7 +373,8 @@ export const CampaignProvider: React.FC<{ children: ReactNode }> = ({ children }
           return prev;
         }
         // If player has a campaign with an assigned character, prioritize it
-        const campWithChar = campaignList.find((c) => mapping[c.id] && mapping[c.id].length > 0);
+        const campWithChar = campaignList.find(c => c.type === 'long' && mapping[c.id]?.length)
+          ?? campaignList.find(c => mapping[c.id]?.length);
         if (campWithChar) {
           return campWithChar.id;
         }
@@ -381,6 +388,8 @@ export const CampaignProvider: React.FC<{ children: ReactNode }> = ({ children }
     } catch (err: any) {
       console.warn('[CampaignContext] Exception loading campaigns:', err);
       setCampaigns([]);
+      setArchivedCharacters([]);
+      setAssignedCharactersMap({});
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -481,6 +490,7 @@ export const CampaignProvider: React.FC<{ children: ReactNode }> = ({ children }
       refreshCampaigns,
       assignedCharactersMap,
       activeCampaignCharacter,
+      archivedCharacters,
       gmNamesByCampaignId,
       sessionDirectoryMeta,
       confirmedGuideCampaignIds,
@@ -508,6 +518,7 @@ export const CampaignProvider: React.FC<{ children: ReactNode }> = ({ children }
       refreshCampaigns,
       assignedCharactersMap,
       activeCampaignCharacter,
+      archivedCharacters,
       gmNamesByCampaignId,
       sessionDirectoryMeta,
       confirmedGuideCampaignIds,

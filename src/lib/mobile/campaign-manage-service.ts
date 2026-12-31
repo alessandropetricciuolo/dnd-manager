@@ -47,6 +47,7 @@ export interface MobileManageCampaignRow {
   type: "oneshot" | "quest" | "long" | "torneo" | string | null;
   gm_id: string | null;
   is_public: boolean;
+  concluded_at?: string | null;
   is_long_campaign?: boolean | null;
   long_registrations_open?: boolean | null;
   player_primer?: string | null;
@@ -233,6 +234,7 @@ export interface MobileCampaignManageDependencies {
     campaignId: string,
     scheduledAt: string,
   ) => Promise<void>;
+  concludeCampaign?: (campaignId: string, actorId: string) => Promise<string | null>;
   revalidateCampaign?: (campaignId: string) => void;
 }
 
@@ -335,7 +337,9 @@ export async function getMobileCampaignManagementSnapshot(
   const memberByPlayerId = new Map(members.map((m) => [m.player_id, m]));
 
   // Approved/attended session players for character eligibility (matching web getCampaignEligiblePlayers)
-  const sessionIds = sessions.map((s) => s.id);
+  const sessionIds = sessions
+    .filter(s => campaign.type !== "oneshot" || s.status === "scheduled")
+    .map(s => s.id);
   const sessionPlayerIds =
     sessionIds.length > 0 ? await deps.listApprovedPlayerIdsAcrossSessions(sessionIds) : [];
 
@@ -409,7 +413,7 @@ export async function getMobileCampaignManagementSnapshot(
     }
   >();
 
-  for (const pid of knownPlayerIds) {
+  for (const pid of campaign.type === "oneshot" ? sessionPlayerIds : knownPlayerIds) {
     const p = profileById.get(pid);
     const mem = memberByPlayerId.get(pid);
     const partyId = mem?.party_id ?? null;
@@ -455,6 +459,7 @@ export async function getMobileCampaignManagementSnapshot(
         player_primer: campaign.player_primer ?? null,
         image_url: campaign.image_url ?? null,
         is_eldaria: isEldaria,
+        concluded_at: campaign.concluded_at ?? null,
       },
       viewer: {
         isReviewGm: actor.isReviewGm,
@@ -484,6 +489,9 @@ export async function executeMobileCampaignManageAction(
   const { campaign } = actor;
   const action = typeof payload?.action === "string" ? payload.action : "";
 
+  if (campaign.concluded_at && action !== "conclude_campaign") {
+    return { status: 409, body: { error: "campaign_concluded", message: "La campagna è conclusa." } };
+  }
   switch (action) {
     case "add_member": {
       if (campaign.type !== "long") {
@@ -654,7 +662,9 @@ export async function executeMobileCampaignManageAction(
       if (!res.ok) {
         return {
           status: 500,
-          body: { error: "assign_failed", message: res.error || "Errore nell'assegnazione del personaggio." },
+          body: { error: "assign_failed", message: res.error === "oneshot_booking_required"
+            ? "Per assegnare il PG serve una prenotazione confermata a un tavolo aperto."
+            : res.error || "Errore nell'assegnazione del personaggio." },
         };
       }
 
@@ -670,6 +680,21 @@ export async function executeMobileCampaignManageAction(
           message: playerId ? "Personaggio assegnato al giocatore." : "Personaggio scollegato.",
         },
       };
+    }
+
+    case "conclude_campaign": {
+      if (!actor.canEditCampaignSettings) {
+        return { status: 403, body: { error: "forbidden" } };
+      }
+      if (!deps.concludeCampaign || !["quest", "long"].includes(campaign.type ?? "")) {
+        return { status: 400, body: { error: "campaign_conclusion_unsupported" } };
+      }
+      const error = await deps.concludeCampaign(campaign.id, actor.userId);
+      if (error) {
+        return { status: 409, body: { error: "campaign_conclusion_failed", message: error } };
+      }
+      deps.revalidateCampaign?.(campaign.id);
+      return { status: 200, body: { ok: true, message: "Campagna conclusa." } };
     }
 
     case "update_campaign_settings": {
