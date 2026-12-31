@@ -140,7 +140,7 @@ test('normalizeTamagotchiState scarta valori non validi', () => {
 test('la resurrezione riparte da zero e conserva la memoria', () => {
   const dead = bars(0, {
     dyingSince: at(40),
-    tavernScore: 700,
+    tavernScore: 100000,
     bestScore: 500,
     deaths: 1,
     stateVersion: 4,
@@ -152,19 +152,22 @@ test('la resurrezione riparte da zero e conserva la memoria', () => {
     appearance: {
       capeStyle: 'hearth_scarf',
       offHand: 'firefly_lantern',
+      brooch: 'dragon_pin',
+      mainHand: 'dragon_blade',
+      headgear: 'dragon_crown',
       hairSwatch: 'raven',
       outfitSwatch: 'crimson',
     },
   });
 
-  const reborn = resurrectTamagotchi(dead, 700, 'Mira', at(100));
+  const reborn = resurrectTamagotchi(dead, 100000, 'Mira', at(100));
 
   assert.deepEqual(
     [reborn.hunger, reborn.happiness, reborn.energy, reborn.hygiene],
     [50, 50, 50, 50]
   );
   assert.equal(reborn.tavernScore, 0);
-  assert.equal(reborn.bestScore, 700);
+  assert.equal(reborn.bestScore, 100000);
   assert.equal(reborn.deaths, 2);
   assert.equal(reborn.bornAt, at(100));
   assert.equal(reborn.lastUpdatedAt, at(100));

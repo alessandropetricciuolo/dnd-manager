@@ -1,3 +1,4 @@
+import { getDragonBannerStars } from '../../lib/tavern-rewards';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Medal, RefreshCw, X } from 'lucide-react-native';
@@ -104,13 +105,24 @@ export const TavernLeaderboardModal: React.FC<Props> = ({ visible, campaignId, m
             <View style={styles.stateBox}><Text style={styles.stateText}>Nessun punteggio ancora. La prima visita può iniziare la classifica.</Text></View>
           ) : (
             <ScrollView style={styles.list} contentContainerStyle={styles.listContents}>
-              {entries.map((entry) => (
-                <View key={entry.characterId} style={[styles.row, entry.characterId === myCharacterId && styles.myRow]}>
-                  <Text style={[styles.rank, entry.rank <= 3 && styles.podium]}>#{entry.rank}</Text>
-                  <Text style={[styles.name, entry.characterId === myCharacterId && styles.myName]} numberOfLines={1}>{entry.characterName}{entry.characterId === myCharacterId ? ' · Tu' : ''}</Text>
-                  <Text style={styles.score}>{entry.score.toLocaleString('it-IT')}</Text>
-                </View>
-              ))}
+              {entries.map((entry) => {
+                const stars = getDragonBannerStars(entry.score);
+                return (
+                  <View key={entry.characterId} style={[styles.row, entry.characterId === myCharacterId && styles.myRow]}>
+                    <Text style={[styles.rank, entry.rank <= 3 && styles.podium]}>#{entry.rank}</Text>
+                    <Text style={[styles.name, entry.characterId === myCharacterId && styles.myName]} numberOfLines={1}>{entry.characterName}{entry.characterId === myCharacterId ? ' · Tu' : ''}</Text>
+                    {stars !== null && (
+                      <Text
+                        style={styles.podium}
+                        accessibilityLabel={stars === 1 ? 'Una stella sullo stendardo' : stars + ' stelle sullo stendardo'}
+                      >
+                        ★ {stars.toLocaleString('it-IT')}
+                      </Text>
+                    )}
+                    <Text style={styles.score}>{entry.score.toLocaleString('it-IT')}</Text>
+                  </View>
+                );
+              })}
             </ScrollView>
           )}
         </View>

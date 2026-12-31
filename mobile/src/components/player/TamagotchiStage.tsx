@@ -7,7 +7,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import Svg, { Rect } from 'react-native-svg';
+import Svg, { Path, Rect, Text as SvgText } from 'react-native-svg';
 import { Flame, Moon, Sparkles, Shield, Utensils, Trophy } from 'lucide-react-native';
 import { colors } from '../../theme/colors';
 import {
@@ -26,6 +26,7 @@ import {
   resolveClassArchetype,
   resolveRaceTrait,
 } from '../../lib/retro-sprite';
+import { getDragonBannerStars } from '../../lib/tavern-rewards';
 import { resolveImageUrl } from '../../utils/imageUrl';
 import { RetroTamagotchiSprite } from './RetroTamagotchiSprite';
 import { BrassDieTrophy } from './InnkeeperSprite';
@@ -47,11 +48,52 @@ interface TamagotchiStageProps {
   };
   activeBurst: TamagotchiAction | null;
   hasInnkeeperTrophy?: boolean;
+  tavernScore: number;
   hasTavernReward?: boolean;
   unlockedCareTrophies?: Partial<Record<NonDiceCareStat, string>>;
   onTapHero: () => void;
   onOpenMirror?: () => void;
   onOpenChest?: () => void;
+}
+
+function DragonBanner({ stars }: { stars: number }) {
+  const embroidered = Math.min(stars, 15);
+  const label = stars === 1 ? 'una stella' : stars + ' stelle';
+  return (
+    <View
+      style={styles.banner}
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={'Stendardo del Drago con ' + label}
+    >
+      <Svg width={48} height={75} viewBox="0 0 32 50">
+        <Path d="M2 3H30V42H26V45H21V48H11V45H6V42H2Z" fill="#190F19" />
+        <Path d="M4 5H28V40H24V43H19V46H13V43H8V40H4Z" fill="#CC9845" />
+        <Path d="M5 5H27V39H23V42H18V45H14V42H9V39H5Z" fill="#731C32" />
+        <Rect x={0} y={1} width={32} height={3} fill="#C68C3F" />
+        <Rect x={1} y={1} width={30} height={1} fill="#FFE099" />
+        <Path
+          d="M9 8H11V10H14V12H18V10H21V8H23V13H21V15H24V18H20V20H17V18H14V20H12V23H19V25H10V23H8V19H10V16H13V14H10V12H9Z"
+          fill="#F5C451"
+        />
+        <Rect x={18} y={14} width={2} height={2} fill="#571628" />
+        {Array.from({ length: embroidered }, (_, index) => (
+          <Path
+            key={index}
+            x={6.5 + (index % 5) * 4}
+            y={26 + Math.floor(index / 5) * 4}
+            d="M1.5 0L2 1L3 1.5L2 2L1.5 3L1 2L0 1.5L1 1Z"
+            fill="#FFE599"
+          />
+        ))}
+        {stars > embroidered && (
+          <SvgText x={16} y={41.5} textAnchor="middle" fill="#FFE599" fontSize={5} fontWeight="bold">
+            {stars.toLocaleString('it-IT')}
+          </SvgText>
+        )}
+      </Svg>
+    </View>
+  );
 }
 
 const BURST_EMOJI: Record<TamagotchiAction, string> = {
@@ -123,12 +165,14 @@ export const TamagotchiStage: React.FC<TamagotchiStageProps> = ({
   stats,
   activeBurst,
   hasInnkeeperTrophy = false,
+  tavernScore,
   hasTavernReward = false,
   unlockedCareTrophies,
   onTapHero,
   onOpenMirror,
   onOpenChest,
 }) => {
+  const bannerStars = getDragonBannerStars(tavernScore);
   const posX = useRef(new Animated.Value(0)).current;
   const posY = useRef(new Animated.Value(0)).current;
   const tapScale = useRef(new Animated.Value(1)).current;
@@ -365,6 +409,8 @@ export const TamagotchiStage: React.FC<TamagotchiStageProps> = ({
           <Rect x={166} y={22} width={2} height={21} fill="#3E2723" />
           <Rect x={158} y={32} width={18} height={2} fill="#3E2723" />
         </Svg>
+
+        {bannerStars !== null && <DragonBanner stars={bannerStars} />}
 
         {/* Mini PG Portrait Badge in top-left */}
         {resolvedAvatar ? (
@@ -623,6 +669,11 @@ const styles = StyleSheet.create({
   miniPortraitImg: {
     width: '100%',
     height: '100%',
+  },
+  banner: {
+    position: 'absolute',
+    right: 18,
+    bottom: 76,
   },
   mirrorTouch: {
     position: 'absolute',

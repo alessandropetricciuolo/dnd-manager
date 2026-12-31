@@ -94,7 +94,9 @@ export type HeadgearId =
   | 'horned_band'
   | 'circlet'
   | 'crown'
-  | 'innkeeper_cap';
+  | 'innkeeper_cap'
+  | 'musketeer_hat'
+  | 'dragon_crown';
 
 export type CapeStyleId =
   | 'auto'
@@ -102,7 +104,10 @@ export type CapeStyleId =
   | 'long_cape'
   | 'short_cloak'
   | 'scarf'
-  | 'hearth_scarf';
+  | 'hearth_scarf'
+  | 'wanderer_cape'
+  | 'star_cape'
+  | 'aurora_cape';
 
 export type MainHandId =
   | 'auto'
@@ -115,7 +120,9 @@ export type MainHandId =
   | 'staff'
   | 'bow'
   | 'lute'
-  | 'ladle';
+  | 'ladle'
+  | 'ember_sword'
+  | 'dragon_blade';
 
 export type OffHandId =
   | 'auto'
@@ -126,9 +133,14 @@ export type OffHandId =
   | 'dagger'
   | 'lantern'
   | 'mug'
-  | 'firefly_lantern';
+  | 'firefly_lantern'
+  | 'silver_mug'
+  | 'griffin_shield';
+
+export type BroochId = 'auto' | 'dragon_pin';
 
 export interface TamagotchiAppearance {
+  brooch?: Exclude<BroochId, 'auto'>;
   skinSwatch?: Exclude<SkinSwatchId, 'auto'>;
   eyeSwatch?: Exclude<EyeSwatchId, 'auto'>;
   hairStyle?: Exclude<HairStyleId, 'auto'>;
@@ -248,6 +260,8 @@ export const HEADGEAR_OPTIONS: readonly SwatchOption<HeadgearId>[] = [
   { id: 'circlet', label: 'Diadema' },
   { id: 'crown', label: 'Corona' },
   { id: 'innkeeper_cap', ...TAVERN_WEARABLES.innkeeper_cap },
+  { id: 'musketeer_hat', ...TAVERN_WEARABLES.musketeer_hat },
+  { id: 'dragon_crown', ...TAVERN_WEARABLES.dragon_crown },
 ];
 
 export const CAPE_STYLE_OPTIONS: readonly SwatchOption<CapeStyleId>[] = [
@@ -257,6 +271,9 @@ export const CAPE_STYLE_OPTIONS: readonly SwatchOption<CapeStyleId>[] = [
   { id: 'short_cloak', label: 'Mantellina' },
   { id: 'scarf', label: 'Sciarpa' },
   { id: 'hearth_scarf', ...TAVERN_WEARABLES.hearth_scarf },
+  { id: 'wanderer_cape', ...TAVERN_WEARABLES.wanderer_cape },
+  { id: 'star_cape', ...TAVERN_WEARABLES.star_cape },
+  { id: 'aurora_cape', ...TAVERN_WEARABLES.aurora_cape },
 ];
 
 export const MAIN_HAND_OPTIONS: readonly SwatchOption<MainHandId>[] = [
@@ -271,6 +288,8 @@ export const MAIN_HAND_OPTIONS: readonly SwatchOption<MainHandId>[] = [
   { id: 'bow', label: 'Arco Ricurvo' },
   { id: 'lute', label: 'Liuto' },
   { id: 'ladle', label: 'Mestolo' },
+  { id: 'ember_sword', ...TAVERN_WEARABLES.ember_sword },
+  { id: 'dragon_blade', ...TAVERN_WEARABLES.dragon_blade },
 ];
 
 export const OFF_HAND_OPTIONS: readonly SwatchOption<OffHandId>[] = [
@@ -283,6 +302,13 @@ export const OFF_HAND_OPTIONS: readonly SwatchOption<OffHandId>[] = [
   { id: 'lantern', label: 'Lanterna' },
   { id: 'mug', label: 'Boccale' },
   { id: 'firefly_lantern', ...TAVERN_WEARABLES.firefly_lantern },
+  { id: 'silver_mug', ...TAVERN_WEARABLES.silver_mug },
+  { id: 'griffin_shield', ...TAVERN_WEARABLES.griffin_shield },
+];
+
+export const BROOCH_OPTIONS: readonly SwatchOption<BroochId>[] = [
+  { id: 'auto', label: 'Nessuna' },
+  { id: 'dragon_pin', ...TAVERN_WEARABLES.dragon_pin },
 ];
 
 export function findLockedWardrobeReward(appearance: TamagotchiAppearance | null | undefined, score: number) {
@@ -301,6 +327,7 @@ function buildValidSet<T extends string>(options: readonly SwatchOption<T>[]): S
   return s;
 }
 
+const VALID_BROOCH = buildValidSet(BROOCH_OPTIONS);
 const VALID_SKIN = buildValidSet(SKIN_SWATCH_OPTIONS);
 const VALID_EYE = buildValidSet(EYE_SWATCH_OPTIONS);
 const VALID_HAIR_STYLE = buildValidSet(HAIR_STYLE_OPTIONS);
@@ -341,6 +368,7 @@ export function normalizeTamagotchiAppearance(raw: unknown): TamagotchiAppearanc
   const headgear = pickValid<Exclude<HeadgearId, 'auto'>>(obj.headgear, VALID_HEADGEAR);
   const capeStyle = pickValid<Exclude<CapeStyleId, 'auto'>>(obj.capeStyle, VALID_CAPE);
   const mainHand = pickValid<Exclude<MainHandId, 'auto'>>(obj.mainHand, VALID_MAIN_HAND);
+  const brooch = pickValid<Exclude<BroochId, 'auto'>>(obj.brooch, VALID_BROOCH);
   const offHand = pickValid<Exclude<OffHandId, 'auto'>>(obj.offHand, VALID_OFF_HAND);
 
   if (skinSwatch) normalized.skinSwatch = skinSwatch;
@@ -354,6 +382,7 @@ export function normalizeTamagotchiAppearance(raw: unknown): TamagotchiAppearanc
   if (capeStyle) normalized.capeStyle = capeStyle;
   if (mainHand) normalized.mainHand = mainHand;
   if (offHand) normalized.offHand = offHand;
+  if (brooch) normalized.brooch = brooch;
 
   return Object.keys(normalized).length > 0 ? normalized : undefined;
 }
@@ -374,6 +403,7 @@ export function isValidAppearancePayload(raw: unknown): boolean {
     capeStyle: VALID_CAPE,
     mainHand: VALID_MAIN_HAND,
     offHand: VALID_OFF_HAND,
+    brooch: VALID_BROOCH,
   };
   for (const [k, v] of Object.entries(obj)) {
     const allowed = validators[k];
@@ -404,6 +434,7 @@ export function areAppearancesEqual(
     'capeStyle',
     'mainHand',
     'offHand',
+    'brooch',
   ];
   return keys.every((k) => na[k] === nb[k]);
 }

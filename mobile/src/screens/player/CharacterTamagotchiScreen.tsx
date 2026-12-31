@@ -576,7 +576,7 @@ export const CharacterTamagotchiScreen: React.FC = () => {
           <View style={styles.progressionIcon}><Medal size={17} color={colors.brassLight} /></View>
           <View style={styles.progressionCopy}>
             <Text style={styles.progressionTitle}>Fama della Taverna</Text>
-            <Text style={styles.progressionSub} numberOfLines={1}>
+            <Text style={styles.progressionSub} numberOfLines={2}>
               {progressionHint}
             </Text>
           </View>
@@ -617,6 +617,7 @@ export const CharacterTamagotchiScreen: React.FC = () => {
             }}
             activeBurst={activeBurst}
             hasInnkeeperTrophy={hasInnkeeperTrophy}
+            tavernScore={tavernScore}
             hasTavernReward={Boolean(tavernRewardUnlocked)}
             unlockedCareTrophies={state.unlockedCareTrophies}
             onTapHero={() => { void triggerAction('pet'); }}

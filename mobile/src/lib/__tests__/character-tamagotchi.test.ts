@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getNextTavernReward } from '../tavern-rewards';
+import { getDragonBannerStars, getNextTavernReward } from '../tavern-rewards';
 import {
   CARE_TROPHY_THRESHOLD,
   applyTamagotchiAction,
@@ -177,6 +177,16 @@ test('wardrobe milestone items require the confirmed PG score and persist as cos
     [150, { capeStyle: 'hearth_scarf' }],
     [650, { offHand: 'firefly_lantern' }],
     [1100, { headgear: 'innkeeper_cap' }],
+    [2000, { capeStyle: 'wanderer_cape' }],
+    [3500, { offHand: 'silver_mug' }],
+    [5000, { brooch: 'dragon_pin' }],
+    [7500, { headgear: 'musketeer_hat' }],
+    [10000, { mainHand: 'ember_sword' }],
+    [15000, { capeStyle: 'star_cape' }],
+    [40000, { offHand: 'griffin_shield' }],
+    [60000, { capeStyle: 'aurora_cape' }],
+    [80000, { mainHand: 'dragon_blade' }],
+    [100000, { headgear: 'dragon_crown' }],
   ] as const;
 
   for (const [threshold, appearance] of milestones) {
@@ -195,5 +205,36 @@ test('wardrobe milestone items require the confirmed PG score and persist as cos
   assert.equal(getNextTavernReward(150, false)?.threshold, 300);
   assert.equal(getNextTavernReward(150, true)?.threshold, 650);
   assert.equal(getNextTavernReward(650, true)?.threshold, 1100);
-  assert.equal(getNextTavernReward(1100, true), undefined);
+  assert.equal(getNextTavernReward(1100, true)?.threshold, 2000);
+  assert.equal(getNextTavernReward(4208, true)?.threshold, 5000);
+  assert.equal(getNextTavernReward(6072, true)?.threshold, 7500);
+  assert.equal(getNextTavernReward(15000, true)?.threshold, 25000);
+});
+
+test('the banner and recurring stars follow the current score without a cap', () => {
+  assert.equal(getDragonBannerStars(24999), null);
+  assert.equal(getDragonBannerStars(25000), 0);
+  assert.equal(getDragonBannerStars(29999), 0);
+  assert.equal(getDragonBannerStars(30000), 1);
+  assert.equal(getDragonBannerStars(100000), 15);
+  assert.equal(getDragonBannerStars(105000), 16);
+  assert.equal(getNextTavernReward(25000, true)?.threshold, 30000);
+  assert.equal(getNextTavernReward(100000, true)?.threshold, 105000);
+});
+
+test('the four high-score milestones unlock equipment alongside the banner star', () => {
+  const prizes = [
+    [40000, 'Scudo del Grifone', 3],
+    [60000, 'Mantello dell’Aurora', 7],
+    [80000, 'Lama del Drago', 11],
+    [100000, 'Corona del Drago', 15],
+  ] as const;
+  for (const [threshold, label, stars] of prizes) {
+    assert.equal(getNextTavernReward(threshold - 5000, true)?.label, label + ' + ★');
+    assert.equal(getNextTavernReward(threshold - 1, true)?.threshold, threshold);
+    assert.equal(getDragonBannerStars(threshold - 1), stars - 1);
+    assert.equal(getDragonBannerStars(threshold), stars);
+    assert.equal(getNextTavernReward(threshold, true)?.threshold, threshold + 5000);
+    assert.equal(getNextTavernReward(threshold, true)?.label, 'Stella sullo stendardo');
+  }
 });

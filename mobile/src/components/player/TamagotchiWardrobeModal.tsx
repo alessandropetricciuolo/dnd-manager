@@ -12,6 +12,7 @@ import { ArrowLeftRight, LockKeyhole, RotateCcw, Sparkles, X } from 'lucide-reac
 import { colors } from '../../theme/colors';
 import {
   ACCENT_SWATCH_OPTIONS,
+  BROOCH_OPTIONS,
   CAPE_STYLE_OPTIONS,
   EYE_SWATCH_OPTIONS,
   FACIAL_FEATURE_OPTIONS,
@@ -398,6 +399,13 @@ export const TamagotchiWardrobeModal: React.FC<TamagotchiWardrobeModalProps> = (
                   selectedId={draft.capeStyle ?? 'auto'}
                   onSelect={(id) => updateField('capeStyle', id)}
                 />
+                <OptionGroup
+                  title="SPILLA"
+                  options={BROOCH_OPTIONS}
+                  tavernScore={tavernScore}
+                  selectedId={draft.brooch ?? 'auto'}
+                  onSelect={(id) => updateField('brooch', id)}
+                />
               </>
             )}
 
@@ -406,6 +414,7 @@ export const TamagotchiWardrobeModal: React.FC<TamagotchiWardrobeModalProps> = (
                 <OptionGroup
                   title="ARMA / STRUMENTO (MANO DESTRA)"
                   options={MAIN_HAND_OPTIONS}
+                  tavernScore={tavernScore}
                   selectedId={draft.mainHand ?? 'auto'}
                   onSelect={(id) => updateField('mainHand', id)}
                 />

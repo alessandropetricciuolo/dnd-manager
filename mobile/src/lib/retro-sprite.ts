@@ -465,7 +465,9 @@ export function buildRetroSpritePixels(params: {
   // =========================================================================
   // 1. BACK LAYER: Cape, Quiver, Tiefling Tail
   // =========================================================================
-  if (!isRest && (equip.capeStyle === 'long_cape' || equip.capeStyle === 'short_cloak')) {
+  const hasCape = equip.capeStyle === 'long_cape' || equip.capeStyle === 'short_cloak' ||
+    equip.capeStyle === 'wanderer_cape' || equip.capeStyle === 'star_cape' || equip.capeStyle === 'aurora_cape';
+  if (!isRest && hasCape) {
     const wave = frame % 4 === 1 || frame % 4 === 2 ? 1 : 0;
     const capeH =
       equip.capeStyle === 'short_cloak'
@@ -479,7 +481,19 @@ export function buildRetroSpritePixels(params: {
       setPx(grid, lx, by + dy, 'O');
       for (let x = lx + 1; x < rx; x += 1) {
         const isFold = (x - lx) % 5 === 0 || dy > capeH - 3;
-        setPx(grid, x, by + dy, isFold ? 'c' : 'C');
+        let cloth = isFold ? 'c' : 'C';
+        if (equip.capeStyle === 'wanderer_cape') {
+          cloth = dy === capeH - 3 || x === lx + 1 || x === rx - 1 ? 'G' : isFold ? 'f' : 't';
+        } else if (equip.capeStyle === 'aurora_cape') {
+          const ribbon = dy + Math.floor(Math.sin((x + wave) / 3) * 3);
+          cloth = ribbon < 8 ? 'n' : ribbon < 12 ? 'v' : ribbon < 16 ? 'u' : 'm';
+          if (ribbon === 12 || dy === capeH - 1) cloth = 'L';
+        } else if (equip.capeStyle === 'star_cape') {
+          cloth = isFold ? 'n' : 'v';
+          if ((x + dy * 3) % 11 === 0) cloth = 'L';
+          if (dy === capeH - 2) cloth = 'G';
+        }
+        setPx(grid, x, by + dy, cloth);
       }
       setPx(grid, rx, by + dy, 'O');
     }
@@ -868,6 +882,18 @@ export function buildRetroSpritePixels(params: {
     outlineRect(grid, 22, hy, 4, 4, 'G');
     setPx(grid, 23, hy + 1, 'L');
     setPx(grid, 24, hy + 1, 'I');
+  } else if (equip.headgear === 'musketeer_hat') {
+    outlineRect(grid, 16, hy - 3, 16, 7, 'n');
+    fillRect(grid, 18, hy - 2, 12, 3, 'v');
+    drawRow(grid, hy + 1, 17, 'GGGGGGGGGGGGGG');
+    outlineRect(grid, 10, hy + 2, 28, 3, 'n');
+    drawRow(grid, hy + 3, 11, 'vvvvvvvvvvvvvvvvvvvvvvvvvv');
+    drawRow(grid, hy + 1, 30, 'OGGvvvO');
+    drawRow(grid, hy - 1, 31, 'OrrLO');
+    drawRow(grid, hy - 2, 32, 'OrrLLO');
+    drawRow(grid, hy - 3, 33, 'OrLLLO');
+    drawRow(grid, hy - 4, 35, 'OLLLO');
+    drawRow(grid, hy - 5, 37, 'OLO');
   } else if (equip.headgear === 'innkeeper_cap') {
     outlineRect(grid, 15, hy - 2, 18, 6, 'B');
     outlineRect(grid, 12, hy + 2, 24, 3, 'N');
@@ -875,6 +901,18 @@ export function buildRetroSpritePixels(params: {
     drawRow(grid, hy - 2, 20, 'OOOOOOOO');
     outlineRect(grid, 22, hy - 1, 5, 4, 'G');
     setPx(grid, 24, hy, 'L');
+  } else if (equip.headgear === 'dragon_crown') {
+    // Swept horns and a cut ruby above the brow.
+    const top = hy - 6;
+    drawRow(grid, top, 12, 'OG.....................GO');
+    drawRow(grid, top + 1, 13, 'OGL........O........LGO');
+    drawRow(grid, top + 2, 14, 'OGL......OGO......LGO');
+    drawRow(grid, top + 3, 14, 'OGL..O..OGrGO..O..LGO');
+    drawRow(grid, top + 4, 14, 'OGGOGGOOGrLrGOOGGOGGO');
+    drawRow(grid, top + 5, 14, 'OGLGGGGGORrROGGGGGLGO');
+    drawRow(grid, top + 6, 14, 'OGGNRNGGGOROGGGNRNGGO');
+    drawRow(grid, top + 7, 14, 'OLGGGGGGGGLGGGGGGGGLO');
+    drawRow(grid, top + 8, 14, 'OOOOOOOOOOOOOOOOOOOOO');
   } else if (equip.headgear === 'crown') {
     outlineRect(grid, 17, hy - 3, 14, 6, 'G');
     drawRow(grid, hy - 3, 18, 'G.OO.G.OO.G.');
@@ -945,6 +983,41 @@ export function buildRetroSpritePixels(params: {
         fillRect(grid, sx + 1, sy + 2, 1, 7, 'G');
         fillRect(grid, sx + 4, sy + 4, 3, 3, 'G');
         setPx(grid, sx + 5, sy + 5, 'L');
+      } else if (equip.offHand === 'griffin_shield') {
+        const sy = lArmY - 2;
+        const shield = [
+          'OOOOOOOOOOOOO',
+          'OGGGGGGGGGGGO',
+          'OGnnnnnnnnnGO',
+          'OGnLnnnLLnnGO',
+          'OGnLLnnLGLnGO',
+          'OGnGLLnLLGGGO',
+          'OGnnGLLLnnnGO',
+          'OGnLLGLLLnnGO',
+          'OGnnnGLLnnnGO',
+          'OGnnLLnGLnnGO',
+          'OGnnGnnnGnnGO',
+          '.OGnnnnnnnGO',
+          '..OGnnnnnGO',
+          '...OGnnnGO',
+          '....OGnGO',
+          '.....OGO',
+          '......O',
+        ];
+        shield.forEach((row, i) => drawRow(grid, sy + i, 3, row));
+      } else if (equip.offHand === 'silver_mug') {
+        const sy = lArmY + 1;
+        outlineRect(grid, 3, sy + 4, 6, 6, 'W');
+        fillRect(grid, 5, sy + 6, 2, 2, 'O');
+        outlineRect(grid, 7, sy + 2, 8, 10, 'W');
+        fillRect(grid, 8, sy + 3, 2, 7, 'L');
+        drawRow(grid, sy + 4, 8, 'GGGGGG');
+        drawRow(grid, sy + 9, 8, 'GGGGGG');
+        drawRow(grid, sy + 1, 6, 'OLLLLLLLLO');
+        drawRow(grid, sy, 7, 'OLLOLLLO');
+        setPx(grid, 11, sy + 6, 'v');
+        drawRow(grid, sy + 7, 10, 'vLv');
+        setPx(grid, 11, sy + 8, 'v');
       } else if (equip.offHand === 'mug') {
         const sx = 4;
         const sy = lArmY + 1;
@@ -983,7 +1056,32 @@ export function buildRetroSpritePixels(params: {
 
       // 7. MAIN-HAND WEAPON (Right side)
       const wy = Math.max(1, isHappy ? hy - 3 : hy + 2 + rArmSwing);
-      if (equip.mainHand === 'sword') {
+      if (equip.mainHand === 'dragon_blade') {
+        drawRow(grid, wy, 38, 'O');
+        drawRow(grid, wy + 1, 37, 'OLO');
+        for (let i = 2; i < 19; i += 1) {
+          drawRow(grid, wy + i, 36, i % 3 === 0 ? 'OLmuO' : 'OLumO');
+          if (i % 4 === 0) drawRow(grid, wy + i, 41, 'mO');
+        }
+        drawRow(grid, wy + 17, 32, 'OG.........GO');
+        drawRow(grid, wy + 18, 32, 'OGLG.....GLGO');
+        drawRow(grid, wy + 19, 33, 'OGGGLmLGGGO');
+        drawRow(grid, wy + 20, 34, 'OOGGFGGOO');
+        drawRow(grid, wy + 21, 36, 'OGrGO');
+        outlineRect(grid, 37, wy + 22, 3, 4, 'N');
+        drawRow(grid, wy + 26, 36, 'OGmGO');
+      } else if (equip.mainHand === 'ember_sword') {
+        drawRow(grid, wy, 37, 'OrO');
+        for (let i = 1; i < 19; i += 1) {
+          drawRow(grid, wy + i, 36, i % 4 === 0 ? 'ORLrO' : 'OrLRO');
+          if (i % 5 === 0) setPx(grid, 41, wy + i, 'r');
+        }
+        drawRow(grid, wy + 18, 33, 'OrO.....OrO');
+        drawRow(grid, wy + 19, 33, 'OGrGGGGGrGO');
+        drawRow(grid, wy + 20, 34, 'OGGOLrGGO');
+        outlineRect(grid, 37, wy + 21, 3, 5, 'N');
+        drawRow(grid, wy + 26, 36, 'OGrGO');
+      } else if (equip.mainHand === 'sword') {
         drawRow(grid, wy, 37, 'OO');
         drawRow(grid, wy + 1, 36, 'OLWO');
         for (let i = 2; i < 19; i += 1) {
@@ -1114,6 +1212,15 @@ export function buildRetroSpritePixels(params: {
     }
   }
 
+  if (!isRest && appearance?.brooch === 'dragon_pin') {
+    drawRow(grid, by + 2, 18, 'O..OO');
+    drawRow(grid, by + 3, 18, 'OGOGR');
+    drawRow(grid, by + 4, 18, 'OGGLG');
+    drawRow(grid, by + 5, 18, 'OOGRO');
+    drawRow(grid, by + 6, 18, 'OGGO');
+    drawRow(grid, by + 7, 18, 'OO');
+  }
+
   // Sparkling gleam particles during 'clean'
   if (isClean) {
     const spA: Array<[number, number]> =
@@ -1148,6 +1255,11 @@ export function buildRetroSpritePixels(params: {
     E: palette.eye,
     B: palette.boot,
     N: palette.leatherDark,
+    u: '#17B8AD',
+    m: '#8DFFD3',
+    t: '#348D79',
+    n: '#24234C',
+    v: '#5854A0',
     R: '#A93435',
     r: '#ED7849',
     F: '#E1FF88',
