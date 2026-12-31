@@ -61,6 +61,14 @@ Inventario dei comportamenti individuabili nel repository. Cerca il nome, i sino
 - Alessandro ha autorizzato la pubblicazione su Web e la configurazione del Gruppo Master in Eldaria. La candidata parte dal deploy di produzione `ae554113` e include `CAM-04`, `SES-03` e `GM-02`. Il commit che introduce questa voce identifica la build. Nessuna distribuzione mobile o migrazione.
 - Verifiche locali della correzione: TypeScript, ESLint e 8 test su iscritti e gestione campagna. Esito del deploy e configurazione da verificare in produzione.
 
+### Candidata mobile 1.0.5 · 31 dicembre 2026
+
+- Sorgenti da `ee44d331`. Rispetto alla 1.0.4, la Taverna aggiunge undici premi retroattivi, le stelle dello Stendardo del Drago e il conteggio in classifica (`TAV-01`, `TAV-06`). Il selettore campagne della 1.0.4 è registrato in `243e6d79` (`TAV-03`). Superati TypeScript mobile, 248 test e verifiche delle migrazioni. Controllata la presenza dei nuovi premi nei due pacchetti.
+- [Deploy Vercel](https://vercel.com/alessandropetricciuolos-projects/barberanddragons.com/GcrxyHyyJhSyezJczEs6DzyPA8QZ) da `ee44d331` READY in produzione. Le API della Taverna e della classifica rispondono 401 senza login.
+- Android **1.0.5 (18)**, APK locale `preview` in `mobile/dist/release/Barber-and-Dragons-Android-1.0.5-18.apk`. SHA-256 `d35ac02818780711c1c801007169e9fea501dac21921ea7a443c22af6efed2fa`. Firma verificata con `apksigner` e certificato identico alla 1.0.4 (17). Aggiornamento dalla 1.0.4 e avvio a freddo fino al login verificati su emulatore API 36.
+- iOS **1.0.5 (16)**, [build EAS](https://expo.dev/accounts/alexiit33/projects/barber-and-dragons-mobile/builds/3c5723ff-61c7-46e6-9e24-07d1e4e15952) con profilo `production` e firma locale in una copia temporanea. IPA in `mobile/dist/release/Barber-and-Dragons-iOS-1.0.5-16.ipa`. SHA-256 `9067dcd91fc305d0a513e708a9a47786f1a89df45dd9571d09da2a0066b4ddbb`. Verificati firma, identificativo, versione, notifiche push di produzione e accesso con Apple.
+- Artefatti pronti per il collaudo. Restano da verificare su dispositivi fisici gli sblocchi, la persistenza del guardaroba e la classifica. Pubblicazione APK e invio a TestFlight ancora da eseguire.
+
 ### Candidata mobile 1.0.4 · 31 dicembre 2026
 
 - Sorgenti da `main` a `7283afe8` con le modifiche locali al selettore della Taverna e ai numeri di build. Rispetto alla 1.0.3 include la conclusione delle campagne e le assegnazioni PG (`CAM-06`, `SES-05`, `PG-01`), la precedenza delle Long attive e l’archivio (`PG-02`), i non letti, i badge e le regole dei Whisper (`SES-06`, `SES-07`) e il cambio campagna in Taverna (`TAV-03`).
