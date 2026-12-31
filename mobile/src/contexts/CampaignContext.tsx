@@ -200,6 +200,15 @@ export const CampaignProvider: React.FC<{ children: ReactNode }> = ({ children }
 
       const isGmOrAdmin = activeMode === 'gm' && (role === 'gm' || role === 'admin');
 
+      // Tavern selection requires actual membership even for GM and Admin accounts.
+      const { data: memberRows } = await supabase
+        .from('campaign_members')
+        .select('campaign_id')
+        .eq('player_id', user.id);
+
+      const memberCampaignIds = (memberRows ?? []).map((r) => r.campaign_id).filter(Boolean);
+      setJoinedCampaignIds(memberCampaignIds);
+
       let campaignList: Campaign[] = [];
 
       if (isGmOrAdmin) {
@@ -211,16 +220,8 @@ export const CampaignProvider: React.FC<{ children: ReactNode }> = ({ children }
           console.warn('[CampaignContext] GM/Admin fetch error:', error.message);
         }
         campaignList = (data as Campaign[]) || [];
-        setJoinedCampaignIds([]);
         setUpcomingSignupCampaignIds([]);
       } else {
-        const { data: memberRows } = await supabase
-          .from('campaign_members')
-          .select('campaign_id')
-          .eq('player_id', user.id);
-        const memberCampaignIds = (memberRows ?? []).map((r) => r.campaign_id).filter(Boolean);
-        setJoinedCampaignIds(memberCampaignIds);
-
         // Fetch campaigns where player has an assigned character
         const { data: charRows } = await supabase
           .from('campaign_characters')

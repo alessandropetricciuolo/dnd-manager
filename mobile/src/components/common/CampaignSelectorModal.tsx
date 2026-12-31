@@ -29,6 +29,7 @@ import { Campaign, CampaignType } from '../../types';
 
 interface CampaignSelectorModalProps {
   visible: boolean;
+  tavernCampaigns?: Campaign[];
   whisperCampaigns?: Campaign[];
   onClose: () => void;
 }
@@ -37,6 +38,7 @@ type FilterTab = 'all' | 'long' | 'quest' | 'oneshot' | 'torneo';
 
 export const CampaignSelectorModal: React.FC<CampaignSelectorModalProps> = ({
   visible,
+  tavernCampaigns,
   whisperCampaigns,
   onClose,
 }) => {
@@ -53,13 +55,13 @@ export const CampaignSelectorModal: React.FC<CampaignSelectorModalProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
 
-  const availableCampaigns = whisperCampaigns ?? campaigns;
+  const availableCampaigns = tavernCampaigns ?? whisperCampaigns ?? campaigns;
 
   // Filter campaigns by search text and tab
   const filteredCampaigns = useMemo(() => {
     return availableCampaigns.filter((c) => {
       // Type filter
-      if (activeTab !== 'all' && c.type !== activeTab) {
+      if (!tavernCampaigns && activeTab !== 'all' && c.type !== activeTab) {
         return false;
       }
       // Search filter
@@ -71,7 +73,7 @@ export const CampaignSelectorModal: React.FC<CampaignSelectorModalProps> = ({
       }
       return true;
     });
-  }, [availableCampaigns, activeTab, searchQuery]);
+  }, [availableCampaigns, tavernCampaigns, activeTab, searchQuery]);
 
   const handleSelect = async (campaignId: string) => {
     await selectCampaign(campaignId);
@@ -95,7 +97,9 @@ export const CampaignSelectorModal: React.FC<CampaignSelectorModalProps> = ({
               </View>
               <View>
                 <Text style={styles.headerSubtitle}>TAVOLI & REGISTRO DI GILDA</Text>
-                <Text style={styles.headerTitle}>Seleziona Campagna</Text>
+                <Text style={styles.headerTitle}>
+                  {tavernCampaigns ? 'Le tue campagne Long' : 'Seleziona Campagna'}
+                </Text>
               </View>
             </View>
             <TouchableOpacity
@@ -125,97 +129,99 @@ export const CampaignSelectorModal: React.FC<CampaignSelectorModalProps> = ({
           </View>
 
           {/* Type Filter Pills */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.filterTabsScroll}
-            contentContainerStyle={styles.filterTabsRow}
-          >
-            <TouchableOpacity
-              style={[styles.filterPill, activeTab === 'all' && styles.filterPillActive]}
-              onPress={() => setActiveTab('all')}
-              hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: activeTab === 'all' }}
+          {!tavernCampaigns && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.filterTabsScroll}
+              contentContainerStyle={styles.filterTabsRow}
             >
-              <Text
-                style={[
-                  styles.filterPillText,
-                  activeTab === 'all' && styles.filterPillTextActive,
-                ]}
+              <TouchableOpacity
+                style={[styles.filterPill, activeTab === 'all' && styles.filterPillActive]}
+                onPress={() => setActiveTab('all')}
+                hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: activeTab === 'all' }}
               >
-                Tutte ({availableCampaigns.length})
-              </Text>
-            </TouchableOpacity>
+                <Text
+                  style={[
+                    styles.filterPillText,
+                    activeTab === 'all' && styles.filterPillTextActive,
+                  ]}
+                >
+                  Tutte ({availableCampaigns.length})
+                </Text>
+              </TouchableOpacity>
 
-            <TouchableOpacity
-              style={[styles.filterPill, activeTab === 'long' && styles.filterPillActive]}
-              onPress={() => setActiveTab('long')}
-              hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: activeTab === 'long' }}
-            >
-              <Text
-                style={[
-                  styles.filterPillText,
-                  activeTab === 'long' && styles.filterPillTextActive,
-                ]}
+              <TouchableOpacity
+                style={[styles.filterPill, activeTab === 'long' && styles.filterPillActive]}
+                onPress={() => setActiveTab('long')}
+                hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: activeTab === 'long' }}
               >
-                Campagne Long
-              </Text>
-            </TouchableOpacity>
+                <Text
+                  style={[
+                    styles.filterPillText,
+                    activeTab === 'long' && styles.filterPillTextActive,
+                  ]}
+                >
+                  Campagne Long
+                </Text>
+              </TouchableOpacity>
 
-            <TouchableOpacity
-              style={[styles.filterPill, activeTab === 'quest' && styles.filterPillActive]}
-              onPress={() => setActiveTab('quest')}
-              hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: activeTab === 'quest' }}
-            >
-              <Text
-                style={[
-                  styles.filterPillText,
-                  activeTab === 'quest' && styles.filterPillTextActive,
-                ]}
+              <TouchableOpacity
+                style={[styles.filterPill, activeTab === 'quest' && styles.filterPillActive]}
+                onPress={() => setActiveTab('quest')}
+                hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: activeTab === 'quest' }}
               >
-                Quest
-              </Text>
-            </TouchableOpacity>
+                <Text
+                  style={[
+                    styles.filterPillText,
+                    activeTab === 'quest' && styles.filterPillTextActive,
+                  ]}
+                >
+                  Quest
+                </Text>
+              </TouchableOpacity>
 
-            <TouchableOpacity
-              style={[styles.filterPill, activeTab === 'oneshot' && styles.filterPillActive]}
-              onPress={() => setActiveTab('oneshot')}
-              hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: activeTab === 'oneshot' }}
-            >
-              <Text
-                style={[
-                  styles.filterPillText,
-                  activeTab === 'oneshot' && styles.filterPillTextActive,
-                ]}
+              <TouchableOpacity
+                style={[styles.filterPill, activeTab === 'oneshot' && styles.filterPillActive]}
+                onPress={() => setActiveTab('oneshot')}
+                hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: activeTab === 'oneshot' }}
               >
-                One Shot
-              </Text>
-            </TouchableOpacity>
+                <Text
+                  style={[
+                    styles.filterPillText,
+                    activeTab === 'oneshot' && styles.filterPillTextActive,
+                  ]}
+                >
+                  One Shot
+                </Text>
+              </TouchableOpacity>
 
-            <TouchableOpacity
-              style={[styles.filterPill, activeTab === 'torneo' && styles.filterPillActive]}
-              onPress={() => setActiveTab('torneo')}
-              hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: activeTab === 'torneo' }}
-            >
-              <Text
-                style={[
-                  styles.filterPillText,
-                  activeTab === 'torneo' && styles.filterPillTextActive,
-                ]}
+              <TouchableOpacity
+                style={[styles.filterPill, activeTab === 'torneo' && styles.filterPillActive]}
+                onPress={() => setActiveTab('torneo')}
+                hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: activeTab === 'torneo' }}
               >
-                Torneo
-              </Text>
-            </TouchableOpacity>
-          </ScrollView>
+                <Text
+                  style={[
+                    styles.filterPillText,
+                    activeTab === 'torneo' && styles.filterPillTextActive,
+                  ]}
+                >
+                  Torneo
+                </Text>
+              </TouchableOpacity>
+            </ScrollView>
+          )}
 
           {/* Campaigns List */}
           <ScrollView

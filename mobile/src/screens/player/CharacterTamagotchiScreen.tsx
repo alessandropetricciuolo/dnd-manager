@@ -99,17 +99,32 @@ export const CharacterTamagotchiScreen: React.FC = () => {
   const {
     activeCampaign,
     joinedLongCampaigns,
+    joinedCampaignIds,
     isLongCampaignActive,
     isMemberOfActiveCampaign,
     joinLongCampaign,
   } = useCampaign();
 
+  const tavernCampaigns = useMemo(
+    () => joinedLongCampaigns.filter((campaign) => joinedCampaignIds.includes(campaign.id)),
+    [joinedLongCampaigns, joinedCampaignIds]
+  );
+  const canSwitchCampaign = tavernCampaigns.length > 1;
+  const [campaignModalOpen, setCampaignModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (!canSwitchCampaign) setCampaignModalOpen(false);
+  }, [canSwitchCampaign]);
+
   const targetLongCampaign = useMemo(() => {
+    if (tavernCampaigns.length > 0) {
+      return tavernCampaigns.find((campaign) => campaign.id === activeCampaign?.id) ?? tavernCampaigns[0];
+    }
     if (isLongCampaignActive && isMemberOfActiveCampaign && activeCampaign) {
       return activeCampaign;
     }
     return joinedLongCampaigns[0] ?? activeCampaign;
-  }, [isLongCampaignActive, isMemberOfActiveCampaign, activeCampaign, joinedLongCampaigns]);
+  }, [isLongCampaignActive, isMemberOfActiveCampaign, activeCampaign, joinedLongCampaigns, tavernCampaigns]);
 
   const targetIsLong = targetLongCampaign?.type === 'long';
   const targetIsMember =
@@ -125,7 +140,6 @@ export const CharacterTamagotchiScreen: React.FC = () => {
     loading: characterLoading,
   } = usePlayerCharacter(targetLongCampaign?.id ?? null);
 
-  const [campaignModalOpen, setCampaignModalOpen] = useState(false);
   const [logModalOpen, setLogModalOpen] = useState(false);
   const [wardrobeSource, setWardrobeSource] = useState<WardrobeEntrySource | null>(null);
   const [activeGameModal, setActiveGameModal] = useState<ActiveGameModal>(null);
@@ -368,6 +382,14 @@ export const CharacterTamagotchiScreen: React.FC = () => {
     [triggerBurst, activeCharacter?.name]
   );
 
+  const campaignSelector = canSwitchCampaign && campaignModalOpen && (
+    <CampaignSelectorModal
+      visible
+      tavernCampaigns={tavernCampaigns}
+      onClose={() => setCampaignModalOpen(false)}
+    />
+  );
+
   if (!targetIsLong) {
     return (
       <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
@@ -377,14 +399,7 @@ export const CharacterTamagotchiScreen: React.FC = () => {
           <Text style={styles.emptySub}>
             Il compagno interattivo del tuo personaggio è disponibile solo nelle campagne lunghe della Gilda.
           </Text>
-          <TouchableOpacity
-            style={styles.primaryBtn}
-            onPress={() => setCampaignModalOpen(true)}
-          >
-            <Text style={styles.primaryBtnText}>Seleziona Campagna Long</Text>
-          </TouchableOpacity>
         </View>
-        <CampaignSelectorModal visible={campaignModalOpen} onClose={() => setCampaignModalOpen(false)} />
       </SafeAreaView>
     );
   }
@@ -428,16 +443,15 @@ export const CharacterTamagotchiScreen: React.FC = () => {
           <Shield size={36} color={colors.brassBase} />
           <Text style={styles.emptyTitle}>Nessun Eroe Assegnato</Text>
           <Text style={styles.emptySub}>
-            Quando il Game Master ti assegnerà un personaggio in &quot;{activeCampaign?.name}&quot;, potrai prendertene cura qui tra una sessione e l&apos;altra.
+            Quando il Game Master ti assegnerà un personaggio in &quot;{targetLongCampaign?.name}&quot;, potrai prendertene cura qui tra una sessione e l&apos;altra.
           </Text>
-          <TouchableOpacity
-            style={styles.primaryBtn}
-            onPress={() => setCampaignModalOpen(true)}
-          >
-            <Text style={styles.primaryBtnText}>Cambia Campagna</Text>
-          </TouchableOpacity>
+          {canSwitchCampaign && (
+            <TouchableOpacity style={styles.primaryBtn} onPress={openCampaignModal}>
+              <Text style={styles.primaryBtnText}>Cambia Campagna</Text>
+            </TouchableOpacity>
+          )}
         </View>
-        <CampaignSelectorModal visible={campaignModalOpen} onClose={() => setCampaignModalOpen(false)} />
+        {campaignSelector}
       </SafeAreaView>
     );
   }
@@ -452,7 +466,7 @@ export const CharacterTamagotchiScreen: React.FC = () => {
               {activeCharacter.name}
             </Text>
             <Text style={styles.heroSub} numberOfLines={1}>
-              {activeCharacter.character_class || 'Avventuriero'} · {activeCampaign?.name}
+              {activeCharacter.character_class || 'Avventuriero'} · {targetLongCampaign?.name}
             </Text>
           </View>
           <View style={styles.topHudActions}>
@@ -484,14 +498,16 @@ export const CharacterTamagotchiScreen: React.FC = () => {
             >
               <ScrollText size={15} color={colors.brassLight} />
             </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.switchBtn}
-              onPress={openCampaignModal}
-              accessibilityRole="button"
-              accessibilityLabel="Cambia campagna"
-            >
-              <Text style={styles.switchBtnText}>Cambia</Text>
-            </TouchableOpacity>
+            {canSwitchCampaign && (
+              <TouchableOpacity
+                style={styles.switchBtn}
+                onPress={openCampaignModal}
+                accessibilityRole="button"
+                accessibilityLabel="Cambia campagna"
+              >
+                <Text style={styles.switchBtnText}>Cambia</Text>
+              </TouchableOpacity>
+            )}
           </View>
         </View>
 
@@ -752,10 +768,7 @@ export const CharacterTamagotchiScreen: React.FC = () => {
         />
       )}
 
-      <CampaignSelectorModal
-        visible={campaignModalOpen}
-        onClose={() => setCampaignModalOpen(false)}
-      />
+      {campaignSelector}
     </SafeAreaView>
   );
 };

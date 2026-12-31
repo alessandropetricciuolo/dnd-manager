@@ -5,7 +5,7 @@ Stato: progetto Expo `@alexiit33/barber-and-dragons-mobile` collegato (ID `20cc1
 ## Configurazione presente
 
 - Expo SDK 58, React Native 0.88, identificatore `com.barberanddragons.mobile`.
-- `mobile/eas.json` definisce `development` (development client, iOS Simulator), `preview` (distribuzione interna; APK su Android e ad hoc su iOS) e `production` (build store). I numeri di build si aggiornano in `mobile/app.json` prima del commit di rilascio. Il profilo iOS di produzione usa il file locale `mobile/credentials.json`, escluso da Git, con certificato e profilo App Store.
+- `mobile/eas.json` definisce `development` (development client, iOS Simulator), `preview` (distribuzione interna; APK su Android e ad hoc su iOS) e `production` (build store). I numeri di build si aggiornano in `mobile/app.json` prima del commit di rilascio. Il profilo iOS di produzione richiede credenziali remote. Il 31 dicembre 2026 EAS ha segnalato che mancavano. Per la candidata 1.0.4 è stata usata una copia temporanea dell’app con `credentialsSource` impostato a `local` e `credentials.json` escluso da Git, con certificato e profilo App Store.
 - `app.json` registra `expo-notifications` e richiede solo iPhone (`supportsTablet: false`). Le schermate non sono state verificate su iPad e l'MVP non dichiara supporto tablet.
 - L'icona usa il wordmark esistente centrato su canvas quadrato scuro; l'illustrazione originale non è stata ridisegnata.
 - Le variabili Expo pubbliche sono documentate in `mobile/.env.example`; il file reale `.env` resta locale e ignorato da Git.
@@ -81,7 +81,7 @@ La build di sviluppo iOS è per simulatore. La preview Android produce APK; la p
 | iPhone fisico supportato | Preview ad hoc o TestFlight | Stesse verifiche Android, in più permessi notifiche e riapertura dal tocco della notifica |
 | iPad | Non supportato nell'MVP | Nessuna matrice di collaudo prevista finché `supportsTablet` rimane `false` |
 
-**Whisper, SES-06 e SES-07.** Per il collaudo applicare prima la migrazione `20261231081826_mobile_whisper_read_state.sql`, poi il server Web e lo script operativo `scripts/mobile-push-scheduler.sql` nell’ambiente autorizzato. Il trigger richiede il dispatch dopo il commit, con recupero periodico ogni cinque minuti. Installare la nuova build e verificare in Profilo che il dispositivo risulti registrato.
+**Whisper, SES-06 e SES-07.** In produzione dal 31 dicembre 2026 sono attivi il server Web da `26ca8bbf`, la migrazione `20261231081826_mobile_whisper_read_state.sql` e il trigger Supabase dello script `scripts/mobile-push-scheduler.sql`. Il trigger richiede il dispatch dopo il commit, con recupero periodico ogni cinque minuti. Installare la nuova build e verificare in Profilo che il dispositivo risulti registrato.
 
 A schermo bloccato inviare due Whisper da campagne diverse e verificare gli avvisi senza nomi o contenuto, il suono e il badge 2 su iOS. Su Android verificare il canale Whisper e il numero o il punto supportato dal launcher. Toccare un avviso e verificare l’apertura della chat e il passaggio a 1. Leggere il secondo da Web e controllare lo zero al rientro nell’app. Ripetere in primo piano e con app chiusa. Verificare che disattivare Whisper sopprima gli avvisi e il badge dell’icona mantenendo i non letti nel tab.
 

@@ -20,7 +20,7 @@
     "production": {
       "autoIncrement": false,
       "ios": {
-        "credentialsSource": "local"
+        "credentialsSource": "remote"
       }
     }
   },
