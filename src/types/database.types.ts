@@ -895,6 +895,7 @@ export interface Database {
       };
       secret_whispers: {
         Row: {
+          read_at: string | null;
           id: string;
           campaign_id: string;
           sender_id: string;
@@ -904,6 +905,7 @@ export interface Database {
           created_at: string;
         };
         Insert: {
+          read_at?: string | null;
           id?: string;
           campaign_id: string;
           sender_id: string;
@@ -1735,6 +1737,7 @@ export interface Database {
       };
     };
     Functions: {
+      whisper_unread_count: { Args: Record<string, never>; Returns: number };
       has_existing_apple_account: {
         Args: { p_subject: string; p_verified_email: string | null };
         Returns: boolean;

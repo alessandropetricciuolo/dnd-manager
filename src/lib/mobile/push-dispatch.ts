@@ -1,7 +1,7 @@
 import { pushPayload, retryAt, ticketOutcome, type PushJob } from "./push";
 
 export type PushReceiptJob = { id: number; token: string; user_id: string; ticket_id: string; sent_at: string };
-export type PushPreferenceState = { enabled: boolean; whispers: boolean; sessions: boolean; needs?: boolean; notificationsDisabled: boolean };
+export type PushPreferenceState = { enabled: boolean; whispers: boolean; sessions: boolean; needs?: boolean; whisperBadge?: boolean; notificationsDisabled: boolean };
 export type PushJobUpdate = Record<string, unknown>;
 
 export type PushDispatchDependencies = {
@@ -10,8 +10,9 @@ export type PushDispatchDependencies = {
   claimJobs(limit: number): Promise<PushJob[]>;
   getPreferences(job: PushJob): Promise<PushPreferenceState>;
   isEligible(jobId: number): Promise<boolean>;
+  whisperCount(jobId: number): Promise<number | null | undefined>;
   send(payload: ReturnType<typeof pushPayload>): Promise<{ status?: string; id?: string; details?: { error?: string } } | undefined>;
-  disableDevice(userId: string, token: string): Promise<void>;
+  disableDevice(userId: string, token: string, sentAt: string): Promise<void>;
   updateJob(id: number, patch: PushJobUpdate): Promise<void>;
 };
 
@@ -26,7 +27,7 @@ export async function dispatchMobilePushes(deps: PushDispatchDependencies, now =
         continue;
       }
       const code = receipt.details?.error || null;
-      if (code === "DeviceNotRegistered") await deps.disableDevice(job.user_id, job.token);
+      if (code === "DeviceNotRegistered") await deps.disableDevice(job.user_id, job.token, job.sent_at);
       await deps.updateJob(job.id, { status: receipt.status === "ok" ? "delivered" : "failed", last_error: code });
     }
   }
@@ -44,15 +45,18 @@ export async function dispatchMobilePushes(deps: PushDispatchDependencies, now =
       await deps.updateJob(job.id, { status: "skipped", last_error: null });
       return;
     }
-    if (!await deps.isEligible(job.id)) {
+    const unread = job.kind === 'whisper' ? await deps.whisperCount(job.id) : undefined;
+    if (unread === null || (unread === undefined && !await deps.isEligible(job.id))) {
       await deps.updateJob(job.id, { status: "skipped", last_error: null });
       return;
     }
 
     let ticket;
-    try { ticket = await deps.send(pushPayload(job)); } catch { ticket = undefined; }
+    try { ticket = await deps.send(pushPayload(job, preferences.whisperBadge ? unread : undefined)); } catch { ticket = undefined; }
     const outcome = ticketOutcome(ticket, job.attempts);
-    if (outcome.last_error === "DeviceNotRegistered") await deps.disableDevice(job.user_id, job.token);
+    if (outcome.last_error === "DeviceNotRegistered") {
+      await deps.disableDevice(job.user_id, job.token, new Date(now).toISOString());
+    }
     await deps.updateJob(job.id, {
       ...outcome,
       sent_at: outcome.status === "ticket" ? new Date(now).toISOString() : null,

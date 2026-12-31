@@ -24,7 +24,11 @@ export function registerPushDevice(body: { token: string; platform: string; enab
     if (suspended) throw new Error('Le notifiche sono state disattivate su questo dispositivo.');
     const { data: { session } } = await supabase.auth.getSession();
     if (session?.user.id !== userId) throw new Error('Account cambiato. Riprova.');
-    await pushDeviceRequest('PUT', body);
+    const previous = await readPushDevice();
+    await pushDeviceRequest('PUT', { ...body, whisperBadge: true });
+    if (previous?.userId === userId && previous.token !== body.token) {
+      await pushDeviceRequest('DELETE', { token: previous.token });
+    }
     await storePushDevice(body.token, userId);
   });
 }
@@ -45,10 +49,8 @@ export async function unregisterCurrentPushDevice(): Promise<void> {
     if (!device) return;
     const { data: { session } } = await supabase.auth.getSession();
     if (session?.user.id === device.userId) await pushDeviceRequest('DELETE', { token: device.token });
-    // Also persist opt-out so a subsequent login does not re-register without consent.
-    const raw = await SecureStore.getItemAsync(pushPreferencesKey(device.userId));
-    const preferences = raw ? JSON.parse(raw) : { whispers: true, sessions: true };
-    await SecureStore.setItemAsync(pushPreferencesKey(device.userId), JSON.stringify({ ...preferences, enabled: false }));
+    // The preference belongs to this account. Only an explicit switch-off
+    // should erase consent, even after a logout or a temporary OS denial.
     await SecureStore.deleteItemAsync(key);
   });
 }

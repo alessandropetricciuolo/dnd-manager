@@ -55,7 +55,7 @@ Nel navigatore di Xcode, `App.tsx` e `src` puntano ai sorgenti Expo della stessa
 2. Inserire URL e chiave anon Supabase nell'ambiente EAS usato per le build, oltre che nel `.env` locale.
 3. Per iPhone fisici, usare un account Apple Developer attivo e configurare la firma EAS. La distribuzione interna ad hoc richiede UDID registrati; TestFlight usa la build `production` e il flusso di App Store Connect.
 4. Per Android, configurare la firma del package `com.barberanddragons.mobile`. L'APK preview può essere installato direttamente; la produzione genera un artefatto store, ma non lo invia.
-5. Firebase Cloud Messaging Android configurato su EAS; APNs iOS ancora da configurare. La consegna delle notifiche deve essere provata su telefono.
+5. Firebase Cloud Messaging Android configurato su EAS. Il 30 dicembre 2026 Expo ha confermato la consegna di un Whisper ad APNs. La visualizzazione sul telefono resta da verificare.
 6. Dispatch server `GET /api/mobile/push/dispatch`, protetto da `CRON_SECRET`, attivo ogni cinque minuti tramite Supabase Cron/pg_net con segreto nel Vault. Script operativo: `scripts/mobile-push-scheduler.sql`. Prima verifica autenticata HTTP 200 con coda vuota; consegna reale ancora da provare sul telefono.
 
 Il file Firebase pubblico `mobile/google-services.json` è incluso nella configurazione Android. La chiave privata del service account resta fuori dal repository. Firma Android e ambiente EAS preview completati. `.easignore` limita gli archivi EAS alla sola app mobile.
@@ -80,6 +80,10 @@ La build di sviluppo iOS è per simulatore. La preview Android produce APK; la p
 | Android fisico supportato | Preview APK | Installazione pulita e aggiornamento, login/logout, cold start, rete assente, cambio campagna, tracker/HP, permessi camera e push foreground/background/chiusa |
 | iPhone fisico supportato | Preview ad hoc o TestFlight | Stesse verifiche Android, in più permessi notifiche e riapertura dal tocco della notifica |
 | iPad | Non supportato nell'MVP | Nessuna matrice di collaudo prevista finché `supportsTablet` rimane `false` |
+
+**Whisper, SES-06 e SES-07.** Per il collaudo applicare prima la migrazione `20261231081826_mobile_whisper_read_state.sql`, poi il server Web e lo script operativo `scripts/mobile-push-scheduler.sql` nell’ambiente autorizzato. Il trigger richiede il dispatch dopo il commit, con recupero periodico ogni cinque minuti. Installare la nuova build e verificare in Profilo che il dispositivo risulti registrato.
+
+A schermo bloccato inviare due Whisper da campagne diverse e verificare gli avvisi senza nomi o contenuto, il suono e il badge 2 su iOS. Su Android verificare il canale Whisper e il numero o il punto supportato dal launcher. Toccare un avviso e verificare l’apertura della chat e il passaggio a 1. Leggere il secondo da Web e controllare lo zero al rientro nell’app. Ripetere in primo piano e con app chiusa. Verificare che disattivare Whisper sopprima gli avvisi e il badge dell’icona mantenendo i non letti nel tab.
 
 Prima del beta chiudere la matrice su almeno un dispositivo fisico per piattaforma. Verificare dati dopo riapertura, azioni autorizzate per ruolo e comportamento con sessione scaduta. Expo Go non sostituisce una build nativa quando si verificano notifiche e permessi di sistema.
 

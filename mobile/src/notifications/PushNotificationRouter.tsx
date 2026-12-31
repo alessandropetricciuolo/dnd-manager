@@ -4,6 +4,7 @@ import { useCampaign } from '../contexts/CampaignContext';
 import { useAuth } from '../contexts/AuthContext';
 import { usePushNotifications } from '../contexts/PushNotificationsContext';
 import { useTutorial } from '../contexts/TutorialContext';
+import { supabase } from '../api/supabase';
 
 export const mobileNavigationRef = createNavigationContainerRef<any>();
 
@@ -20,14 +21,31 @@ export function PushNotificationRouter() {
       switchMode('player');
       return;
     }
-    if (!campaigns.some(c => c.id === target.campaignId)) { consumeTarget(); return; }
+    const campaign = campaigns.find(c => c.id === target.campaignId);
+    if (!campaign) { consumeTarget(); return; }
+    if (target.kind === 'whisper' && (role === 'gm' || role === 'admin')) {
+      const mode = campaign.gm_id === target.recipientId ? 'gm' : 'player';
+      if (mode !== activeMode) {
+        switchMode(mode);
+        return;
+      }
+    }
     let cancelled = false;
-    void Promise.resolve(selectCampaign(target.campaignId)).then(() => {
+    const open = async () => {
+      let targetPlayerId: string | undefined;
+      if (gm && target.kind === 'whisper' && target.whisperId) {
+        const { data } = await supabase.from('secret_whispers').select('sender_id')
+          .eq('id', target.whisperId).eq('campaign_id', campaign.id)
+          .eq('receiver_id', target.recipientId).maybeSingle();
+        targetPlayerId = data?.sender_id;
+      }
+      if (cancelled) return;
+      await selectCampaign(target.campaignId);
       if (cancelled) return;
       if (target.kind === 'whisper') {
         mobileNavigationRef.navigate(gm ? 'GmTabs' : 'PlayerTabs', {
           screen: gm ? 'GmWhispers' : 'PlayerWhisper',
-          ...(gm && { params: { openInbox: true, sessionId: undefined, targetPlayerId: undefined } }),
+          ...(gm && { params: { openInbox: true, sessionId: undefined, targetPlayerId } }),
         });
       } else if (target.kind === 'tamagotchi_need' && target.characterId && target.stat) {
         mobileNavigationRef.navigate('PlayerTabs', {
@@ -49,7 +67,8 @@ export function PushNotificationRouter() {
         );
       }
       consumeTarget();
-    });
+    };
+    void open();
     return () => { cancelled = true; };
   }, [target, isLoading, campaigns, role, activeMode, switchMode, selectCampaign, consumeTarget, navigationReady, dismissActiveTour]);
   return null;

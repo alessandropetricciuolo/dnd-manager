@@ -1,4 +1,5 @@
 import React from 'react';
+import { usePushNotifications } from '../contexts/PushNotificationsContext';
 import { StyleSheet } from 'react-native';
 import { BottomTabBar, createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -49,6 +50,7 @@ const Tab = createBottomTabNavigator<GmTabParamList>();
 const Stack = createNativeStackNavigator<GmStackParamList>();
 
 const GmTabs: React.FC = () => {
+  const { unreadWhispers } = usePushNotifications();
   const insets = useSafeAreaInsets();
   const bottomInset = Math.max(insets.bottom, 10);
 
@@ -147,6 +149,7 @@ const GmTabs: React.FC = () => {
         options={{
           title: 'Whispers',
           tabBarLabel: 'Whispers',
+          tabBarBadge: unreadWhispers > 0 ? (unreadWhispers > 99 ? '99+' : unreadWhispers) : undefined,
           headerTitle: 'Sussurri Segreti',
           tabBarIcon: ({ color, size }) => (
             <MessageSquare size={size ?? 22} color={color} />

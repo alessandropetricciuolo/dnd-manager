@@ -285,7 +285,9 @@ export const AccountScreen: React.FC = () => {
         <View style={styles.preferenceRow}>
           <View style={styles.preferenceCopy}>
             <Text style={styles.preferenceTitle}>Notifiche push su dispositivo</Text>
-            <Text style={styles.preferenceDescription}>Attiva o disattiva gli avvisi sul telefono.</Text>
+            <Text style={styles.preferenceDescription}>
+              {enabled ? 'Dispositivo registrato per le notifiche.' : 'Attiva gli avvisi per questo account sul telefono.'}
+            </Text>
           </View>
           {pushLoading ? (
             <ActivityIndicator color={colors.brassLight} />
@@ -301,7 +303,10 @@ export const AccountScreen: React.FC = () => {
         {enabled && (
           <>
             <View style={styles.preferenceRow}>
-              <Text style={styles.preferenceTitle}>Nuovi sussurri segreti</Text>
+              <View style={styles.preferenceCopy}>
+                <Text style={styles.preferenceTitle}>Nuovi sussurri segreti</Text>
+                <Text style={styles.preferenceDescription}>Avvisi e badge per i Whisper non letti in tutte le campagne.</Text>
+              </View>
               <Switch
                 value={preferences.whispers ?? whispers}
                 disabled={pushLoading}
@@ -335,6 +340,11 @@ export const AccountScreen: React.FC = () => {
           </>
         )}
         {pushError ? <Text accessibilityRole="alert" style={styles.errorText}>{pushError}</Text> : null}
+        {(enabled || pushError) && (
+          <TouchableOpacity accessibilityRole="button" onPress={() => void Linking.openSettings()}>
+            <Text style={styles.preferenceTitle}>Impostazioni notifiche del dispositivo</Text>
+          </TouchableOpacity>
+        )}
         {profile?.notifications_disabled ? (
           <Text style={styles.bodyText}>
             Gli avvisi generali del tuo account sono disattivati sul sito. Riattivali nelle preferenze per ricevere le push.

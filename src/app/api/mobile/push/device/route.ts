@@ -9,8 +9,10 @@ const handlers = createMobilePushDeviceHandlers(() => {
       return error || !data.user ? null : { id: data.user.id };
     },
     upsertDevice: async (userId, device) => {
+      const { whisperBadge, ...preferences } = device;
       const { error } = await admin.from("mobile_push_devices" as never).upsert({
-        ...device, user_id: userId, updated_at: new Date().toISOString(),
+        ...preferences, ...(whisperBadge !== undefined ? { whisper_badge: whisperBadge } : {}),
+        user_id: userId, updated_at: new Date().toISOString(),
       } as never, { onConflict: "token" });
       if (error) throw error;
     },

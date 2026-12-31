@@ -66,7 +66,7 @@ export const PlayerWhisperScreen: React.FC = () => {
   } = useRealtimeWhispers({
     campaignId: effectiveCampaignId,
     partnerId: effectiveGmId || null,
-    autoMarkRead: true,
+    autoMarkRead: !campaignModalVisible,
   });
 
   // Auto-scroll to latest message on messages update

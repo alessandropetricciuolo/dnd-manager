@@ -16,7 +16,9 @@ test('lock screen payload is generic and contains only navigation identifiers', 
   const job: PushJob = { id: 1, user_id: 'user', token: 'ExpoPushToken[abc]', kind: 'whisper', campaign_id: 'campaign', session_id: null, source_id: 'message', attempts: 1 };
   const payload = pushPayload(job);
   assert.equal(payload.body, 'Hai ricevuto un nuovo sussurro.');
-  assert.deepEqual(payload.data, { kind: 'whisper', campaignId: 'campaign', sessionId: null, recipientId: 'user' });
+  assert.deepEqual(payload.data, { kind: 'whisper', campaignId: 'campaign', sessionId: null, recipientId: 'user', whisperId: 'message' });
+  assert.equal(payload.priority, 'high');
+  assert.equal('badge' in payload, false);
   assert.equal('message' in payload.data, false);
 });
 test('Tamagotchi need push stays generic and includes only the route identifiers', () => {
@@ -109,17 +111,43 @@ function dispatchDeps(overrides: Partial<PushDispatchDependencies> = {}): PushDi
   return {
     listReceiptJobs: async () => [], fetchReceipts: async () => ({}), claimJobs: async () => [whisperJob],
     getPreferences: async () => ({ enabled: true, whispers: true, sessions: true, notificationsDisabled: false }),
-    isEligible: async () => true, send: async () => ({ status: 'ok', id: 'ticket-1' }),
+    whisperCount: async () => 1, isEligible: async () => true, send: async () => ({ status: 'ok', id: 'ticket-1' }),
     disableDevice: async () => {}, updateJob: async () => {}, ...overrides,
   };
 }
+
+test('only devices supporting badge reconciliation receive the current unread count', async () => {
+  for (const whisperBadge of [true, false]) {
+    const sent: ReturnType<typeof pushPayload>[] = [];
+    await dispatchMobilePushes(dispatchDeps({
+      getPreferences: async () => ({ enabled: true, whispers: true, sessions: false, notificationsDisabled: false, whisperBadge }),
+      whisperCount: async () => 3,
+      send: async (payload) => { sent.push(payload); return { status: 'ok', id: 'ticket' }; },
+    }));
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].badge, whisperBadge ? 3 : undefined);
+  }
+});
+
+test('before the read-state migration dispatch checks eligibility and omits the badge', async () => {
+  for (const eligible of [true, false]) {
+    const sent: ReturnType<typeof pushPayload>[] = [];
+    await dispatchMobilePushes(dispatchDeps({
+      whisperCount: async () => undefined,
+      isEligible: async () => eligible,
+      send: async payload => { sent.push(payload); return { status: 'ok', id: 'ticket' }; },
+    }));
+    assert.equal(sent.length, eligible ? 1 : 0);
+    if (eligible) assert.equal('badge' in sent[0], false);
+  }
+});
 
 test('dispatch skips disabled preferences and jobs whose access changed', async () => {
   for (const deps of [
     dispatchDeps({ getPreferences: async () => ({ enabled: false, whispers: true, sessions: true, notificationsDisabled: false }) }),
     dispatchDeps({ getPreferences: async () => ({ enabled: true, whispers: true, sessions: true, notificationsDisabled: true }) }),
     dispatchDeps({ claimJobs: async () => [{ ...whisperJob, kind: 'tamagotchi_need', character_id: 'character', stat: 'energy' }], getPreferences: async () => ({ enabled: true, whispers: true, sessions: true, needs: false, notificationsDisabled: false }) }),
-    dispatchDeps({ isEligible: async () => false }),
+    dispatchDeps({ whisperCount: async () => null }),
   ]) {
     const updates: any[] = [];
     let sent = 0;
@@ -159,10 +187,10 @@ test('dispatch retries temporary ticket failures and disables only the owning de
   updated.length = 0;
   await dispatchMobilePushes(dispatchDeps({
     send: async () => ({ status: 'error', details: { error: 'DeviceNotRegistered' } }),
-    disableDevice: async (userId, token) => { disabled.push({ userId, token }); },
+    disableDevice: async (userId, token, sentAt) => { disabled.push({ userId, token, sentAt }); },
     updateJob: async (id, patch) => { updated.push({ id, patch }); },
   }), 1000);
-  assert.deepEqual(disabled, [{ userId: 'actor-1', token: sampleDevice.token }]);
+  assert.deepEqual(disabled, [{ userId: 'actor-1', token: sampleDevice.token, sentAt: new Date(1000).toISOString() }]);
   assert.equal(updated[0].patch.status, 'failed');
 });
 
@@ -174,10 +202,10 @@ test('receipt DeviceNotRegistered disables the device within the original actor 
     listReceiptJobs: async () => [receiptJob],
     fetchReceipts: async () => ({ 'receipt-7': { status: 'error', details: { error: 'DeviceNotRegistered' } } }),
     claimJobs: async () => [],
-    disableDevice: async (userId, token) => { disabled.push({ userId, token }); },
+    disableDevice: async (userId, token, sentAt) => { disabled.push({ userId, token, sentAt }); },
     updateJob: async (id, patch) => { updates.push({ id, patch }); },
   }), Date.now());
-  assert.deepEqual(disabled, [{ userId: 'old-owner', token: sampleDevice.token }]);
+  assert.deepEqual(disabled, [{ userId: 'old-owner', token: sampleDevice.token, sentAt: receiptJob.sent_at }]);
   assert.deepEqual(updates, [{ id: 7, patch: { status: 'failed', last_error: 'DeviceNotRegistered' } }]);
 });
 

@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
 import { Mail, Loader2, Send, Image as ImageIcon, X } from "lucide-react";
+import { useWhisperRead } from "@/components/use-whisper-read";
 import { createSupabaseBrowserClient } from "@/utils/supabase/client";
 import {
   getSecretWhispers,
@@ -47,6 +48,13 @@ export function PlayerSecretChat({ campaignId, currentUserId, gmId }: PlayerSecr
   const [uploadingImage, setUploadingImage] = useState(false);
   const [sending, setSending] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const onRead = useCallback((ids: string[]) => {
+    setMessages(prev => prev.map(message =>
+      ids.includes(message.id) ? { ...message, read_at: new Date().toISOString() } : message
+    ));
+  }, []);
+  useWhisperRead(messages, campaignId, currentUserId, open ? gmId : undefined, onRead);
 
   const loadMessages = useCallback(async () => {
     setLoadingMessages(true);

@@ -1,4 +1,8 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { AppState } from 'react-native';
+import { useIsFocused } from '@react-navigation/native';
+import { usePushNotifications } from '../contexts/PushNotificationsContext';
+import { dismissReadWhispers } from '../notifications/useWhisperBadge';
 import { supabase } from '../api/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { useCampaign } from '../contexts/CampaignContext';
@@ -47,6 +51,13 @@ export interface UseRealtimeWhispersReturn {
 
 export function useRealtimeWhispers(options?: UseRealtimeWhispersOptions): UseRealtimeWhispersReturn {
   const { user } = useAuth();
+  const { refreshUnreadWhispers } = usePushNotifications();
+  const focused = useIsFocused();
+  const [foreground, setForeground] = useState(AppState.currentState === 'active');
+  useEffect(() => {
+    const listener = AppState.addEventListener('change', state => setForeground(state === 'active'));
+    return () => listener.remove();
+  }, []);
   const { activeCampaignId } = useCampaign();
   const currentUserId = user?.id || '';
 
@@ -69,25 +80,19 @@ export function useRealtimeWhispers(options?: UseRealtimeWhispersOptions): UseRe
     try {
       const rows = await listBlockedWhisperUsers(currentUserId);
       setBlockedUserIds(new Set(rows.map((r) => r.blocked_id).filter(Boolean)));
+      void refreshUnreadWhispers();
     } catch {
       // Keep previous blocklist if transient error occurs
     }
-  }, [currentUserId]);
-
-  useEffect(() => {
-    void refreshBlockedUsers();
-  }, [refreshBlockedUsers]);
+  }, [currentUserId, refreshUnreadWhispers]);
 
   const allMessages = useMemo(
     () =>
-      filterWhispersByBlockedUsers(rawMessages, blockedUserIds).filter(
+      filterWhispersByBlockedUsers(rawMessages.filter(m => m.campaign_id === campaignId), blockedUserIds).filter(
         (m) => !containsObjectionableContent(m.message || '')
       ),
-    [rawMessages, blockedUserIds]
+    [rawMessages, blockedUserIds, campaignId]
   );
-
-  // Set of message IDs that have been read by current user
-  const [readMessageIds, setReadMessageIds] = useState<Set<string>>(() => new Set<string>());
 
   // Sync activePartnerId if initialPartnerId changes
   useEffect(() => {
@@ -134,8 +139,8 @@ export function useRealtimeWhispers(options?: UseRealtimeWhispersOptions): UseRe
 
   // Initial fetch on mount or campaign change
   useEffect(() => {
-    fetchMessages();
-  }, [fetchMessages]);
+    if (foreground && focused) void fetchMessages();
+  }, [fetchMessages, foreground, focused]);
 
   // Realtime subscription using Supabase channel as requested
   useEffect(() => {
@@ -158,18 +163,18 @@ export function useRealtimeWhispers(options?: UseRealtimeWhispersOptions): UseRe
           }
 
           setRawMessages((prev) => reconcileRealtimeWhisper(prev, newRow));
-
-          // Auto-mark as read if current user is active partner with the sender
-          if (
-            autoMarkRead &&
-            activePartnerId &&
-            newRow.sender_id === activePartnerId &&
-            newRow.receiver_id === currentUserId
-          ) {
-            setReadMessageIds((prevSet) => new Set(prevSet).add(newRow.id));
-          }
         }
       )
+      .on('postgres_changes', {
+        event: 'UPDATE', schema: 'public', table: 'secret_whispers', filter: 'receiver_id=eq.' + currentUserId,
+      }, ({ new: row }) => {
+        if (row.read_at) {
+          void dismissReadWhispers(currentUserId, [row.id]).catch(() => undefined);
+          setRawMessages(prev => prev.map(message =>
+            message.id === row.id ? { ...message, read_at: row.read_at } : message
+          ));
+        }
+      })
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'secret_whispers' }, (payload) => {
         const removedId = payload.old.id;
         if (removedId) setRawMessages((prev) => prev.filter((message) => message.id !== removedId));
@@ -179,7 +184,7 @@ export function useRealtimeWhispers(options?: UseRealtimeWhispersOptions): UseRe
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [campaignId, activePartnerId, currentUserId, autoMarkRead]);
+  }, [campaignId, currentUserId]);
 
   // Send whisper with real persistence check and rollback on failure
   const sendWhisper = useCallback(
@@ -266,30 +271,34 @@ export function useRealtimeWhispers(options?: UseRealtimeWhispersOptions): UseRe
     [campaignId, currentUserId]
   );
 
-  // Mark messages from a specific sender (or all) as read
-  const markAsRead = useCallback(
-    (senderId?: string) => {
-      setReadMessageIds((prev) => {
-        const next = new Set(prev);
-        allMessages.forEach((msg) => {
-          if (msg.receiver_id === currentUserId) {
-            if (!senderId || msg.sender_id === senderId) {
-              next.add(msg.id);
-            }
-          }
-        });
-        return next;
-      });
-    },
-    [allMessages, currentUserId]
-  );
+  const markAsRead = useCallback((senderId?: string) => {
+    if (!foreground || !focused || !campaignId || !currentUserId || AppState.currentState !== 'active') return;
+    const ids = allMessages.filter(message =>
+      message.campaign_id === campaignId && message.receiver_id === currentUserId &&
+      !message.read_at && (!senderId || message.sender_id === senderId)
+    ).map(message => message.id);
+    if (!ids.length) return;
+    const commit = async () => {
+      const readAt = new Date().toISOString();
+      for (let offset = 0; offset < ids.length; offset += 50) {
+        const batch = ids.slice(offset, offset + 50);
+        const { error } = await supabase.from('secret_whispers')
+          .update({ read_at: readAt }).eq('receiver_id', currentUserId)
+          .eq('campaign_id', campaignId).is('read_at', null).in('id', batch);
+        if (error) return;
+        setRawMessages(prev => prev.map(message =>
+          batch.includes(message.id) ? { ...message, read_at: readAt } : message
+        ));
+        void dismissReadWhispers(currentUserId, batch).catch(() => undefined);
+        void refreshUnreadWhispers();
+      }
+    };
+    void commit().catch(() => undefined);
+  }, [allMessages, currentUserId, campaignId, focused, foreground, refreshUnreadWhispers]);
 
-  // Auto mark as read when viewing activePartnerId
   useEffect(() => {
-    if (activePartnerId) {
-      markAsRead(activePartnerId);
-    }
-  }, [activePartnerId, markAsRead]);
+    if (autoMarkRead && activePartnerId) markAsRead(activePartnerId);
+  }, [activePartnerId, autoMarkRead, markAsRead]);
 
   // Filter messages for current active conversation (if activePartnerId is set)
   const messages = useMemo(() => {
@@ -306,20 +315,20 @@ export function useRealtimeWhispers(options?: UseRealtimeWhispersOptions): UseRe
   // Calculate unread count for current user
   const unreadCount = useMemo(() => {
     return allMessages.filter(
-      (m) => m.receiver_id === currentUserId && !readMessageIds.has(m.id)
+      (m) => m.receiver_id === currentUserId && !m.read_at
     ).length;
-  }, [allMessages, currentUserId, readMessageIds]);
+  }, [allMessages, currentUserId]);
 
   // Unread count mapped per sender/player
   const unreadCountByPlayer = useMemo(() => {
     const map: Record<string, number> = {};
     allMessages.forEach((m) => {
-      if (m.receiver_id === currentUserId && !readMessageIds.has(m.id)) {
+      if (m.receiver_id === currentUserId && !m.read_at) {
         map[m.sender_id] = (map[m.sender_id] || 0) + 1;
       }
     });
     return map;
-  }, [allMessages, currentUserId, readMessageIds]);
+  }, [allMessages, currentUserId]);
 
   // Build conversations map for GM / overview
   const conversationsByPlayer = useMemo(() => {
@@ -350,13 +359,13 @@ export function useRealtimeWhispers(options?: UseRealtimeWhispersOptions): UseRe
       }
 
       // Check unread
-      if (m.receiver_id === currentUserId && !readMessageIds.has(m.id)) {
+      if (m.receiver_id === currentUserId && !m.read_at) {
         map[otherId].unreadCount += 1;
       }
     });
 
     return map;
-  }, [allMessages, currentUserId, readMessageIds]);
+  }, [allMessages, currentUserId]);
 
   // List of conversations ordered by last message timestamp (most recent first)
   const conversationsList = useMemo(() => {

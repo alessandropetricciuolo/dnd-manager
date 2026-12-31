@@ -11,6 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ChevronLeft, Image as ImageIcon, Send, Loader2, X } from "lucide-react";
+import { useWhisperRead } from "@/components/use-whisper-read";
 import { createSupabaseBrowserClient } from "@/utils/supabase/client";
 import {
   getCampaignPlayersForWhispers,
@@ -104,16 +105,11 @@ function CampaignWhispersSheet({
     return () => { active = false; };
   }, [open, campaignId, currentUserId, selectedPlayer?.id]);
 
-  const incoming = directory?.data.incoming;
-  useEffect(() => {
-    if (!open || !selectedPlayer || !incoming?.length) return;
-    setReadMessageIds((prev) => {
-      const unread = incoming.filter((row) => row.sender_id === selectedPlayer.id && !prev.has(row.id));
-      return unread.length > 0 ? new Set([...prev, ...unread.map((row) => row.id)]) : prev;
-    });
-  }, [open, incoming, selectedPlayer]);
+  const onRead = useCallback((ids: string[]) => {
+    setReadMessageIds(prev => new Set([...prev, ...ids]));
+  }, []);
+  useWhisperRead(messages, campaignId, currentUserId, open ? selectedPlayer?.id : undefined, onRead);
 
-  // Realtime: subscribe to INSERT on secret_whispers for this campaign
   useEffect(() => {
     if (!open || !campaignId) return;
     const supabase = createSupabaseBrowserClient();
@@ -140,6 +136,11 @@ function CampaignWhispersSheet({
           }
         }
       )
+      .on("postgres_changes", {
+        event: "UPDATE", schema: "public", table: "secret_whispers", filter: `receiver_id=eq.${currentUserId}`,
+      }, ({ new: row }) => {
+        if (row.read_at) onRead([row.id]);
+      })
       .on("postgres_changes", { event: "DELETE", schema: "public", table: "secret_whispers" }, ({ old: row }) => {
         if (row.id) {
           setMessages((prev) => prev.filter((message) => message.id !== row.id));
@@ -152,7 +153,7 @@ function CampaignWhispersSheet({
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [open, campaignId, currentUserId, selectedPlayer?.id]);
+  }, [open, campaignId, currentUserId, selectedPlayer?.id, onRead]);
 
   useEffect(() => {
     if (scrollRef.current) {

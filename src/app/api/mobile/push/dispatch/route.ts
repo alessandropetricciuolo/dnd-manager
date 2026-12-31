@@ -36,14 +36,22 @@ function createDependencies(): PushDispatchDependencies {
     },
     getPreferences: async (job) => {
       const [{ data: device, error: deviceError }, { data: profile, error: profileError }] = await Promise.all([
-        db.from("mobile_push_devices").select("enabled,whispers,sessions,needs").eq("token", job.token).eq("user_id", job.user_id).maybeSingle(),
+        db.from("mobile_push_devices").select("*").eq("token", job.token).eq("user_id", job.user_id).maybeSingle(),
         db.from("profiles").select("notifications_disabled").eq("id", job.user_id).maybeSingle(),
       ]);
       if (deviceError || profileError) throw new Error("PushPreferencesReadFailed");
       return {
         enabled: Boolean(device?.enabled), whispers: Boolean(device?.whispers), sessions: Boolean(device?.sessions), needs: Boolean(device?.needs),
+        whisperBadge: Boolean(device?.whisper_badge),
         notificationsDisabled: !profile || Boolean(profile.notifications_disabled),
       };
+    },
+    whisperCount: async (jobId) => {
+      const { data, error } = await db.rpc("mobile_whisper_push_count", { p_job_id: jobId });
+      // The Web deploy may precede the read-state migration.
+      if (error?.code === "PGRST202") return undefined;
+      if (error) throw error;
+      return data;
     },
     isEligible: async (jobId) => {
       const { data, error } = await db.rpc("mobile_push_job_is_eligible", { p_job_id: jobId });
@@ -54,8 +62,10 @@ function createDependencies(): PushDispatchDependencies {
       const response = await sendExpo("send", [payload]);
       return response.data?.[0];
     },
-    disableDevice: async (userId, token) => {
-      const { error } = await db.from("mobile_push_devices").update({ enabled: false }).eq("token", token).eq("user_id", userId);
+    disableDevice: async (userId, token, sentAt) => {
+      // An old receipt can arrive after the device registered again.
+      const { error } = await db.from("mobile_push_devices").update({ enabled: false })
+        .eq("token", token).eq("user_id", userId).lte("updated_at", sentAt);
       if (error) throw new Error("PushDeviceDisableFailed");
     },
     updateJob: async (id, patch) => {

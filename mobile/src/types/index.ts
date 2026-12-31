@@ -118,6 +118,7 @@ export interface Character {
 }
 
 export interface WhisperMessage {
+  read_at?: string | null;
   id: string;
   campaign_id: string;
   sender_id: string;

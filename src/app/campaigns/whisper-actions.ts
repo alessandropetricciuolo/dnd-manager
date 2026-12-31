@@ -52,7 +52,7 @@ export async function getCampaignPlayersForWhispers(
     supabase.from("campaign_members").select("player_id").eq("campaign_id", campaignId),
     supabase.from("campaign_characters").select("name, assigned_to")
       .eq("campaign_id", campaignId).not("assigned_to", "is", null).order("name"),
-    supabase.from("secret_whispers").select("id, sender_id, receiver_id")
+    supabase.from("secret_whispers").select("*")
       .eq("campaign_id", campaignId)
       .or(`sender_id.eq.${user.id},receiver_id.eq.${user.id}`)
       .order("created_at", { ascending: false }),
@@ -108,7 +108,7 @@ export async function getCampaignPlayersForWhispers(
     selectedSignups?.data ?? [],
     draft?.draft?.attendance,
   ).map((signup) => signup.player_id).filter((id) => id !== user.id) : [];
-  const incoming = (threads.data ?? []).filter((row) => row.receiver_id === user.id)
+  const incoming = (threads.data ?? []).filter((row) => row.receiver_id === user.id && !row.read_at)
     .map(({ id, sender_id }) => ({ id, sender_id }));
   return {
     success: true,
@@ -120,6 +120,7 @@ export async function getCampaignPlayersForWhispers(
 }
 
 export type SecretWhisperRow = {
+  read_at?: string | null;
   id: string;
   campaign_id: string;
   sender_id: string;
@@ -181,7 +182,7 @@ export async function getSecretWhispers(
 
   const { data, error } = await supabase
     .from("secret_whispers")
-    .select("id, campaign_id, sender_id, receiver_id, message, image_url, created_at")
+    .select("*")
     .eq("campaign_id", campaignId)
     .or(
       `and(sender_id.eq.${currentUserId},receiver_id.eq.${otherUserId}),and(sender_id.eq.${otherUserId},receiver_id.eq.${currentUserId})`
