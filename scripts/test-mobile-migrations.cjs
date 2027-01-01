@@ -122,6 +122,34 @@ async function verifyWhisperAssignments(db, { player, gm, foreign }) {
   }
 }
 
+async function verifyCharacterDeletion(db, { player, gm }) {
+  await db.exec('RESET ROLE');
+  await db.exec(fs.readFileSync(root + '/supabase/migrations/20270101100000_character_delete_whispers.sql', 'utf8'));
+  // Lo schema reale elimina a cascata i PG insieme alla campagna.
+  await db.exec('ALTER TABLE campaign_characters DROP CONSTRAINT campaign_characters_campaign_id_fkey, ADD CONSTRAINT campaign_characters_campaign_id_fkey FOREIGN KEY (campaign_id) REFERENCES campaigns(id) ON DELETE CASCADE');
+  const create = async type => {
+    const campaign = (await db.query("INSERT INTO campaigns(id,gm_id,type) VALUES (gen_random_uuid(),$1,$2) RETURNING id", [gm,type])).rows[0].id;
+    const pg = (await db.query("INSERT INTO campaign_characters(id,campaign_id,assigned_to,name) VALUES (gen_random_uuid(),$1,$2,'PG') RETURNING id", [campaign,player])).rows[0].id;
+    return { campaign, pg };
+  };
+  for (const type of ['long', 'quest', 'oneshot']) {
+    const { campaign, pg } = await create(type);
+    for (const [sender, receiver] of [[gm, player], [player, gm]]) {
+      await db.query("INSERT INTO secret_whispers(campaign_id,sender_id,receiver_id,message) VALUES ($1,$2,$3,'test')", [campaign,sender,receiver]);
+    }
+    await db.query("INSERT INTO tavern_score_events(character_id,campaign_id,player_id,mutation_id,points,source) VALUES ($1,$2,$3,'delete',1,'action')", [pg,campaign,player]);
+    assert.equal((await db.query('DELETE FROM campaign_characters WHERE id=$1 RETURNING id', [pg])).rows.length, 1);
+    assert.equal((await db.query('SELECT id FROM campaign_characters WHERE id=$1', [pg])).rows.length, 0);
+    assert.equal((await db.query('SELECT id FROM tavern_score_events WHERE character_id=$1', [pg])).rows.length, 0);
+    const whispers = (await db.query('SELECT character_id, archived_at FROM secret_whispers WHERE campaign_id=$1', [campaign])).rows;
+    assert.equal(whispers.length, 2);
+    assert.ok(whispers.every(row => row.character_id === null && Boolean(row.archived_at) === (type !== 'long')));
+    const doomed = await create(type);
+    await db.query('DELETE FROM campaigns WHERE id=$1', [doomed.campaign]);
+    assert.equal((await db.query('SELECT id FROM campaign_characters WHERE campaign_id=$1', [doomed.campaign])).rows.length, 0);
+  }
+}
+
 async function verifyTavern(db, { player, foreign, campaign }) {
   const character = '50000000-0000-0000-0000-000000000001';
   await db.query('INSERT INTO campaign_characters(id,campaign_id,assigned_to,name) VALUES ($1,$2,$3,$4)',
@@ -440,6 +468,7 @@ async function verifyTavernDeath(db, { player, campaign, character }) {
  await db.query('DELETE FROM secret_whispers WHERE receiver_id=$1', [player]);
  await verifyWhisperReadState(db, { player, gm, foreign, campaign });
  await verifyWhisperAssignments(db, { player, gm, foreign });
+ await verifyCharacterDeletion(db, { player, gm });
  console.log('PASS: mobile migrations, session and whisper delivery, account safety, atomic Tavern scoring and four independent need alerts and the dying alert');
  await db.close();
 })().catch(e=>{ console.error(e);process.exit(1); });

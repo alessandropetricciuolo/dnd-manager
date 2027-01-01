@@ -1035,10 +1035,18 @@ export async function deleteCharacter(characterId: string): Promise<CharResult<{
 
   if (fetchErr || !row) return { success: false, error: "Personaggio non trovato." };
 
-  const { error: delErr } = await supabase.from("campaign_characters").delete().eq("id", characterId);
+  const { data: deleted, error: delErr } = await supabase
+    .from("campaign_characters")
+    .delete()
+    .eq("id", characterId)
+    .select("id");
   if (delErr) {
     console.error("[deleteCharacter]", delErr);
     return { success: false, error: delErr.message ?? "Errore nell'eliminazione." };
+  }
+  if (!deleted?.length) {
+    console.error("[deleteCharacter] nessuna riga eliminata", characterId);
+    return { success: false, error: "Il personaggio non è stato eliminato. Ricarica la pagina e riprova." };
   }
 
   try {
