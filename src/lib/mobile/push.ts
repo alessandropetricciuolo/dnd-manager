@@ -11,9 +11,18 @@ export const pushDeviceSchema = z.object({
 }).strict();
 
 export type PushJob = {
-  id: number; user_id: string; token: string; kind: 'whisper' | 'session_changed' | 'session_reminder' | 'tamagotchi_need' | 'tamagotchi_dying';
+  id: number; user_id: string; token: string; kind: 'whisper' | 'session_changed' | 'session_reminder' | 'tamagotchi_need' | 'tamagotchi_dying' | 'tavern_milestone';
   campaign_id: string | null; session_id: string | null; character_id?: string | null; stat?: string | null; source_id: string; attempts: number;
+  details?: { characterName?: string; campaignName?: string; milestone?: number } | null;
 };
+
+function milestoneMessage({ details }: PushJob) {
+  if (!details?.characterName || !details.campaignName || !details.milestone) {
+    return 'Un personaggio ha raggiunto un nuovo traguardo in Taverna!';
+  }
+  const points = details.milestone.toLocaleString('it-IT', { useGrouping: true });
+  return `${details.characterName} di ${details.campaignName} ha raggiunto ${points} punti in Taverna!`;
+}
 
 export function pushPayload(job: PushJob, unread?: number) {
   const needMessages: Record<string, string> = {
@@ -30,13 +39,15 @@ export function pushPayload(job: PushJob, unread?: number) {
       job.kind === 'session_reminder' ? 'La tua sessione inizia tra circa un’ora.' :
       job.kind === 'tamagotchi_need' ? needMessages[job.stat ?? ''] ?? 'Il tuo personaggio ha bisogno di cure in Taverna.' :
       job.kind === 'tamagotchi_dying' ? 'Il tuo personaggio sta morendo. Corri in Taverna.' :
+      job.kind === 'tavern_milestone' ? milestoneMessage(job) :
       'Una sessione a cui sei iscritto è stata aggiornata.',
     // Never put private message contents, player names or GM notes on the lock screen.
+    // Tavern milestone alerts are the single approved exception: PG and campaign name only.
     data: {
       kind: job.kind, campaignId: job.campaign_id, sessionId: job.session_id, recipientId: job.user_id,
       ...(job.kind === 'whisper' ? { whisperId: job.source_id } : {}),
       ...(job.kind === 'tamagotchi_need' ? { characterId: job.character_id, stat: job.stat } : {}),
-      ...(job.kind === 'tamagotchi_dying' ? { characterId: job.character_id } : {}),
+      ...(job.kind === 'tamagotchi_dying' || job.kind === 'tavern_milestone' ? { characterId: job.character_id } : {}),
     },
   };
 }

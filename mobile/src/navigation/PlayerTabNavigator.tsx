@@ -27,7 +27,7 @@ export type PlayerTabParamList = {
   PlayerHome: undefined;
   CharacterSheet: undefined;
   LoreMissions: undefined;
-  CharacterTamagotchi: { notificationStat?: 'hunger' | 'energy' | 'happiness' | 'hygiene'; notificationCharacterId?: string } | undefined;
+  CharacterTamagotchi: { notificationStat?: 'hunger' | 'energy' | 'happiness' | 'hygiene'; notificationCharacterId?: string; notificationLeaderboardCampaignId?: string } | undefined;
   PlayerWhisper: undefined;
   Account: undefined;
   Sessions: undefined;

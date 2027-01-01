@@ -36,11 +36,12 @@ export async function dispatchMobilePushes(deps: PushDispatchDependencies, now =
   let accepted = 0;
   async function sendJob(job: PushJob) {
     const preferences = await deps.getPreferences(job);
-    const categoryEnabled = job.kind === "whisper"
+    // Tavern milestones have no category of their own: only the general switches apply.
+    const categoryEnabled = job.kind === "tavern_milestone" || (job.kind === "whisper"
       ? preferences.whispers
       : job.kind === "tamagotchi_need" || job.kind === "tamagotchi_dying"
         ? preferences.needs === true
-        : preferences.sessions;
+        : preferences.sessions);
     if (!preferences.enabled || preferences.notificationsDisabled || !categoryEnabled) {
       await deps.updateJob(job.id, { status: "skipped", last_error: null });
       return;

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { buildTavernLeaderboard } from "@/lib/mobile/tavern-leaderboard";
 import { createSupabaseAdminClient } from "@/utils/supabase/admin";
+import { resolveDeathActiveSince } from "../../../../../../../mobile/src/lib/tamagotchi-mutation-processor";
 
 export const runtime = "nodejs";
 
@@ -41,30 +43,24 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
     .select("player_id")
     .eq("campaign_id", campaignId);
   if (campaignMembersError) return NextResponse.json({ error: "database_error" }, { status: 500 });
-  const currentMemberIds = new Set((campaignMembers ?? []).map((member: any) => member.player_id));
+  const currentMemberIds = new Set<string>((campaignMembers ?? []).map((member: any) => member.player_id));
   currentMemberIds.add(campaign.gm_id);
 
-  const { data: characters, error: charactersError } = await admin
-    .from("campaign_characters")
-    .select("id, name, tavern_score, assigned_to")
-    .eq("campaign_id", campaignId)
-    .not("assigned_to", "is", null)
-    .order("tavern_score", { ascending: false })
-    .order("name", { ascending: true });
-  if (charactersError) return NextResponse.json({ error: "database_error" }, { status: 500 });
+  const [{ data: characters, error: charactersError }, deathSettings] = await Promise.all([
+    admin
+      .from("campaign_characters")
+      .select("id, name, tavern_score, assigned_to, character_class, race_slug, image_url, lowpoly_avatar_url, tamagotchi_state")
+      .eq("campaign_id", campaignId)
+      .not("assigned_to", "is", null)
+      .order("tavern_score", { ascending: false })
+      .order("name", { ascending: true }),
+    admin.from("tavern_settings").select("death_active_since").maybeSingle(),
+  ]);
+  const death = resolveDeathActiveSince(deathSettings);
+  if (charactersError || !death.ok) return NextResponse.json({ error: "database_error" }, { status: 500 });
 
-  let rank = 0;
-  let previousScore: number | null = null;
-  let myCharacterId: string | null = null;
-  const eligibleCharacters = (characters ?? []).filter((character: any) => currentMemberIds.has(character.assigned_to));
-  const entries = eligibleCharacters.map((character: any, index: number) => {
-    const score = Number(character.tavern_score ?? 0);
-    if (score !== previousScore) rank = index + 1;
-    previousScore = score;
-    const isMe = character.assigned_to === userId;
-    if (isMe) myCharacterId = character.id;
-    return { rank, characterId: character.id, characterName: character.name, score, isMe };
-  });
-
-  return NextResponse.json({ entries, myCharacterId });
+  return NextResponse.json(buildTavernLeaderboard(characters ?? [], currentMemberIds, userId, {
+    deathActiveSince: death.deathActiveSince,
+    nowIso: new Date().toISOString(),
+  }));
 }

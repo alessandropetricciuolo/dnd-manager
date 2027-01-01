@@ -98,6 +98,7 @@ export const CharacterTamagotchiScreen: React.FC = () => {
   const { requestAutoStart, startTour } = useTutorial();
   const {
     activeCampaign,
+    campaigns,
     joinedLongCampaigns,
     joinedCampaignIds,
     isLongCampaignActive,
@@ -146,7 +147,7 @@ export const CharacterTamagotchiScreen: React.FC = () => {
   const [joiningLong, setJoiningLong] = useState(false);
   const [activeBurst, setActiveBurst] = useState<TamagotchiAction | null>(null);
   const [gameFeedback, setGameFeedback] = useState<string | null>(null);
-  const [leaderboardOpen, setLeaderboardOpen] = useState(false);
+  const [leaderboardCampaignId, setLeaderboardCampaignId] = useState<string | null>(null);
 
   const enabled = targetIsLong && targetIsMember && hasAssignedCharacter;
 
@@ -193,6 +194,9 @@ export const CharacterTamagotchiScreen: React.FC = () => {
     : nextReward
       ? `${(nextReward.threshold - tavernScore).toLocaleString('it-IT')} pt · ${nextReward.label}`
       : 'Tutte le ricompense sbloccate';
+  // A dead PG counts for nothing until the rite; the stored score stays untouched.
+  const fameScore = isDead ? 0 : tavernScore;
+  const fameHint = isDead ? 'Compi il rito per ricominciare' : progressionHint;
 
   useEffect(() => {
     const characterId = route.params?.notificationCharacterId;
@@ -281,6 +285,28 @@ export const CharacterTamagotchiScreen: React.FC = () => {
     navigation.setParams({ notificationStat: undefined, notificationCharacterId: undefined });
   }, [route.params?.notificationStat, route.params?.notificationCharacterId, activeCharacter?.id, openDiceModal, navigation, isDead]);
 
+  const leaderboardTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(leaderboardTimer.current), []);
+
+  // A milestone notification opens the leaderboard of its campaign, over anything else.
+  useEffect(() => {
+    const campaignId = route.params?.notificationLeaderboardCampaignId as string | undefined;
+    if (!campaignId) return;
+    // iOS can drop a Modal presented while another one is being dismissed.
+    const mustWait =
+      leaderboardCampaignId === null &&
+      (activeGameModal !== null || logModalOpen || campaignModalOpen || wardrobeSource !== null);
+    setActiveGameModal(null);
+    setLogModalOpen(false);
+    setCampaignModalOpen(false);
+    setWardrobeSource(null);
+    clearTimeout(leaderboardTimer.current);
+    if (mustWait) leaderboardTimer.current = setTimeout(() => setLeaderboardCampaignId(campaignId), 600);
+    else setLeaderboardCampaignId(campaignId);
+    // Clearing the param re-runs this effect: the pending timer must survive that.
+    navigation.setParams({ notificationLeaderboardCampaignId: undefined });
+  }, [route.params?.notificationLeaderboardCampaignId, navigation]);
+
   const triggerBurst = useCallback((action: TamagotchiAction) => {
     setActiveBurst(action);
     setTimeout(() => setActiveBurst((curr) => (curr === action ? null : curr)), 1350);
@@ -303,7 +329,7 @@ export const CharacterTamagotchiScreen: React.FC = () => {
       logModalOpen ||
       wardrobeSource !== null ||
       activeGameModal !== null ||
-      leaderboardOpen;
+      leaderboardCampaignId !== null;
 
     requestAutoStart('player_tavern', {
       isScreenFocused: isFocused,
@@ -319,7 +345,7 @@ export const CharacterTamagotchiScreen: React.FC = () => {
     logModalOpen,
     wardrobeSource,
     activeGameModal,
-    leaderboardOpen,
+    leaderboardCampaignId,
     requestAutoStart,
     isDead,
   ]);
@@ -390,387 +416,401 @@ export const CharacterTamagotchiScreen: React.FC = () => {
     />
   );
 
+  // Rendered second in every branch, so it stays mounted while the screen behind it changes.
+  const leaderboardModal = (
+    <TavernLeaderboardModal
+      visible={leaderboardCampaignId !== null}
+      campaignId={leaderboardCampaignId ?? ''}
+      campaignName={campaigns.find((campaign) => campaign.id === leaderboardCampaignId)?.name ?? ''}
+      myCharacterId={leaderboardCampaignId === targetLongCampaign?.id ? activeCharacter?.id ?? null : null}
+      onRequestClose={() => setLeaderboardCampaignId(null)}
+    />
+  );
+
   if (!targetIsLong) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
-        <View style={styles.centerBox}>
-          <Compass size={36} color={colors.brassBase} />
-          <Text style={styles.emptyTitle}>Taverna riservata alle Campagne Long</Text>
-          <Text style={styles.emptySub}>
-            Il compagno interattivo del tuo personaggio è disponibile solo nelle campagne lunghe della Gilda.
-          </Text>
-        </View>
-      </SafeAreaView>
+      <>
+        <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
+          <View style={styles.centerBox}>
+            <Compass size={36} color={colors.brassBase} />
+            <Text style={styles.emptyTitle}>Taverna riservata alle Campagne Long</Text>
+            <Text style={styles.emptySub}>
+              Il compagno interattivo del tuo personaggio è disponibile solo nelle campagne lunghe della Gilda.
+            </Text>
+          </View>
+        </SafeAreaView>
+        {leaderboardModal}
+      </>
     );
   }
 
   if (!targetIsMember && targetLongCampaign) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
-        <View style={styles.centerBox}>
-          <Shield size={36} color={colors.brassBase} />
-          <Text style={styles.emptyTitle}>Iscrizione richiesta</Text>
-          <Text style={styles.emptySub}>
-            Iscriviti a &quot;{targetLongCampaign.name}&quot; per sbloccare il tuo eroe in Taverna.
-          </Text>
-          {targetLongCampaign.long_registrations_open !== false && (
-            <TouchableOpacity
-              style={[styles.primaryBtn, joiningLong && { opacity: 0.6 }]}
-              disabled={joiningLong}
-              onPress={async () => {
-                setJoiningLong(true);
-                try {
-                  await joinLongCampaign(targetLongCampaign.id);
-                } finally {
-                  setJoiningLong(false);
-                }
-              }}
-            >
-              <Text style={styles.primaryBtnText}>
-                {joiningLong ? 'Iscrizione in corso...' : 'Iscriviti alla Campagna'}
-              </Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      </SafeAreaView>
+      <>
+        <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
+          <View style={styles.centerBox}>
+            <Shield size={36} color={colors.brassBase} />
+            <Text style={styles.emptyTitle}>Iscrizione richiesta</Text>
+            <Text style={styles.emptySub}>
+              Iscriviti a &quot;{targetLongCampaign.name}&quot; per sbloccare il tuo eroe in Taverna.
+            </Text>
+            {targetLongCampaign.long_registrations_open !== false && (
+              <TouchableOpacity
+                style={[styles.primaryBtn, joiningLong && { opacity: 0.6 }]}
+                disabled={joiningLong}
+                onPress={async () => {
+                  setJoiningLong(true);
+                  try {
+                    await joinLongCampaign(targetLongCampaign.id);
+                  } finally {
+                    setJoiningLong(false);
+                  }
+                }}
+              >
+                <Text style={styles.primaryBtnText}>
+                  {joiningLong ? 'Iscrizione in corso...' : 'Iscriviti alla Campagna'}
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        </SafeAreaView>
+        {leaderboardModal}
+      </>
     );
   }
 
   if (!hasAssignedCharacter || !activeCharacter) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
-        <View style={styles.centerBox}>
-          <Shield size={36} color={colors.brassBase} />
-          <Text style={styles.emptyTitle}>Nessun Eroe Assegnato</Text>
-          <Text style={styles.emptySub}>
-            Quando il Game Master ti assegnerà un personaggio in &quot;{targetLongCampaign?.name}&quot;, potrai prendertene cura qui tra una sessione e l&apos;altra.
-          </Text>
-          {canSwitchCampaign && (
-            <TouchableOpacity style={styles.primaryBtn} onPress={openCampaignModal}>
-              <Text style={styles.primaryBtnText}>Cambia Campagna</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-        {campaignSelector}
-      </SafeAreaView>
+      <>
+        <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
+          <View style={styles.centerBox}>
+            <Shield size={36} color={colors.brassBase} />
+            <Text style={styles.emptyTitle}>Nessun Eroe Assegnato</Text>
+            <Text style={styles.emptySub}>
+              Quando il Game Master ti assegnerà un personaggio in &quot;{targetLongCampaign?.name}&quot;, potrai prendertene cura qui tra una sessione e l&apos;altra.
+            </Text>
+            {canSwitchCampaign && (
+              <TouchableOpacity style={styles.primaryBtn} onPress={openCampaignModal}>
+                <Text style={styles.primaryBtnText}>Cambia Campagna</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+          {campaignSelector}
+        </SafeAreaView>
+        {leaderboardModal}
+      </>
     );
   }
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-      <View style={styles.consoleShell}>
-        {/* Integrated Top Bar */}
-        <View style={styles.topHud}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.heroTitle} numberOfLines={1}>
-              {activeCharacter.name}
-            </Text>
-            <Text style={styles.heroSub} numberOfLines={1}>
-              {activeCharacter.character_class || 'Avventuriero'} · {targetLongCampaign?.name}
-            </Text>
-          </View>
-          <View style={styles.topHudActions}>
-            <TouchableOpacity
-              style={styles.hudIconBtn}
-              onPress={() => startTour('player_tavern', { force: true })}
-              accessibilityRole="button"
-              accessibilityLabel="Apri guida della Taverna"
-            >
-              <HelpCircle size={15} color={colors.brassLight} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.hudIconBtn}
-              onPress={() => { void refresh(); }}
-              accessibilityRole="button"
-              accessibilityLabel="Aggiorna stato"
-            >
-              {loading ? (
-                <ActivityIndicator size="small" color={colors.brassLight} />
-              ) : (
-                <RefreshCw size={15} color={colors.brassLight} />
-              )}
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.hudIconBtn}
-              onPress={openLogModal}
-              accessibilityRole="button"
-              accessibilityLabel="Apri diario di Taverna"
-            >
-              <ScrollText size={15} color={colors.brassLight} />
-            </TouchableOpacity>
-            {canSwitchCampaign && (
-              <TouchableOpacity
-                style={styles.switchBtn}
-                onPress={openCampaignModal}
-                accessibilityRole="button"
-                accessibilityLabel="Cambia campagna"
-              >
-                <Text style={styles.switchBtnText}>Cambia</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        </View>
-
-        {life.status === 'dying' && (
-          <TavernDyingBanner characterName={activeCharacter.name} diesAt={life.diesAt} nowMs={nowMs} />
-        )}
-
-        {/* Integrated 4 Needs Strip (tappable to open each stat's minigame) */}
-        {!isDead && (
-        <SpotlightTarget id="player_tavern.bars">
-        <View style={styles.statsStrip}>
-          {STAT_BARS.map(({ key, label, icon, gameLabel }) => {
-            const value = state[key];
-            const barColor = getStatColor(value);
-            const gameCooldownMins = getCareGameCooldownMinutes(key);
-            const rewardReady = gameCooldownMins === 0;
-            return (
-              <TouchableOpacity
-                key={key}
-                style={styles.statChip}
-                onPress={() => openCareGameForStat(key)}
-                activeOpacity={0.78}
-                accessibilityRole="button"
-                accessibilityLabel={`${label} ${value}%. ${rewardReady ? 'Premio pronto.' : `Premio tra ${gameCooldownMins} minuti.`} Apri minigioco ${gameLabel} per ${activeCharacter.name}`}
-              >
-                <View style={styles.statChipTop}>
-                  <Text style={styles.statChipLabel} numberOfLines={1}>
-                    {icon} {label}
-                  </Text>
-                  <View style={styles.statChipRight}>
-                    <Text style={[styles.statChipVal, { color: barColor }]}>{value}%</Text>
-                    {rewardReady ? (
-                      <View style={[styles.statPlayCue, styles.statPlayCueReady]}>
-                        <Play size={8} color={colors.brassLight} fill={colors.brassLight} />
-                      </View>
-                    ) : (
-                      <View style={styles.statCooldownPill}>
-                        <Text style={styles.statCooldownText}>{gameCooldownMins}m</Text>
-                      </View>
-                    )}
-                  </View>
-                </View>
-                <View style={styles.barTrack}>
-                  <View
-                    style={[
-                      styles.barFill,
-                      { width: `${value}%`, backgroundColor: barColor },
-                    ]}
-                  />
-                </View>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-        </SpotlightTarget>
-        )}
-
-        <SpotlightTarget id="player_tavern.fame">
-        <TouchableOpacity
-          style={styles.progressionStrip}
-          onPress={() => setLeaderboardOpen(true)}
-          activeOpacity={0.78}
-          accessibilityRole="button"
-          accessibilityLabel={`Apri la classifica della Taverna. ${tavernScore.toLocaleString('it-IT')} punti cumulativi. ${progressionHint}`}
-        >
-          <View style={styles.progressionIcon}><Medal size={17} color={colors.brassLight} /></View>
-          <View style={styles.progressionCopy}>
-            <Text style={styles.progressionTitle}>Fama della Taverna</Text>
-            <Text style={styles.progressionSub} numberOfLines={2}>
-              {progressionHint}
-            </Text>
-          </View>
-          <Text style={styles.progressionScore}>{loading ? '…' : tavernScore.toLocaleString('it-IT')}</Text>
-        </TouchableOpacity>
-        </SpotlightTarget>
-
-        <TavernLifeMemory bestScore={bestScore} deaths={deaths} />
-
-        {/* Full-Screen Retro Stage, or the grave */}
-        {isDead ? (
-          <TavernGrave
-            characterName={activeCharacter.name}
-            busy={resurrecting}
-            onResurrect={() => { setGameFeedback(null); void resurrect(); }}
-          />
-        ) : (
-        <SpotlightTarget id="player_tavern.stage" style={styles.stageWrap}>
-        <ScrollView
-          style={styles.stageWrap}
-          contentContainerStyle={styles.stageContents}
-          showsVerticalScrollIndicator={false}
-        >
-          <TamagotchiStage
-            characterName={activeCharacter.name}
-            characterClass={activeCharacter.character_class}
-            raceSlug={activeCharacter.race_slug}
-            imageUrl={activeCharacter.image_url}
-            lowpolyAvatarUrl={lowpolyAvatarUrl ?? activeCharacter.lowpoly_avatar_url ?? null}
-            appearance={state.appearance}
-            mood={moodInfo.mood}
-            moodLabel={moodInfo.label}
-            stats={{
-              hunger: state.hunger,
-              happiness: state.happiness,
-              energy: state.energy,
-              hygiene: state.hygiene,
-            }}
-            activeBurst={activeBurst}
-            hasInnkeeperTrophy={hasInnkeeperTrophy}
-            tavernScore={tavernScore}
-            hasTavernReward={Boolean(tavernRewardUnlocked)}
-            unlockedCareTrophies={state.unlockedCareTrophies}
-            onTapHero={() => { void triggerAction('pet'); }}
-            onOpenMirror={() => openWardrobe('mirror')}
-            onOpenChest={() => openWardrobe('chest')}
-          />
-        </ScrollView>
-        </SpotlightTarget>
-        )}
-
-        {/* Integrated Dialogue / Feedback Strip */}
-        <View style={styles.dialogueStrip}>
-          <Text style={styles.dialogueText} numberOfLines={2}>
-            {gameFeedback || lastFeedback || (isDead ? '' : moodInfo.hint)}
-          </Text>
-        </View>
-
-        {/* Integrated Console Control Deck */}
-        {!isDead && (
-        <SpotlightTarget id="player_tavern.deck">
-        <View style={styles.controlDeck}>
-          {ACTIONS.map(({ action, label, sub, Icon }) => {
-            const cooldownMins = getCooldownMinutes(action);
-            const isPlayDice = action === 'play';
-            const disabled = !isPlayDice && (actionLoading || cooldownMins > 0);
-            return (
-              <TouchableOpacity
-                key={action}
-                style={[styles.deckBtn, disabled && styles.deckBtnDisabled]}
-                onPress={() => {
-                  if (isPlayDice) {
-                    openDiceModal();
-                    return;
-                  }
-                  void triggerAction(action);
-                }}
-                disabled={disabled}
-                activeOpacity={0.8}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  isPlayDice
-                    ? `Sfida il Locandiere a dadi con ${activeCharacter.name}`
-                    : `${label} ${activeCharacter.name}`
-                }
-              >
-                <Icon
-                  size={18}
-                  color={disabled ? colors.parchmentMuted : colors.brassLight}
-                />
-                <Text style={styles.deckLabel}>{label}</Text>
-                <Text style={styles.deckSub}>
-                  {isPlayDice
-                    ? 'Sfida'
-                    : cooldownMins > 0
-                      ? `${cooldownMins}m`
-                      : sub}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-        </SpotlightTarget>
-        )}
-      </View>
-
-      {/* Tavern Log Modal */}
-      <Modal
-        visible={logModalOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setLogModalOpen(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>DIARIO DI TAVERNA</Text>
-              <TouchableOpacity
-                onPress={() => setLogModalOpen(false)}
-                accessibilityRole="button"
-                accessibilityLabel="Chiudi diario"
-              >
-                <X size={18} color={colors.parchmentMuted} />
-              </TouchableOpacity>
+    <>
+      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+        <View style={styles.consoleShell}>
+          {/* Integrated Top Bar */}
+          <View style={styles.topHud}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.heroTitle} numberOfLines={1}>
+                {activeCharacter.name}
+              </Text>
+              <Text style={styles.heroSub} numberOfLines={1}>
+                {activeCharacter.character_class || 'Avventuriero'} · {targetLongCampaign?.name}
+              </Text>
             </View>
-            <ScrollView style={styles.modalBody}>
-              {state.recentLogs.length === 0 ? (
-                <Text style={styles.emptyLogText}>
-                  Nessuna attività recente. Offri un pasto o gioca una mano a dadi per iniziare!
-                </Text>
-              ) : (
-                state.recentLogs.map((entry) => (
-                  <View key={entry.id} style={styles.logRow}>
-                    <Text style={styles.logText}>• {entry.text}</Text>
-                  </View>
-                ))
+            <View style={styles.topHudActions}>
+              <TouchableOpacity
+                style={styles.hudIconBtn}
+                onPress={() => startTour('player_tavern', { force: true })}
+                accessibilityRole="button"
+                accessibilityLabel="Apri guida della Taverna"
+              >
+                <HelpCircle size={15} color={colors.brassLight} />
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.hudIconBtn}
+                onPress={() => { void refresh(); }}
+                accessibilityRole="button"
+                accessibilityLabel="Aggiorna stato"
+              >
+                {loading ? (
+                  <ActivityIndicator size="small" color={colors.brassLight} />
+                ) : (
+                  <RefreshCw size={15} color={colors.brassLight} />
+                )}
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.hudIconBtn}
+                onPress={openLogModal}
+                accessibilityRole="button"
+                accessibilityLabel="Apri diario di Taverna"
+              >
+                <ScrollText size={15} color={colors.brassLight} />
+              </TouchableOpacity>
+              {canSwitchCampaign && (
+                <TouchableOpacity
+                  style={styles.switchBtn}
+                  onPress={openCampaignModal}
+                  accessibilityRole="button"
+                  accessibilityLabel="Cambia campagna"
+                >
+                  <Text style={styles.switchBtnText}>Cambia</Text>
+                </TouchableOpacity>
               )}
-            </ScrollView>
+            </View>
           </View>
+
+          {life.status === 'dying' && (
+            <TavernDyingBanner characterName={activeCharacter.name} diesAt={life.diesAt} nowMs={nowMs} />
+          )}
+
+          {/* Integrated 4 Needs Strip (tappable to open each stat's minigame) */}
+          {!isDead && (
+          <SpotlightTarget id="player_tavern.bars">
+          <View style={styles.statsStrip}>
+            {STAT_BARS.map(({ key, label, icon, gameLabel }) => {
+              const value = state[key];
+              const barColor = getStatColor(value);
+              const gameCooldownMins = getCareGameCooldownMinutes(key);
+              const rewardReady = gameCooldownMins === 0;
+              return (
+                <TouchableOpacity
+                  key={key}
+                  style={styles.statChip}
+                  onPress={() => openCareGameForStat(key)}
+                  activeOpacity={0.78}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${label} ${value}%. ${rewardReady ? 'Premio pronto.' : `Premio tra ${gameCooldownMins} minuti.`} Apri minigioco ${gameLabel} per ${activeCharacter.name}`}
+                >
+                  <View style={styles.statChipTop}>
+                    <Text style={styles.statChipLabel} numberOfLines={1}>
+                      {icon} {label}
+                    </Text>
+                    <View style={styles.statChipRight}>
+                      <Text style={[styles.statChipVal, { color: barColor }]}>{value}%</Text>
+                      {rewardReady ? (
+                        <View style={[styles.statPlayCue, styles.statPlayCueReady]}>
+                          <Play size={8} color={colors.brassLight} fill={colors.brassLight} />
+                        </View>
+                      ) : (
+                        <View style={styles.statCooldownPill}>
+                          <Text style={styles.statCooldownText}>{gameCooldownMins}m</Text>
+                        </View>
+                      )}
+                    </View>
+                  </View>
+                  <View style={styles.barTrack}>
+                    <View
+                      style={[
+                        styles.barFill,
+                        { width: `${value}%`, backgroundColor: barColor },
+                      ]}
+                    />
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          </SpotlightTarget>
+          )}
+
+          <SpotlightTarget id="player_tavern.fame">
+          <TouchableOpacity
+            style={styles.progressionStrip}
+            onPress={() => { if (targetLongCampaign) setLeaderboardCampaignId(targetLongCampaign.id); }}
+            activeOpacity={0.78}
+            accessibilityRole="button"
+            accessibilityLabel={`Apri la classifica della Taverna. ${fameScore.toLocaleString('it-IT')} punti cumulativi. ${fameHint}`}
+          >
+            <View style={styles.progressionIcon}><Medal size={17} color={colors.brassLight} /></View>
+            <View style={styles.progressionCopy}>
+              <Text style={styles.progressionTitle}>Fama della Taverna</Text>
+              <Text style={styles.progressionSub} numberOfLines={2}>
+                {fameHint}
+              </Text>
+            </View>
+            <Text style={styles.progressionScore}>{loading ? '…' : fameScore.toLocaleString('it-IT')}</Text>
+          </TouchableOpacity>
+          </SpotlightTarget>
+
+          <TavernLifeMemory bestScore={bestScore} deaths={deaths} />
+
+          {/* Full-Screen Retro Stage, or the grave */}
+          {isDead ? (
+            <TavernGrave
+              characterName={activeCharacter.name}
+              busy={resurrecting}
+              onResurrect={() => { setGameFeedback(null); void resurrect(); }}
+            />
+          ) : (
+          <SpotlightTarget id="player_tavern.stage" style={styles.stageWrap}>
+          <ScrollView
+            style={styles.stageWrap}
+            contentContainerStyle={styles.stageContents}
+            showsVerticalScrollIndicator={false}
+          >
+            <TamagotchiStage
+              characterName={activeCharacter.name}
+              characterClass={activeCharacter.character_class}
+              raceSlug={activeCharacter.race_slug}
+              imageUrl={activeCharacter.image_url}
+              lowpolyAvatarUrl={lowpolyAvatarUrl ?? activeCharacter.lowpoly_avatar_url ?? null}
+              appearance={state.appearance}
+              mood={moodInfo.mood}
+              moodLabel={moodInfo.label}
+              stats={{
+                hunger: state.hunger,
+                happiness: state.happiness,
+                energy: state.energy,
+                hygiene: state.hygiene,
+              }}
+              activeBurst={activeBurst}
+              hasInnkeeperTrophy={hasInnkeeperTrophy}
+              tavernScore={tavernScore}
+              hasTavernReward={Boolean(tavernRewardUnlocked)}
+              unlockedCareTrophies={state.unlockedCareTrophies}
+              onTapHero={() => { void triggerAction('pet'); }}
+              onOpenMirror={() => openWardrobe('mirror')}
+              onOpenChest={() => openWardrobe('chest')}
+            />
+          </ScrollView>
+          </SpotlightTarget>
+          )}
+
+          {/* Integrated Dialogue / Feedback Strip */}
+          <View style={styles.dialogueStrip}>
+            <Text style={styles.dialogueText} numberOfLines={2}>
+              {gameFeedback || lastFeedback || (isDead ? '' : moodInfo.hint)}
+            </Text>
+          </View>
+
+          {/* Integrated Console Control Deck */}
+          {!isDead && (
+          <SpotlightTarget id="player_tavern.deck">
+          <View style={styles.controlDeck}>
+            {ACTIONS.map(({ action, label, sub, Icon }) => {
+              const cooldownMins = getCooldownMinutes(action);
+              const isPlayDice = action === 'play';
+              const disabled = !isPlayDice && (actionLoading || cooldownMins > 0);
+              return (
+                <TouchableOpacity
+                  key={action}
+                  style={[styles.deckBtn, disabled && styles.deckBtnDisabled]}
+                  onPress={() => {
+                    if (isPlayDice) {
+                      openDiceModal();
+                      return;
+                    }
+                    void triggerAction(action);
+                  }}
+                  disabled={disabled}
+                  activeOpacity={0.8}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    isPlayDice
+                      ? `Sfida il Locandiere a dadi con ${activeCharacter.name}`
+                      : `${label} ${activeCharacter.name}`
+                  }
+                >
+                  <Icon
+                    size={18}
+                    color={disabled ? colors.parchmentMuted : colors.brassLight}
+                  />
+                  <Text style={styles.deckLabel}>{label}</Text>
+                  <Text style={styles.deckSub}>
+                    {isPlayDice
+                      ? 'Sfida'
+                      : cooldownMins > 0
+                        ? `${cooldownMins}m`
+                        : sub}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          </SpotlightTarget>
+          )}
         </View>
-      </Modal>
 
-      {!isDead && activeGameModal?.kind === 'dice' && (
-        <LocandiereDiceModal
-          key={`dice-${activeCharacter.id}`}
-          visible
+        {/* Tavern Log Modal */}
+        <Modal
+          visible={logModalOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setLogModalOpen(false)}
+        >
+          <View style={styles.modalBackdrop}>
+            <View style={styles.modalCard}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>DIARIO DI TAVERNA</Text>
+                <TouchableOpacity
+                  onPress={() => setLogModalOpen(false)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Chiudi diario"
+                >
+                  <X size={18} color={colors.parchmentMuted} />
+                </TouchableOpacity>
+              </View>
+              <ScrollView style={styles.modalBody}>
+                {state.recentLogs.length === 0 ? (
+                  <Text style={styles.emptyLogText}>
+                    Nessuna attività recente. Offri un pasto o gioca una mano a dadi per iniziare!
+                  </Text>
+                ) : (
+                  state.recentLogs.map((entry) => (
+                    <View key={entry.id} style={styles.logRow}>
+                      <Text style={styles.logText}>• {entry.text}</Text>
+                    </View>
+                  ))
+                )}
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
+
+        {!isDead && activeGameModal?.kind === 'dice' && (
+          <LocandiereDiceModal
+            key={`dice-${activeCharacter.id}`}
+            visible
+            characterName={activeCharacter.name}
+            hasTrophy={hasInnkeeperTrophy}
+            onRequestClose={() => setActiveGameModal(null)}
+            onComplete={(excellent, evidence) =>
+              handleCompleteCareGame(activeCharacter.id, 'happiness', excellent, evidence)
+            }
+            onMatchConcluded={(summary) => handleDiceMatchConcluded(activeCharacter.id, summary)}
+          />
+        )}
+
+        {!isDead && activeGameModal?.kind === 'care' && (
+          <CareGamesModal
+            key={`care-${activeCharacter.id}-${activeGameModal.stat}`}
+            visible
+            stat={activeGameModal.stat}
+            characterName={activeCharacter.name}
+            onRequestClose={() => setActiveGameModal(null)}
+            onComplete={(excellent: boolean, evidence: TavernGameEvidence) =>
+              handleCompleteCareGame(activeCharacter.id, activeGameModal.stat, excellent, evidence)
+            }
+          />
+        )}
+
+        <TamagotchiWardrobeModal
+          visible={!isDead && wardrobeSource !== null}
+          entrySource={wardrobeSource ?? 'mirror'}
           characterName={activeCharacter.name}
-          hasTrophy={hasInnkeeperTrophy}
-          onRequestClose={() => setActiveGameModal(null)}
-          onComplete={(excellent, evidence) =>
-            handleCompleteCareGame(activeCharacter.id, 'happiness', excellent, evidence)
-          }
-          onMatchConcluded={(summary) => handleDiceMatchConcluded(activeCharacter.id, summary)}
+          characterClass={activeCharacter.character_class}
+          raceSlug={activeCharacter.race_slug}
+          imageUrl={lowpolyAvatarUrl ?? activeCharacter.lowpoly_avatar_url ?? activeCharacter.image_url}
+          currentAppearance={state.appearance}
+          tavernScore={tavernScore}
+          saving={actionLoading}
+          onRequestClose={() => setWardrobeSource(null)}
+          onSave={handleSaveAppearance}
         />
-      )}
 
-      {!isDead && activeGameModal?.kind === 'care' && (
-        <CareGamesModal
-          key={`care-${activeCharacter.id}-${activeGameModal.stat}`}
-          visible
-          stat={activeGameModal.stat}
-          characterName={activeCharacter.name}
-          onRequestClose={() => setActiveGameModal(null)}
-          onComplete={(excellent: boolean, evidence: TavernGameEvidence) =>
-            handleCompleteCareGame(activeCharacter.id, activeGameModal.stat, excellent, evidence)
-          }
-        />
-      )}
-
-      <TamagotchiWardrobeModal
-        visible={!isDead && wardrobeSource !== null}
-        entrySource={wardrobeSource ?? 'mirror'}
-        characterName={activeCharacter.name}
-        characterClass={activeCharacter.character_class}
-        raceSlug={activeCharacter.race_slug}
-        imageUrl={lowpolyAvatarUrl ?? activeCharacter.lowpoly_avatar_url ?? activeCharacter.image_url}
-        currentAppearance={state.appearance}
-        tavernScore={tavernScore}
-        saving={actionLoading}
-        onRequestClose={() => setWardrobeSource(null)}
-        onSave={handleSaveAppearance}
-      />
-
-      {targetLongCampaign?.id && activeCharacter?.id && (
-        <TavernLeaderboardModal
-          visible={leaderboardOpen}
-          campaignId={targetLongCampaign.id}
-          myCharacterId={activeCharacter.id}
-          onRequestClose={() => setLeaderboardOpen(false)}
-        />
-      )}
-
-      {campaignSelector}
-    </SafeAreaView>
+        {campaignSelector}
+      </SafeAreaView>
+      {leaderboardModal}
+    </>
   );
 };
 

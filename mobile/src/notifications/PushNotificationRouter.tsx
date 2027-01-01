@@ -1,23 +1,42 @@
-import { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createNavigationContainerRef } from '@react-navigation/native';
 import { useCampaign } from '../contexts/CampaignContext';
 import { useAuth } from '../contexts/AuthContext';
 import { usePushNotifications } from '../contexts/PushNotificationsContext';
 import { useTutorial } from '../contexts/TutorialContext';
 import { supabase } from '../api/supabase';
+import { TavernLeaderboardModal } from '../components/player/TavernLeaderboardModal';
 
 export const mobileNavigationRef = createNavigationContainerRef<any>();
 
 export function PushNotificationRouter() {
-  const { campaigns, selectCampaign, isLoading } = useCampaign();
-  const { role, activeMode, switchMode } = useAuth();
+  const { campaigns, joinedCampaignIds, selectCampaign, isLoading } = useCampaign();
+  const { user, role, activeMode, switchMode } = useAuth();
   const { notificationTarget: target, consumeTarget, navigationReady } = usePushNotifications();
   const { dismissActiveTour } = useTutorial();
+  // A GM who is not a member has no Taverna tab: the leaderboard opens from here.
+  const [gmBoard, setGmBoard] = useState<{ campaignId: string; campaignName: string; userId: string } | null>(null);
+  useEffect(() => {
+    setGmBoard(current => (current && current.userId !== user?.id ? null : current));
+  }, [user?.id]);
   useEffect(() => {
     if (!target || isLoading || !navigationReady || !mobileNavigationRef.isReady()) return;
     dismissActiveTour();
     const gm = (role === 'gm' || role === 'admin') && activeMode === 'gm';
-    if ((target.kind === 'tamagotchi_need' || target.kind === 'tamagotchi_dying') && gm) {
+    // Everyone receives milestones: outsiders only open the app, with no mode or campaign change.
+    if (target.kind === 'tavern_milestone') {
+      const milestoneCampaign = campaigns.find(c => c.id === target.campaignId);
+      if (!milestoneCampaign || (!joinedCampaignIds.includes(milestoneCampaign.id) && milestoneCampaign.gm_id !== target.recipientId)) {
+        consumeTarget();
+        return;
+      }
+      if (!joinedCampaignIds.includes(milestoneCampaign.id)) {
+        setGmBoard({ campaignId: milestoneCampaign.id, campaignName: milestoneCampaign.name, userId: target.recipientId });
+        consumeTarget();
+        return;
+      }
+    }
+    if ((target.kind === 'tamagotchi_need' || target.kind === 'tamagotchi_dying' || target.kind === 'tavern_milestone') && gm) {
       switchMode('player');
       return;
     }
@@ -62,6 +81,11 @@ export function PushNotificationRouter() {
           screen: 'CharacterTamagotchi',
           params: { notificationCharacterId: target.characterId, notificationStat: undefined },
         });
+      } else if (target.kind === 'tavern_milestone') {
+        mobileNavigationRef.navigate('PlayerTabs', {
+          screen: 'CharacterTamagotchi',
+          params: { notificationLeaderboardCampaignId: campaign.id },
+        });
       } else {
         mobileNavigationRef.navigate(
           gm ? 'GmXpAttendance' : 'Sessions',
@@ -72,6 +96,14 @@ export function PushNotificationRouter() {
     };
     void open();
     return () => { cancelled = true; };
-  }, [target, isLoading, campaigns, role, activeMode, switchMode, selectCampaign, consumeTarget, navigationReady, dismissActiveTour]);
-  return null;
+  }, [target, isLoading, campaigns, joinedCampaignIds, role, activeMode, switchMode, selectCampaign, consumeTarget, navigationReady, dismissActiveTour]);
+  return (
+    <TavernLeaderboardModal
+      visible={!!gmBoard && gmBoard.userId === user?.id}
+      campaignId={gmBoard?.campaignId ?? ''}
+      campaignName={gmBoard?.campaignName ?? ''}
+      myCharacterId={null}
+      onRequestClose={() => setGmBoard(null)}
+    />
+  );
 }

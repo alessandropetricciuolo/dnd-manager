@@ -53,7 +53,7 @@ async function verifyWhisperReadState(db, { player, gm, foreign, campaign }) {
 }
 
 async function verifyWhisperAssignments(db, { player, gm, foreign }) {
-  await db.exec("RESET ROLE; ALTER TABLE campaigns ADD COLUMN concluded_at timestamptz");
+  await db.exec('RESET ROLE');
   await db.exec("ALTER TABLE campaign_characters ADD COLUMN created_at timestamptz DEFAULT now()");
   await db.exec("ALTER TABLE profiles ADD COLUMN role text DEFAULT 'player'");
   await db.query("UPDATE profiles SET role='gm' WHERE id=$1", [gm]);
@@ -360,6 +360,126 @@ async function verifyTavernDeath(db, { player, campaign, character }) {
   }
 }
 
+const veteran = { campaign: '20000000-0000-0000-0000-000000000009', character: '50000000-0000-0000-0000-000000000009' };
+
+// A PG already past two milestones when the feature is released.
+async function seedVeteran(db) {
+  await db.query("INSERT INTO campaigns(id,name) VALUES ($1,'Veterani')", [veteran.campaign]);
+  await db.exec('SET ROLE service_role');
+  await db.query("INSERT INTO campaign_characters(id,campaign_id,name,tavern_score) VALUES ($1,$2,'Veterano',30000)",
+    [veteran.character, veteran.campaign]);
+  await db.exec('RESET ROLE');
+}
+
+async function verifyTavernMilestones(db, { player, gm }) {
+  const [outsider, disabled, muted] = [1, 2, 3].map((n) => `40000000-0000-0000-0000-00000000000${n}`);
+  await db.exec('RESET ROLE');
+  for (const id of [outsider, disabled, muted]) {
+    await db.query('INSERT INTO auth.users VALUES ($1)', [id]);
+    await db.query('INSERT INTO profiles(id,notifications_disabled) VALUES ($1,$2)', [id, id === muted]);
+  }
+  await db.query(`INSERT INTO mobile_push_devices(token,user_id,platform,enabled,whispers,sessions,needs) VALUES
+    ('ExpoPushToken[outsider]',$1,'ios',true,false,false,false),
+    ('ExpoPushToken[disabled]',$2,'ios',false,true,true,true),
+    ('ExpoPushToken[muted]',$3,'android',true,true,true,true)`, [outsider, disabled, muted]);
+  await db.exec('SET ROLE service_role');
+
+  const create = async (type, extra = {}) => {
+    await db.exec('RESET ROLE');
+    const campaign = (await db.query(
+      "INSERT INTO campaigns(id,gm_id,type,name,concluded_at) VALUES (gen_random_uuid(),$1,$2,'Eldaria',$3) RETURNING id",
+      [gm, type, extra.concludedAt ?? null])).rows[0].id;
+    await db.exec('SET ROLE service_role');
+    const character = (await db.query(
+      "INSERT INTO campaign_characters(id,campaign_id,assigned_to,name) VALUES (gen_random_uuid(),$1,$2,'Brom') RETURNING id",
+      [campaign, player])).rows[0].id;
+    return { campaign, character };
+  };
+  const setScore = (character, score) =>
+    db.query('UPDATE campaign_characters SET tavern_score=$2 WHERE id=$1', [character, score]);
+  const jobs = async () => (await db.query(
+    "SELECT * FROM mobile_push_jobs WHERE kind='tavern_milestone' ORDER BY id")).rows;
+  const clear = () => db.query('DELETE FROM mobile_push_jobs');
+  const eligible = async (job) => (await db.query('SELECT mobile_push_job_is_eligible($1) AS ok', [job.id])).rows[0].ok;
+
+  const { campaign, character } = await create('long');
+  const recipients = (await db.query(
+    `SELECT d.token FROM mobile_push_devices d JOIN profiles p ON p.id=d.user_id
+     WHERE d.enabled AND NOT coalesce(p.notifications_disabled,false) ORDER BY d.token`)).rows.map((r) => r.token);
+  assert.ok(recipients.includes('ExpoPushToken[outsider]'));
+  assert.ok(!recipients.includes('ExpoPushToken[disabled]'));
+  assert.ok(!recipients.includes('ExpoPushToken[muted]'));
+
+  await clear();
+  await setScore(character, 9999);
+  assert.equal((await jobs()).length, 0);
+  await setScore(character, 10000);
+  const first = await jobs();
+  assert.deepEqual(first.map((job) => job.token).sort(), [...recipients].sort());
+  for (const job of first) {
+    assert.equal(job.source_id, `${character}:milestone:10000`);
+    assert.equal(job.campaign_id, campaign);
+    assert.equal(job.character_id, character);
+    assert.deepEqual(job.details, { characterName: 'Brom', campaignName: 'Eldaria', milestone: 10000 });
+  }
+
+  await clear();
+  await setScore(character, 24999);
+  await setScore(character, 0);
+  await setScore(character, 12000);
+  assert.equal((await jobs()).length, 0, 'same milestone never alerts twice');
+  await setScore(character, 25000);
+  assert.equal((await jobs()).length, recipients.length);
+  assert.ok((await jobs()).every((job) => job.details.milestone === 25000));
+
+  // Jumping several milestones alerts only the highest one.
+  await clear();
+  await setScore(character, 170000);
+  assert.equal((await jobs()).length, recipients.length);
+  assert.ok((await jobs()).every((job) => job.details.milestone === 150000));
+
+  // Everything else goes first in the queue.
+  const outsiderJob = (await jobs()).find((job) => job.token === 'ExpoPushToken[outsider]');
+  await db.query("INSERT INTO mobile_push_jobs(user_id,token,kind,source_id) VALUES ($1,'ExpoPushToken[test]','whisper',gen_random_uuid()::text)", [player]);
+  const claimed = (await db.query('SELECT * FROM claim_mobile_push_jobs(1)')).rows;
+  assert.deepEqual(claimed.map((job) => job.kind), ['whisper']);
+
+  assert.equal(await eligible(outsiderJob), true);
+  await db.query("UPDATE profiles SET notifications_disabled=true WHERE id=$1", [outsider]);
+  assert.equal(await eligible(outsiderJob), false);
+  await db.query("UPDATE profiles SET notifications_disabled=false WHERE id=$1", [outsider]);
+  await db.query("UPDATE mobile_push_devices SET enabled=false WHERE token='ExpoPushToken[outsider]'");
+  assert.equal(await eligible(outsiderJob), false);
+  await db.query("UPDATE mobile_push_devices SET enabled=true WHERE token='ExpoPushToken[outsider]'");
+  // The PG is no longer in the campaign of the alert.
+  await db.query('UPDATE campaign_characters SET campaign_id=$2 WHERE id=$1', [character, veteran.campaign]);
+  assert.equal(await eligible(outsiderJob), false);
+
+  await clear();
+  for (const target of [await create('long', { concludedAt: new Date().toISOString() }), await create('oneshot')]) {
+    await setScore(target.character, 60000);
+  }
+  assert.equal((await jobs()).length, 0, 'only running Long campaigns');
+
+  // The PG that was already past 25000 at release alerts from the next milestone.
+  await db.query('UPDATE campaign_characters SET assigned_to=$2 WHERE id=$1', [veteran.character, player]);
+  await setScore(veteran.character, 49999);
+  assert.equal((await jobs()).length, 0);
+  await setScore(veteran.character, 50000);
+  assert.equal((await jobs()).length, recipients.length);
+
+  await db.exec('RESET ROLE');
+  for (const [score, expected] of [[9999, null], [10000, 10000], [49999, 25000], [99999, 50000], [100000, 100000], [149999, 100000], [200000, 200000]]) {
+    const value = (await db.query('SELECT private.tavern_milestone($1) AS m', [score])).rows[0].m;
+    assert.equal(value === null ? null : Number(value), expected);
+  }
+  for (const role of ['authenticated', 'anon']) {
+    await db.exec(`SET ROLE ${role}`);
+    await assert.rejects(() => db.query('SELECT * FROM private.tavern_milestone_state'), /permission denied/);
+    await db.exec('RESET ROLE');
+  }
+}
+
 (async()=>{
  const db=new PGlite();
  await db.exec(`
@@ -370,7 +490,7 @@ async function verifyTavernDeath(db, { player, campaign, character }) {
  GRANT USAGE ON SCHEMA auth TO authenticated,service_role;
  ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon,authenticated,service_role;
  CREATE TABLE public.profiles(id uuid PRIMARY KEY REFERENCES auth.users(id),notifications_disabled boolean DEFAULT false);
- CREATE TABLE public.campaigns(id uuid PRIMARY KEY,gm_id uuid,type text NOT NULL DEFAULT 'long');
+ CREATE TABLE public.campaigns(id uuid PRIMARY KEY,gm_id uuid,type text NOT NULL DEFAULT 'long',name text,concluded_at timestamptz);
  CREATE TABLE public.campaign_members(campaign_id uuid, player_id uuid, PRIMARY KEY(campaign_id,player_id));
  CREATE TABLE public.campaign_characters(id uuid PRIMARY KEY,campaign_id uuid NOT NULL REFERENCES public.campaigns(id),assigned_to uuid REFERENCES public.profiles(id),name text NOT NULL);
  CREATE TABLE public.sessions(id uuid PRIMARY KEY,campaign_id uuid,scheduled_at timestamptz,status text,location text,title text);
@@ -391,10 +511,17 @@ async function verifyTavernDeath(db, { player, campaign, character }) {
    '_mobile_tamagotchi_need_pushes.sql',
    '_tavern_pg_death.sql',
    '_mobile_whisper_read_state.sql',
+   '_tavern_milestone_pushes.sql',
  ];
  const migrations=fs.readdirSync(root+'/supabase/migrations').filter(n=>migrationSuffixes.some(suffix=>n.endsWith(suffix))).sort();
  assert.equal(migrations.length,migrationSuffixes.length);
- for(const file of migrations) await db.exec(fs.readFileSync(root+'/supabase/migrations/'+file,'utf8'));
+ for(const file of migrations) {
+   if (file.endsWith('_tavern_milestone_pushes.sql')) await seedVeteran(db);
+   await db.exec(fs.readFileSync(root+'/supabase/migrations/'+file,'utf8'));
+ }
+ assert.equal((await db.query('SELECT * FROM mobile_push_jobs')).rows.length, 0, 'backfill queues nothing');
+ assert.deepEqual((await db.query('SELECT character_id, highest::int FROM private.tavern_milestone_state')).rows,
+   [{ character_id: veteran.character, highest: 25000 }]);
  const gm='10000000-0000-0000-0000-000000000001',player='10000000-0000-0000-0000-000000000002',foreign='10000000-0000-0000-0000-000000000003',campaign='20000000-0000-0000-0000-000000000001',session='30000000-0000-0000-0000-000000000001';
  await db.exec(`INSERT INTO auth.users VALUES ('${gm}'),('${player}'),('${foreign}'); INSERT INTO profiles(id) SELECT id FROM auth.users;
  INSERT INTO campaigns(id,gm_id) VALUES ('${campaign}','${gm}');
@@ -440,6 +567,7 @@ async function verifyTavernDeath(db, { player, campaign, character }) {
  await db.query('DELETE FROM secret_whispers WHERE receiver_id=$1', [player]);
  await verifyWhisperReadState(db, { player, gm, foreign, campaign });
  await verifyWhisperAssignments(db, { player, gm, foreign });
- console.log('PASS: mobile migrations, session and whisper delivery, account safety, atomic Tavern scoring and four independent need alerts and the dying alert');
+ await verifyTavernMilestones(db, { player, gm });
+ console.log('PASS: mobile migrations, session and whisper delivery, account safety, atomic Tavern scoring and four independent need alerts, the dying alert and the Tavern milestones');
  await db.close();
 })().catch(e=>{ console.error(e);process.exit(1); });

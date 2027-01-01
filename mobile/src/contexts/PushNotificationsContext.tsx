@@ -18,7 +18,7 @@ Notifications.setNotificationHandler({ handleNotification: async ({ request }) =
 }) });
 
 type Target = {
-  kind: 'whisper' | 'session_changed' | 'session_reminder' | 'tamagotchi_need' | 'tamagotchi_dying';
+  kind: 'whisper' | 'session_changed' | 'session_reminder' | 'tamagotchi_need' | 'tamagotchi_dying' | 'tavern_milestone';
   campaignId: string;
   sessionId?: string;
   whisperId?: string;
@@ -130,7 +130,7 @@ export function PushNotificationsProvider({ children }: { children: React.ReactN
       if (!response || consumed.current === response.notification.request.identifier) return;
       const data = response.notification.request.content.data;
       if (!data || !actor.current || data.recipientId !== actor.current) return;
-      if (!['whisper', 'session_changed', 'session_reminder', 'tamagotchi_need', 'tamagotchi_dying'].includes(String(data.kind)) || typeof data.campaignId !== 'string') return;
+      if (!['whisper', 'session_changed', 'session_reminder', 'tamagotchi_need', 'tamagotchi_dying', 'tavern_milestone'].includes(String(data.kind)) || typeof data.campaignId !== 'string') return;
       if (data.kind === 'tamagotchi_dying' && typeof data.characterId !== 'string') return;
       if (data.kind === 'tamagotchi_need' && (
         typeof data.characterId !== 'string' ||

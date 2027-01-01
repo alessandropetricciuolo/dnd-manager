@@ -47,6 +47,43 @@ test('dying character push opens the Tavern without naming a care bar', () => {
     kind: 'tamagotchi_dying', campaignId: 'campaign', sessionId: null, recipientId: 'user', characterId: 'character',
   });
 });
+const milestoneJob: PushJob = {
+  id: 4, user_id: 'user', token: 'ExpoPushToken[abc]', kind: 'tavern_milestone',
+  campaign_id: 'campaign', session_id: null, character_id: 'character', stat: null,
+  source_id: 'character:milestone:10000', attempts: 1,
+  details: { characterName: 'Brom', campaignName: 'Eldaria', milestone: 10000 },
+};
+test('Tavern milestone push names only the PG, the campaign and the points', () => {
+  const payload = pushPayload(milestoneJob);
+  assert.equal(payload.body, 'Brom di Eldaria ha raggiunto 10.000 punti in Taverna!');
+  assert.equal(payload.channelId, 'campaigns');
+  assert.deepEqual(payload.data, {
+    kind: 'tavern_milestone', campaignId: 'campaign', sessionId: null, recipientId: 'user', characterId: 'character',
+  });
+  assert.equal(
+    pushPayload({ ...milestoneJob, details: { characterName: 'Brom', campaignName: 'Eldaria', milestone: 150000 } }).body,
+    'Brom di Eldaria ha raggiunto 150.000 punti in Taverna!',
+  );
+  for (const details of [undefined, null, {}, { characterName: 'Brom', milestone: 10000 }]) {
+    assert.equal(pushPayload({ ...milestoneJob, details }).body, 'Un personaggio ha raggiunto un nuovo traguardo in Taverna!');
+  }
+});
+test('milestone push ignores categories but honours the general switches', async () => {
+  const off = { whispers: false, sessions: false, needs: false };
+  for (const [preferences, expected] of [
+    [{ ...off, enabled: true, notificationsDisabled: false }, 1],
+    [{ ...off, enabled: false, notificationsDisabled: false }, 0],
+    [{ ...off, enabled: true, notificationsDisabled: true }, 0],
+  ] as const) {
+    let sent = 0;
+    await dispatchMobilePushes(dispatchDeps({
+      claimJobs: async () => [milestoneJob],
+      getPreferences: async () => preferences,
+      send: async () => { sent++; return { status: 'ok', id: 'ticket' }; },
+    }), 1000);
+    assert.equal(sent, expected);
+  }
+});
 test('dying push follows the needs preference, not the sessions one', async () => {
   const dyingJob: PushJob = { ...whisperJob, kind: 'tamagotchi_dying', character_id: 'character', source_id: 'character:dying:1' };
   for (const needs of [true, false]) {
